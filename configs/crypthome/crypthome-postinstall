@@ -203,6 +203,9 @@ ecrire_conf
 # rootfs ou systemctl avait echoue au build. Sans lui, /home reste ferme et
 # personne ne saurait pourquoi.
 systemctl enable unlock-home.service >/dev/null 2>&1 || true
+for unit in gdm.service getty@.service serial-getty@.service systemd-user-sessions.service; do
+    install -Dm0644 /usr/local/share/osmo/60-osmo-session.conf "/etc/systemd/system/$unit.d/60-osmo-session.conf" || exit 1
+done
 
 # Les lanceurs a secrets pointent vers le compte proprietaire, qui vient de
 # changer de nom : la liste doit etre refaite avec le bon.

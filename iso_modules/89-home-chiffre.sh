@@ -307,6 +307,7 @@ install -m 0700 "$_CH_SRC/init-crypthome.sh"      "$ROOTFS/root/init-crypthome.s
 # /etc/default/crypthome.
 install -m 0755 "$_CH_SRC/crypthome-postinstall"  "$ROOTFS/usr/local/sbin/crypthome-postinstall"
 install -m 0644 "$_CH_SRC/unlock-home.service"    "$ROOTFS/etc/systemd/system/unlock-home.service"
+install -Dm0644 "$_CH_SRC/60-osmo-session.conf" "$ROOTFS/usr/local/share/osmo/60-osmo-session.conf"
 # /opt/log: all our logs in one flat directory, in the encrypted volume once
 # /home is open (unlock-home), never on the system disk
 install -D -m 0644 "$DIR/configs/tmpfiles/osmo-log.conf" "$ROOTFS/etc/tmpfiles.d/osmo-log.conf"

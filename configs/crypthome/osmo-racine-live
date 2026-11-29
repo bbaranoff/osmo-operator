@@ -1386,7 +1386,7 @@ if [ "$OSMO_TPM" = 1 ] && [ -x /bin/tpm2 ] && [ -c /dev/tpmrm0 ]; then
         done
         echo > "$CONSOLE"
         printf '%s' "$s" | sed -e 's/&/1/g' -e 's/é/2/g' -e 's/"/3/g' -e "s/'/4/g" -e 's/(/5/g' \
-            -e 's/-/6/g' -e 's/è/7/g' -e 's/_/8/g' -e 's/ç/9/g' -e 's/à/0/g' | tr -cd '0-9'
+            -e 's/-/6/g' -e 's/è/7/g' -e 's/_/8/g' -e 's/ç/9/g' -e 's/à/0/g'
     }
     if [ -e "$bd" ] && mount -o ro "$bd" "$R/m" 2>/dev/null; then
         if [ -f "$R/m/tpm/obj.pub" ] \
@@ -1402,7 +1402,22 @@ if [ "$OSMO_TPM" = 1 ] && [ -x /bin/tpm2 ] && [ -c /dev/tpmrm0 ]; then
                 e=1
                 while [ "$e" -le 3 ]; do
                     pin="$(lire_pin "PIN du demarrage mesure (Entree : passer) : ")"
-                    [ -n "$pin" ] || break
+                    if [ -z "$pin" ]; then
+                        # A skipped PIN releases no secret. Compare the current PCR
+                        # policy to the public policy of the loaded object before
+                        # distinguishing a skip from a changed boot or a wrong PIN.
+                        if [ "$e" = 1 ] && tpm2 startauthsession --policy-session -S "$R/s.ctx" >/dev/null 2>&1; then
+                            if tpm2 policypcr -Q -S "$R/s.ctx" -l sha256:0,2,4,7,8,9,13 &&
+                               tpm2 policyauthvalue -Q -S "$R/s.ctx" -L "$R/policy"; then
+                                expected="$(tpm2 readpublic -c "$R/o.ctx" | sed -n 's/^authorization policy: //p')"
+                                actual="$(/osmo-bin/od -An -tx1 -v "$R/policy" | tr -d ' \n')"
+                                [ "${#actual}" = 64 ] && [ "$actual" = "$expected" ] && : > "$R/pin-omis"
+                            fi
+                            tpm2 flushcontext "$R/s.ctx" >/dev/null 2>&1; rm -f "$R/s.ctx" "$R/policy"
+                        fi
+                        break
+                    fi
+                    case "$pin" in *[!0-9]*) echo 'PIN : chiffres uniquement' > "$CONSOLE"; e=$((e + 1)); continue ;; esac
                     tpm2 startauthsession --policy-session -S "$R/s.ctx" >/dev/null 2>&1 \
                         && tpm2 policypcr -Q -S "$R/s.ctx" -l sha256:0,2,4,7,8,9,13 >/dev/null 2>&1 \
                         && tpm2 policyauthvalue -Q -S "$R/s.ctx" >/dev/null 2>&1 \
@@ -1915,61 +1930,16 @@ EOF
         # persistent (/home written to directly): known now, /home may be
         # unmounted before the end
         persistant=0; home_direct && persistant=1
-        if [ -f "$ETAT/reset" ] && home_direct; then
-            # « Remettre a zero », ordered from the icon: / is dropped, and
-            # /home goes back to what it was when the session began
-            remise=1; decision=oublie
-            console_texte; flash_console
-        elif [ -f "$ETAT/oublier" ]; then
-            decision=oublie
-        elif [ -f "$MARQUE" ] || [ -f "$ETAT/garder" ]; then
-            decision=valide
-        elif home_direct && [ "$n" -gt 0 ]; then
-            # PERSISTENT: no « Tout oublier ? » here - forgetting is ordered
-            # from the icon, never asked. The session is to be kept: the
-            # passphrase is asked below, at the moment of the write
-            decision=valide
-        elif [ "$n" -gt 0 ] && [ -n "$CRYPTHOME_UUID" ] \
-                && [ -e "/dev/disk/by-uuid/$CRYPTHOME_UUID" ] && command -v cryptsetup >/dev/null 2>&1; then
-            console_texte
-            if [ -f "$ETAT/ecrit" ]; then
-                dire "osmo-operator : fin de session - $n changement(s) depuis la validation de $(date -r "$ETAT/ecrit" '+%T')"
-                dire_rouge "!!! Sans la phrase de /home, ce qui a suivi cette validation sera EFFACE (le reste est sur le disque) !!!"
-            else
-                dire "osmo-operator : fin de session - $n changement(s) en RAM"
-                dire_rouge "!!! Sans la phrase de /home, TOUS les changements de la session seront EFFACES !!!"
-            fi
-            # « Tout oublier ? » yes: flash, white screen, wiped;
-            # no: the passphrase is required (right: cmatrix « REC » while
-            # the session is written); nothing / timeout: wiped, red banner
-            printf 'Tout oublier ? (yes/no) : ' > "$CONSOLE"
-            r=""; IFS= read -r -t "$TIMEOUT" r < "$CONSOLE" || r=""
-            case "$r" in
-                n|N|non|Non|NON|no|No|NO)
-                    essai=1
-                    while [ "$essai" -le "${CRYPTHOME_TRIES:-3}" ]; do
-                        inv="phrase de /home (Entree : tout effacer)"
-                        [ "$essai" -gt 1 ] && inv="$inv ($essai/${CRYPTHOME_TRIES:-3})"
-                        lire_console p "$inv : "
-                        [ -n "$p" ] || break
-                        if printf '%s' "$p" | phrase_home_ok; then PHRASE="$p"; decision=valide; break; fi
-                        dire_rouge "phrase refusee"
-                        essai=$((essai + 1))
-                    done
-                    p=""
-                    ;;
-                y|Y|yes|Yes|YES|o|O|oui|Oui|OUI)
-                    flash_console; decision=oublie ;;
-            esac
-        fi
-        # VALIDATED EARLIER (the desktop dialog, « Fin de session »): that was the
-        # intention. The passphrase is asked AGAIN HERE, at the moment of the
-        # write - nothing secret was kept in memory in between. Not given: the
-        # session is not written; it goes to the box, to be merged afterwards.
-        if [ "$decision" = valide ] && [ -z "$PHRASE" ] && [ "$n" -gt 0 ]; then
+        if { [ "$n" -gt 0 ] || [ "$persistant" = 1 ]; } && [ -n "$CRYPTHOME_UUID" ] && [ -e "/dev/disk/by-uuid/$CRYPTHOME_UUID" ]; then
             console_texte
             dire "osmo-operator : fin de session - $n changement(s) a ecrire sur le disque"
-            dire "La phrase de /home est demandee AU MOMENT de l ecriture."
+            if [ "$persistant" = 1 ] && [ -f "$ETAT/reset" ]; then
+                dire "Phrase : garder la session. Sans phrase : appliquer la remise a zero demandee."
+            elif [ "$persistant" = 1 ]; then
+                dire "Sans phrase : abandon des changements systeme en RAM ; /home est deja ecrit."
+            else
+                dire "Sans phrase : abandon des changements en RAM."
+            fi
             essai=1
             while [ "$essai" -le "${CRYPTHOME_TRIES:-3}" ]; do
                 inv="phrase de /home (Entree : ne pas ecrire)"
@@ -1981,7 +1951,13 @@ EOF
                 essai=$((essai + 1))
             done
             p=""
-            [ -n "$PHRASE" ] || decision=efface
+        fi
+        if [ -n "$PHRASE" ]; then
+            decision=valide
+        elif [ "$persistant" = 1 ] && [ -f "$ETAT/reset" ]; then
+            remise=1; decision=oublie
+        elif [ -f "$ETAT/oublier" ]; then
+            decision=oublie
         fi
         # FIN PROPRE, /home PERSISTENT only (in RAM a power cut leaves
         # nothing): the /home passphrase signs this session's start record
@@ -1991,22 +1967,6 @@ EOF
         # above asked it; it never changes the decision.
         if [ "$persistant" = 1 ] && [ -x /usr/local/sbin/osmo-empreinte ] && [ -n "$CRYPTHOME_UUID" ]; then
             pf="$PHRASE"
-            if [ -z "$pf" ]; then
-                console_texte
-                dire "osmo-operator : fin de session - la phrase de /home la signe (elle n ecrit rien)."
-                dire "Entree seule : le prochain demarrage dira que la session s est finie sans elle."
-                essai=1
-                while [ "$essai" -le "${CRYPTHOME_TRIES:-3}" ]; do
-                    inv="phrase de /home (Entree : sans)"
-                    [ "$essai" -gt 1 ] && inv="$inv ($essai/${CRYPTHOME_TRIES:-3})"
-                    lire_console p "$inv : "
-                    [ -n "$p" ] || break
-                    if printf '%s' "$p" | phrase_home_ok; then pf="$p"; break; fi
-                    dire_rouge "phrase refusee"
-                    essai=$((essai + 1))
-                done
-                p=""
-            fi
             if [ -n "$pf" ]; then
                 printf '%s\n' "$pf" | /usr/local/sbin/osmo-empreinte fin-propre --phrase-stdin 2>&1 \
                     | while IFS= read -r _l; do trace "$_l"; done

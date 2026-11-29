@@ -33,6 +33,10 @@ BOOT=0
 [ "${1:-}" = "--boot" ] && BOOT=1
 
 log() { echo "unlock-home: $*" >&2; }
+refuser() { log "SESSION REFUSEE : $*"; exit 1; }
+decision=/run/osmo-session-autorisee
+[ "$BOOT" = 0 ] || rm -f "$decision" || exit 1
+autoriser() { [ "$BOOT" = 0 ] || (umask 077; printf '%s\n' "$1" > "$decision") || exit 1; }
 
 # ── THE MOUNT MUST COME FROM THE ENCRYPTED VOLUME ───────────────────────────
 # "mounted" is not enough: /home may be an ORDINARY partition (a machine
@@ -79,11 +83,11 @@ ETAT_GDM=/var/lib/crypthome/gdm-avant-session-root
 session_normale() {
     [ -d "$ETAT_GDM" ] || return 0
     if [ -f "$ETAT_GDM/custom.conf" ]; then
-        cp -p "$ETAT_GDM/custom.conf" "$GDM_CONF"
+        cp -p "$ETAT_GDM/custom.conf" "$GDM_CONF" || refuser "restauration GDM impossible"
     elif [ -f "$ETAT_GDM/custom.conf.absent" ]; then
         rm -f "$GDM_CONF"
     fi
-    [ -f "$ETAT_GDM/gdm-autologin" ] && cp -p "$ETAT_GDM/gdm-autologin" "$GDM_PAM"
+    if [ -f "$ETAT_GDM/gdm-autologin" ]; then cp -p "$ETAT_GDM/gdm-autologin" "$GDM_PAM" || refuser "restauration PAM impossible"; fi
     rm -rf "$ETAT_GDM"
     log "GDM : configuration du compte de session retablie."
 }
@@ -94,7 +98,7 @@ session_root() {
     # TPM's measure): ONLY THE OWNER may go on, with the passphrase. No guest
     # root session on a system that may have been modified - said in red, with
     # the beep, and the machine goes off.
-    if [ -s /run/osmo-alerte ]; then
+    if [ -e /run/osmo-alerte ] || [ -e /run/osmo-sans-home ]; then
         log "une somme de controle differe (/run/osmo-alerte) : PAS de session root invitee - arret de la machine."
         {
             printf '\033[2J\033[H\a\033[1;31m\n'
@@ -109,20 +113,20 @@ session_root() {
         systemctl poweroff --no-block
         # this unit stays « starting » until the shutdown stops it: the
         # display manager, ordered after it, never opens a session
-        sleep 120
-        exit 0
+        exit 1
     fi
-    [ -d /etc/gdm3 ] || return 0
+    [ ! -e "/dev/mapper/$MAPPER" ] && ! mountpoint -q "$MOUNT" || refuser "volume encore ouvert"
+    if [ ! -d /etc/gdm3 ]; then root_dans_tmp; autoriser invite; return; fi
     # Already done (two calls in the same boot): do not overwrite the saved
     # originals with the already modified version.
     if [ ! -d "$ETAT_GDM" ]; then
-        install -d -m 0700 "$ETAT_GDM" || return 0
+        install -d -m 0700 "$ETAT_GDM" || exit 1
         if [ -f "$GDM_CONF" ]; then
-            cp -p "$GDM_CONF" "$ETAT_GDM/custom.conf"
+            cp -p "$GDM_CONF" "$ETAT_GDM/custom.conf" || exit 1
         else
             : > "$ETAT_GDM/custom.conf.absent"
         fi
-        [ -f "$GDM_PAM" ] && cp -p "$GDM_PAM" "$ETAT_GDM/gdm-autologin"
+        if [ -f "$GDM_PAM" ]; then cp -p "$GDM_PAM" "$ETAT_GDM/gdm-autologin" || exit 1; fi
     fi
     # Only these two keys in [daemon]: the rest (WaylandEnable, a possible
     # TimedLogin) is the machine's configuration.
@@ -134,11 +138,13 @@ session_root() {
         }
         END { if (!fait) { print "[daemon]"; print "AutomaticLoginEnable=true"; print "AutomaticLogin=root" } }
     ' "${GDM_CONF}" 2>/dev/null > "$GDM_CONF.crypthome" \
-        && mv "$GDM_CONF.crypthome" "$GDM_CONF"
-    [ -f "$GDM_PAM" ] && \
-        sed -i '/^[[:space:]]*auth.*pam_succeed_if.so user != root quiet_success/s/^/#/' "$GDM_PAM"
+        && mv "$GDM_CONF.crypthome" "$GDM_CONF" || exit 1
+    if [ -f "$GDM_PAM" ]; then
+        sed -i '/^[[:space:]]*auth.*pam_succeed_if.so user != root quiet_success/s/^/#/' "$GDM_PAM" || exit 1
+    fi
     log "GDM : session root pour ce demarrage ($MOUNT ferme)."
     root_dans_tmp
+    autoriser invite
 }
 
 # ── WHAT THE ROOT SESSION WRITES STAYS IN /tmp ──────────────────────────────
@@ -247,6 +253,9 @@ logs_centralises() {
 
 # Every boot starts from the session account's configuration.
 [ "$BOOT" = 1 ] && session_normale
+if [ "$BOOT" = 1 ] && [ -e /etc/systemd/system/gdm.service.d/60-osmo-session.conf ]; then
+    racine_live && mountpoint -q /var/lib/osmo-diffs && systemctl is-active --quiet osmo-empreinte.service || refuser "racine RAM ou controle du disque indisponible"
+fi
 
 # Already mounted (2nd call, or manual decryption after a "no"): nothing to do.
 #
@@ -313,8 +322,7 @@ fi
 DEV="/dev/disk/by-uuid/$CRYPTHOME_UUID"
 if [ ! -e "$DEV" ]; then
     log "disque chiffre absent (UUID=$CRYPTHOME_UUID) - $MOUNT reste vide."
-    session_root
-    exit 0
+    refuser "volume chiffre configure mais absent"
 fi
 
 # ── THE ONLY QUESTION: THE PASSPHRASE ───────────────────────────────────────
@@ -438,6 +446,10 @@ fi
 SECRET_TPM=""; SECRET_VUE=0
 code_tpm() {
     [ -e /etc/osmo-tpm/actif ] || return 0
+    if [ -e /run/osmo-tpm/pin-omis ]; then
+        printf '  PIN omis : pas de preuve visuelle. Entree : root invite ; phrase : session proprietaire.\n' > "$CONSOLE"
+        return 0
+    fi
     local now deb code
     # « osmo-tpm poser --secret »: the owner's sentence instead of a code. Read
     # ONCE and removed: a session opened without the passphrase never finds it.
@@ -465,10 +477,12 @@ code_tpm() {
             if [ "$now" -ge "$deb" ] && [ "$now" -lt $((deb + 30)) ]; then
                 printf '\033[1;32m  CODE TPM : %s %s   (le meme que sur ton telephone, encore %d s)\033[0m\n' \
                     "${code:0:3}" "${code:3:3}" $((deb + 30 - now)) > /dev/console 2>/dev/null
+                printf '  Code different ? Ne tape pas la phrase. Eteins le poste et demarre sur la cle de secours.\n' > /dev/console
                 return 0
             fi
         done < /run/osmo-tpm/codes
         printf '\033[1;33m  CODE TPM : expire (plus de 5 min depuis le demarrage) - redemarre pour en voir un\033[0m\n' > /dev/console 2>/dev/null
+        refuser "code expire : redemarrer avant de saisir la phrase"
     else
         printf '\033[1;31m  !!! NI CODE NI PHRASE DU TPM : cette machine n est PAS dans l etat scelle !!!\033[0m\n' > /dev/console 2>/dev/null
     fi
@@ -505,21 +519,23 @@ choisir_home() {
     else return 0; fi
     {
         printf '\n\033[1;32m  %s est ouvert.\033[0m\n' "$MOUNT"
-        printf '    oui (ou Entree) : PERSISTANT - ce que tu fais dans %s est ecrit tout de suite sur le disque\n' "$MOUNT"
-        printf '    non             : %s reste intact ; ton travail n est garde que si tu l enregistres\n' "$MOUNT"
+        printf '    rw (ou Entree) : PERSISTANT - ce que tu fais dans %s est ecrit tout de suite sur le disque\n' "$MOUNT"
+        printf '    ro             : %s reste intact ; ton travail n est garde que si tu l enregistres\n' "$MOUNT"
         printf '                      (icone disquette, ou ta phrase a l extinction) - sinon il est efface\n'
-        printf '  \033[1mPersistant ? [oui/non]\033[0m (sans reponse dans 20 s : oui) : '
+        printf '  \033[1mMode de %s : rw (persistant) / ro (couche RAM) ?\033[0m [rw] : ' "$MOUNT"
     } > "$ou" 2>/dev/null
     IFS= read -r -t 20 c < "$ou" 2>/dev/null || c=""
     echo > "$ou" 2>/dev/null
     # only a NO makes it « to be saved »: n, N, no, No, NO (and non)
     case "$c" in
-        n|N|no|No|NO|nO|non|Non|NON) DIRECT=0; log "choix : $MOUNT A ENREGISTRER (en RAM, ecrit avec la phrase)." ;;
-        *) DIRECT=1; log "choix : $MOUNT PERSISTANT (ecrit directement)." ;;
+        ro|RO|Ro|rO|n|N|no|No|NO|nO|non|Non|NON) DIRECT=0; log "choix : $MOUNT A ENREGISTRER (en RAM, ecrit avec la phrase)." ;;
+        ''|rw|RW|Rw|rW|o|O|oui|Oui|OUI|y|Y|yes|Yes|YES) DIRECT=1; log "choix : $MOUNT PERSISTANT (ecrit directement)." ;;
+        *) DIRECT=0; log "choix non reconnu : $MOUNT en RAM par precaution." ;;
     esac
 }
 phrase_directe=""
 PROMPT_MODE="${CRYPTHOME_PROMPT:-console}"
+[ ! -e /etc/osmo-tpm/actif ] || PROMPT_MODE=console  # show the proof before asking for a secret
 ouvert=0
 essai=0
 
@@ -547,6 +563,8 @@ while [ "$ouvert" != 1 ] && [ "$essai" -lt "$TRIES" ]; do
         passe=""; unset passe
         ouvert=1
         break
+    else
+        rc=$?; [ "$rc" = 2 ] || refuser "ouverture LUKS impossible (code $rc)"
     fi
     passe=""; unset passe
     log "phrase de passe refusee."
@@ -649,22 +667,19 @@ if racine_live && [ "$DIRECT" = 1 ]; then
         umount "$HOME_BAS" 2>/dev/null
         [ -x /usr/local/sbin/osmo-reset ] && /usr/local/sbin/osmo-reset oter >/dev/null 2>&1
         cryptsetup close "$MAPPER" 2>/dev/null || true
-        session_root
-        exit 0
+        refuser "montage persistant impossible"
     fi
     phrase_directe=""
 elif racine_live; then
     if ! monter_home_live; then
         log "montage de $MOUNT impossible - le volume est referme."
         cryptsetup close "$MAPPER" 2>/dev/null || true
-        session_root
-        exit 0
+        refuser "montage RAM impossible"
     fi
 elif ! mount "$MOUNT" 2>/dev/null && ! mount "/dev/mapper/$MAPPER" "$MOUNT"; then
     log "montage de $MOUNT impossible - le volume est referme."
     cryptsetup close "$MAPPER" 2>/dev/null || true
-    session_root
-    exit 0
+    refuser "montage impossible"
 fi
 
 # TWO ROOTS. Root's own state (assistant credentials, GitHub token, shell
@@ -678,22 +693,23 @@ fi
 root_chiffre() {
     local d="$MOUNT/.root"
     [ "${CRYPTHOME_ROOT_CHIFFRE:-1}" = 1 ] || return 0
-    mountpoint -q /root && return 0
+    if mountpoint -q /root; then [ /root -ef "$d" ] || refuser "origine de /root inattendue"; return 0; fi
     if [ ! -d "$d" ]; then
         log "premiere fois : /root est copie dans le volume chiffre ($d)..."
         rm -rf "$d.nouv"
         rsync -aHAX --one-file-system /root/ "$d.nouv/" >/dev/null 2>&1
         case "$?" in
-            0|23|24) mv "$d.nouv" "$d" ;;
-            *) rm -rf "$d.nouv"; log "ATTENTION : copie de /root impossible - root garde le /root du disque (en clair)."; return 0 ;;
+            0) mv "$d.nouv" "$d" || refuser "installation de /root impossible" ;;
+            *) rm -rf "$d.nouv"; refuser "copie de /root incomplete" ;;
         esac
     fi
     if mount --bind "$d" /root; then
         log "/root est celui du volume chiffre ($d)."
     else
-        log "ATTENTION : $d ne se monte pas sur /root - root garde le /root du disque (en clair)."
+        refuser "$d ne se monte pas sur /root"
     fi
 }
+crypthome_monte || refuser "origine de $MOUNT inattendue"
 root_chiffre
 
 # OUR LOGS, IN ONE PLACE: /opt/log (flat). The bench's logs name subscribers
@@ -752,4 +768,5 @@ fi
 session_normale
 
 log "$MOUNT dechiffre et monte."
+autoriser proprietaire
 exit 0

@@ -17,8 +17,7 @@
 #                                  the text console at shutdown, at the moment
 #                                  of the write (osmo-racine-live fin)
 #
-# Without the passphrase at shutdown everything written during the session -
-# /, /root, /opt/GSM, /home - is wiped (except what --maintenant already wrote).
+# Without the passphrase, only unsaved RAM layers are discarded.
 set -u
 RL=/usr/local/sbin/osmo-racine-live
 ACTION=valider
@@ -55,24 +54,16 @@ en_root() { if [ "$(id -u)" = 0 ]; then "$@"; else pkexec "$@"; fi; }
 if [ "${1:-}" = --fin ]; then
     quoi="${2:-poweroff}"
     graphique || { echo "osmo-valider-session --fin : pas d affichage" >&2; exit 1; }
-    while :; do
-        if zenity --question --no-wrap --title "osmo-operator : fin de session" \
-                --ok-label "Yes" --cancel-label "No" \
-                --text '<span weight="bold" size="large">Tout oublier ?</span>
-
-<b>Yes</b> : flash - la session est effacee, plus aucun souvenir.
-<b>No</b> : la session est gardee - la phrase de /home est demandee a l extinction.'; then
-            en_root "$RL" oublier >/dev/null 2>&1 || continue
-            if command -v osmo-flash >/dev/null 2>&1; then
-                osmo-flash --blanc &
-                sleep 2          # charge + flash: the screen is white now
-            fi
-            exec systemctl "$quoi"
-        fi
-        # (refused - the polkit window closed: the console asks yes/no itself)
-        en_root "$RL" garder >/dev/null 2>&1
-        exec systemctl "$quoi"
-    done
+    case "$quoi" in poweroff|reboot) ;; *) exit 2 ;; esac
+    if mountpoint -q /home && [ "$(findmnt -no FSTYPE /home)" != overlay ]; then
+        msg="Session persistante : /home est déjà enregistré. À la console, Entrée garde /home et abandonne les changements système non enregistrés. Une remise à zéro explicitement demandée fait exception."
+    else
+        msg="Session en RAM : Entrée abandonne les changements non enregistrés."
+    fi
+    zenity --question --no-wrap --title 'Fin de session' --ok-label Continuer --cancel-label Annuler \
+        --text "$msg
+Pour enregistrer les changements système, donne la phrase de /home à la console." || exit 0
+    exec systemctl "$quoi"
 fi
 
 if graphique; then
