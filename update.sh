@@ -575,16 +575,18 @@ fi
 # The widget launcher (/usr/local/bin/osmo-desktop-panel) is baked into the
 # image by iso_modules/85-installeur-bureau.sh; the widgets (osmo-topzone.py,
 # osmo-launcher.py, osmo-ts-probe.py) arrive by git pull. The wrapper is
-# re-installed when it lacks osmo_vivant (widgets tracked per display).
+# re-installed when it still starts the dino on the desktop or Conky by default:
+# "osmo_vivant" alone is not enough, older wrappers already have it.
 # Exact mirror of iso_modules/85-installeur-bureau.sh.
 osmo_reposer_bureau_interactif() {
     [ "$(id -u)" -eq 0 ] || return 0
     local w=/usr/local/bin/osmo-desktop-panel
     [ -f "$w" ] || return 0
-    grep -q 'osmo_vivant' "$w" 2>/dev/null && return 0
+    grep -q 'OSMO_CONKY:-0' "$w" 2>/dev/null && return 0
     cat > "$w" <<'PANEL'
 #!/bin/sh
 # osmo-desktop-panel - keeps the inset and Conky alive for the whole session.
+# Started by /etc/xdg/autostart/osmo-conky.desktop. See iso_modules/85-installeur-bureau.sh.
 REPO=/opt/GSM/osmo-operator
 export OSMO_REPO="$REPO"
 # The LAB GSM banner is not baked into the wallpaper: osmo-topzone.py renders
@@ -645,27 +647,32 @@ sleep 6
 while osmo_display_vivant; do
     osmo_vivant -f "$REPO/tools/osmo-panel.py" || \
         "$REPO/tools/osmo-panel.py" >>/opt/log/osmo-panel.log 2>&1 &
-    osmo_vivant -f "$REPO/tools/osmo-dino.py" || \
-        "$REPO/tools/osmo-dino.py" >>/opt/log/osmo-dino.log 2>&1 &
+    # The dino is not on the desktop: it is an APPLICATION
+    # (data/desktop/osmo-dino.desktop, osmo-dino.py --app).
     # Timeslot activity probe (osmo-bsc conf + VTY) for the banner
     osmo_vivant -f "$REPO/tools/osmo-ts-probe.py" || \
         "$REPO/tools/osmo-ts-probe.py" >>/opt/log/osmo-ts-probe.log 2>&1 &
     # Live LAB GSM top zone (blinking timeslots + app welcome)
     osmo_vivant -f "$REPO/tools/osmo-topzone.py" || \
         "$REPO/tools/osmo-topzone.py" >>/opt/log/osmo-topzone.log 2>&1 &
-    # The categorised launcher bar at the bottom
-
-    osmo_vivant -f "$REPO/tools/osmo-launcher.py" || \
-        "$REPO/tools/osmo-launcher.py" >>/opt/log/osmo-launcher.log 2>&1 &
-    osmo_vivant -x conky || \
-        conky --daemonize -c "$REPO/configs/conky/osmo-conky.conf" >>/opt/log/osmo-conky.log 2>&1
+    # The bottom launcher bar is off the desktop by default: 2G/4G start from
+    # the icons and launch.sh; OSMO_LAUNCHER=1 in the session environment
+    # restores it.
+    if [ "${OSMO_LAUNCHER:-0}" = 1 ]; then
+        osmo_vivant -f "$REPO/tools/osmo-launcher.py" || \
+            "$REPO/tools/osmo-launcher.py" >>/opt/log/osmo-launcher.log 2>&1 &
+    fi
+    if [ "${OSMO_CONKY:-0}" = 1 ] && command -v conky >/dev/null 2>&1; then
+        osmo_vivant -x conky || \
+            conky --daemonize -c "$REPO/configs/conky/osmo-conky.conf" >>/opt/log/osmo-conky.log 2>&1
+    fi
     sleep 5
 done
 PANEL
     chmod 755 "$w"
     # restart: kill the old wrapper, the autostart (or the loop) picks up the new one
     pkill -f /usr/local/bin/osmo-desktop-panel 2>/dev/null || true
-    echo "  [bureau] wrapper osmo-desktop-panel remis a jour (zone LAB GSM vivante, barre de lancement, widgets suivis par display)"
+    echo "  [bureau] wrapper osmo-desktop-panel remis a jour (zone LAB GSM vivante, dino en application, barre et Conky facultatifs, widgets suivis par display)"
     return 0
 }
 osmo_reposer_bureau_interactif
