@@ -33,6 +33,13 @@ arm64 SD images (Raspberry Pi 4, Orange Pi 5 family), Docker image. Illustrated 
 | Check that the bench is healthy, reproduce a fault | [tests](doc/README-tests.md) |
 | See how the pieces fit | [architecture](doc/README-architecture.md) · [all documents](doc/README-docs.md) |
 
+### Optional Conky dashboard
+
+Conky is off by default on the ISO and Armbian desktops. To enable it, install
+`conky-all`, set `OSMO_CONKY=1` in the GNOME session environment (for example,
+in `/etc/environment` for all users), then log out and back in. Remove the
+setting and log in again to disable it.
+
 ## Modes
 
 Everything goes through `./start.sh` (`start-native.sh` is a symlink to it). `--regen` rebuilds

@@ -19,7 +19,6 @@
     #   pciutils        lspci: NVIDIA card detection (osmo-install
     #   ubuntu-drivers  and contextualprocess@nvidia); ubuntu-drivers picks
     #   -common         the recommended nvidia-driver-5xx
-    #   conky-all       the bench Conky dashboard (configs/conky/,
     #   python3-gi      the clickable live panel (tools/osmo-panel.py, GTK)
     #   gir1.2-gtk-3.0
     #   fonts-dejavu    GNOME autostart set below), live and installed disk

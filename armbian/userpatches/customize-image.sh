@@ -106,7 +106,7 @@ fi
 # No calamares, grub, secure boot, Mozilla firefox or GNOME extensions.
 if [ "$BUILD_DESKTOP" = yes ]; then
     REPO=/opt/GSM/osmo-operator
-    DPKGS="conky-all fonts-dejavu python3-pil python3-gi python3-gi-cairo python3-cairo
+    DPKGS="fonts-dejavu python3-pil python3-gi python3-gi-cairo python3-cairo
            gir1.2-gtk-3.0 gir1.2-gdkpixbuf-2.0 gir1.2-vte-2.91 wmctrl x11-utils x11-xserver-utils
            xdotool zenity librsvg2-common yaru-theme-gtk yaru-theme-icon yaru-theme-gnome-shell
            wireshark vlc linphone-desktop gnome-terminal"
@@ -170,9 +170,9 @@ if [ "$BUILD_DESKTOP" = yes ]; then
     if [ -s "$OV/osmo-desktop-panel" ]; then
         install -m755 "$OV/osmo-desktop-panel" /usr/local/bin/osmo-desktop-panel
         install -d /etc/xdg/autostart
-        printf '[Desktop Entry]\nType=Application\nName=Conky osmo-operator\nComment=Tableau de bord du banc GSM\nExec=/usr/local/bin/osmo-desktop-panel\nIcon=utilities-system-monitor\nTerminal=false\nNoDisplay=true\nOnlyShowIn=GNOME;\nX-GNOME-Autostart-enabled=true\nX-GNOME-Autostart-Delay=6\n' \
+        printf '[Desktop Entry]\nType=Application\nName=Panneau osmo-operator\nComment=Tableau de bord du banc GSM\nExec=/usr/local/bin/osmo-desktop-panel\nIcon=utilities-system-monitor\nTerminal=false\nNoDisplay=true\nOnlyShowIn=GNOME;\nX-GNOME-Autostart-enabled=true\nX-GNOME-Autostart-Delay=6\n' \
             > /etc/xdg/autostart/osmo-conky.desktop
-        log "bureau : Conky + encart a la connexion"
+        log "bureau : encart a la connexion (Conky facultatif et inactif par defaut)"
     fi
 
     log "bureau du banc pose (fond $FOND)"

@@ -325,7 +325,7 @@ exec /usr/bin/calamares -d "$@"
 INSTALLER
     chmod +x "$ROOTFS/usr/local/bin/osmo-install"
 
-    # ── CONKY: the bench dashboard, in EVERY GNOME session ───────────────────
+    # ── GNOME panel watcher (Conky is opt-in) ───────────────────────────────
     # /etc/xdg/autostart applies to all accounts: root on the live key, the
     # user created by Calamares on disk (the file travels in the squashfs).
     # The config and the status script live in the repository
@@ -416,8 +416,10 @@ while osmo_display_vivant; do
         osmo_vivant -f "$REPO/tools/osmo-launcher.py" || \
             "$REPO/tools/osmo-launcher.py" >>/opt/log/osmo-launcher.log 2>&1 &
     fi
-    osmo_vivant -x conky || \
-        conky --daemonize -c "$REPO/configs/conky/osmo-conky.conf" >>/opt/log/osmo-conky.log 2>&1
+    if [ "${OSMO_CONKY:-0}" = 1 ] && command -v conky >/dev/null 2>&1; then
+        osmo_vivant -x conky || \
+            conky --daemonize -c "$REPO/configs/conky/osmo-conky.conf" >>/opt/log/osmo-conky.log 2>&1
+    fi
     sleep 5
 done
 PANEL
@@ -426,7 +428,7 @@ PANEL
     cat > "$ROOTFS/etc/xdg/autostart/osmo-conky.desktop" <<'CONKY'
 [Desktop Entry]
 Type=Application
-Name=Conky osmo-operator
+Name=Panneau osmo-operator
 Comment=Tableau de bord du banc GSM (coeur, radio, abonnes, services)
 Exec=/usr/local/bin/osmo-desktop-panel
 Icon=utilities-system-monitor
@@ -444,7 +446,7 @@ CONKY
              "$ROOTFS/opt/GSM/osmo-operator/tools/osmo-panel.py" \
              "$ROOTFS/opt/GSM/osmo-operator/tools/wallpaper-render.py" \
              "$ROOTFS/opt/GSM/osmo-operator/tools/osmo-wallpaper.sh" 2>/dev/null || true
-    echo -e "  ${GREEN}✓${NC} Conky du banc : autostart GNOME (live et disque), config ${CYAN}configs/conky/osmo-conky.conf${NC}"
+    echo -e "  ${GREEN}✓${NC} Panneau du banc : autostart GNOME (Conky facultatif et inactif par défaut)"
 
     # The file lives in the repository (data/desktop/), not in a heredoc here:
     # the native install (install_modules/80-bureau.sh) and the .deb install
