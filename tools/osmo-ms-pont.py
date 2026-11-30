@@ -716,6 +716,122 @@ def colorer(txt):
     return segs
 
 
+def _recouvrement_journal(avant, apres):
+    """Length of the common suffix/prefix of two log snapshots, in lines."""
+    if not apres:
+        return 0
+    # KMP: even a journal full of identical lines is handled in linear time.
+    replis = [0] * len(apres)
+    n = 0
+    for i in range(1, len(apres)):
+        while n and apres[i] != apres[n]:
+            n = replis[n - 1]
+        if apres[i] == apres[n]:
+            n += 1
+        replis[i] = n
+    n = 0
+    for ligne in avant:
+        while n and (n == len(apres) or ligne != apres[n]):
+            n = replis[n - 1]
+        if ligne == apres[n]:
+            n += 1
+    return n
+
+
+def _journal_en_bas(t):
+    a = Gtk.Scrollable.get_vadjustment(t)
+    return a.get_upper() - a.get_page_size() - a.get_value() < 1
+
+
+class _JournalDefilant:
+    """Keep the displayed snapshot while reading; update its tail in place."""
+    def __init__(self, vue, inserer):
+        self.vue = vue
+        self.inserer = inserer
+        self.buf = vue.get_buffer()
+        self.adj = Gtk.Scrollable.get_vadjustment(vue)
+        self.source = None
+        self.txt = None
+        self.attente = None
+        self.reprise = 0
+        self.fin = 0
+        self.adj.connect("value-changed", self._deplacer)
+        self.adj.connect("changed", self._ajuster)
+        sw = vue.get_parent()
+        for w in (vue, sw):
+            w.connect("scroll-event", self._interrompre)
+            w.connect("key-press-event", self._interrompre)
+        sw.get_vscrollbar().connect("button-press-event", self._interrompre)
+        vue.connect("destroy", self._detruire)
+
+    def _interrompre(self, *_):
+        if self.fin:
+            GLib.source_remove(self.fin)
+            self.fin = 0
+        return False
+
+    def _detruire(self, *_):
+        self._interrompre()
+        if self.reprise:
+            GLib.source_remove(self.reprise)
+            self.reprise = 0
+
+    def _ajuster(self, a):
+        if self.fin:
+            a.set_value(a.get_upper() - a.get_page_size())
+
+    def _finir(self):
+        self._ajuster(self.adj)
+        self.fin = 0
+        return False
+
+    def _deplacer(self, _a):
+        if self.attente is not None and not self.reprise and _journal_en_bas(self.vue):
+            self.reprise = GLib.idle_add(self._reprendre)
+
+    def _reprendre(self):
+        self.reprise = 0
+        if self.attente is not None and _journal_en_bas(self.vue):
+            self.montrer(*self.attente)
+        return False
+
+    def montrer(self, source, txt, segs):
+        meme_source = self.txt is not None and source == self.source
+        if meme_source and not self.fin and not _journal_en_bas(self.vue):
+            # Keep even a line which has since fallen out of tail -n. Only the
+            # latest unread snapshot is cached, so a pause cannot grow the view.
+            self.attente = (source, txt, segs)
+            return
+        self.attente = None
+        if meme_source and txt == self.txt:
+            return
+
+        # Pin the adjustment as soon as the layout gets its new height, with
+        # an idle fallback for updates which do not change the total height.
+        # A wheel/keyboard/scrollbar gesture cancels the pending pin.
+        if not self.fin:
+            self.fin = GLib.idle_add(self._finir, priority=GLib.PRIORITY_LOW)
+        avant = self.txt.split("\n")[:-1] if meme_source else []
+        apres = txt.split("\n")[:-1]
+        gardees = len(avant) if apres[:len(avant)] == avant else _recouvrement_journal(avant, apres)
+        if gardees:
+            # The last (possibly incomplete) line is coloured again. Leave
+            # the overlapping complete lines and all their tags in the buffer.
+            self.buf.delete(self.buf.get_iter_at_line(len(avant)), self.buf.get_end_iter())
+            if gardees < len(avant):
+                self.buf.delete(self.buf.get_start_iter(), self.buf.get_iter_at_line(len(avant) - gardees))
+            for i, (texte, _coul, _gras) in enumerate(segs):
+                if texte == "\n":
+                    gardees -= 1
+                    if not gardees:
+                        segs = segs[i + 1:]
+                        break
+        else:
+            self.buf.delete(self.buf.get_start_iter(), self.buf.get_end_iter())
+        self.inserer(self.vue, segs)
+        self.source, self.txt = source, txt
+
+
 C54X = os.path.dirname(RUN_SH)
 WIKI = os.path.join(REPO, "wiki")
 NOTEBOOKS = sorted(os.path.join(WIKI, f) for f in (os.listdir(WIKI) if os.path.isdir(WIKI) else [])
@@ -1894,10 +2010,17 @@ class Fenetre(Gtk.Window):
 
     def _ajouter_couleur(self, t, txt):
         """Appends coloured text (streamed output: tests)."""
+        suivi = _journal_en_bas(t)
         t._osmo_txt = None
         self._inserer(t, colorer(re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", txt) if "\x1b[" in txt and
-                                     not re.search(r"\x1b\[[0-9;]*m", txt) else txt))
-        _vers_la_fin_tv(t)
+                                      not re.search(r"\x1b\[[0-9;]*m", txt) else txt))
+        if suivi:
+            _vers_la_fin_tv(t)
+
+    def _actualiser_journal(self, t, source, txt, segs):
+        if not hasattr(t, "_journal_defilant"):
+            t._journal_defilant = _JournalDefilant(t, self._inserer)
+        t._journal_defilant.montrer(source, txt, segs)
 
     @staticmethod
     def _remplir(t, txt, bas=True):
@@ -3101,11 +3224,16 @@ class Fenetre(Gtk.Window):
         return True
 
     def jx_lire(self, force=False):
+        if not force and getattr(self, "_jx_occupe", False):
+            return
         m, it = self.jx_vue.get_selection().get_selected()
         if not it or m[it][2] < 0:
             return
-        _g, nom, kind, cible, hint = self.jx_sources[m[it][2]]
+        source = m[it][2]
+        _g, _nom, kind, cible, hint = self.jx_sources[source]
         n = int(self.jx_n.get_value())
+        q = self.jx_filtre.get_text().strip()
+        numero = self._jx_numero = getattr(self, "_jx_numero", 0) + 1
 
         def faire():
             if kind == "fenetre":
@@ -3114,7 +3242,6 @@ class Fenetre(Gtk.Window):
                 txt, ou = lire_journal(kind, cible, n)
             if txt is None:
                 txt = "(%s absent%s)\n" % (cible, " : " + hint if hint else "")
-            q = self.jx_filtre.get_text().strip()
             if q:
                 nu = lambda l: re.sub(r"\x1b\[[0-9;]*m", "", l)
                 try:
@@ -3122,14 +3249,16 @@ class Fenetre(Gtk.Window):
                     txt = "\n".join(l for l in txt.splitlines() if r.search(nu(l))) + "\n"
                 except re.error:
                     txt = "\n".join(l for l in txt.splitlines() if q.lower() in nu(l).lower()) + "\n"
-            GLib.idle_add(self._jx_montrer, txt, ou, colorer(txt))
+            GLib.idle_add(self._jx_montrer, numero, (source, n, q), txt, ou, colorer(txt))
         self._jx_occupe = True
         threading.Thread(target=faire, daemon=True).start()
 
-    def _jx_montrer(self, txt, ou, segs):
+    def _jx_montrer(self, numero, source, txt, ou, segs):
+        if numero != self._jx_numero:
+            return False
         self._jx_occupe = False
         self.jx_ou.set_text(ou)
-        self._remplir_couleur(self.jx_texte, txt, segs, bas=self.jx_suivre.get_active())
+        self._actualiser_journal(self.jx_texte, source, txt, segs)
         return False
 
     # ══ INFOS: the most the machine and the bench can say ══════════════════
@@ -3418,7 +3547,7 @@ class Fenetre(Gtk.Window):
 
             def lire():
                 txt, ou = lire_journal("osmo", proc, 300)
-                GLib.idle_add(self._jn_core, txt, ou, colorer(txt or ""))
+                GLib.idle_add(self._jn_core, proc, txt, ou, colorer(txt or ""))
         else:
             p = pid_de("mobile")
             self.l23_etat.set_markup('<span foreground="%s">●</span> mobile%s  VTY %d' % (
@@ -3432,15 +3561,17 @@ class Fenetre(Gtk.Window):
         threading.Thread(target=lire, daemon=True).start()
         return True
 
-    def _jn_core(self, txt, ou, segs):
+    def _jn_core(self, proc, txt, ou, segs):
         self._jn_occupe = False
+        if proc != self._core_choisi()[1]:
+            return False
         self.core_titre.set_text("journal : " + ou)
-        self._remplir_couleur(self.core_log, txt or "", segs)
+        self._actualiser_journal(self.core_log, proc, txt or "", segs)
         return False
 
     def _jn_l23(self, txt, segs):
         self._jn_occupe = False
-        self._remplir_couleur(self.l23_log, txt, segs)
+        self._actualiser_journal(self.l23_log, "mobile", txt, segs)
         return False
 
     def _zone(self, f):
