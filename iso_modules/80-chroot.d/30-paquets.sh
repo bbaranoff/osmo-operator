@@ -25,6 +25,7 @@ net_retry apt-get update -qq
 #            EOF, so HLR provisioning fails.
 #   tcpdump  GSMTAP/M3UA captures; without it background captures fail silently.
 #   git      the embedded repositories keep their .git and are updated in place.
+#   pytest   banc-max.sh can always use the system Python, with or without a desktop.
 #
 # Two lists: the inter-STP hub only routes M3UA (no radio, QEMU, audio or PBX).
 # ca-certificates comes first (its store is regenerated above).
@@ -94,7 +95,7 @@ PKGS="ca-certificates openssl netcat-openbsd socat tcpdump git logrotate systemd
       console-setup keyboard-configuration locales
       psmisc
       cryptsetup rsync
-      python3 python3-venv python3-scapy
+      python3 python3-venv python3-scapy python3-pytest
       tshark wireshark-common
       wireguard-tools"
 [ "$NODE_VIA_APT" = "1" ] && PKGS="$PKGS nodejs"
