@@ -21,6 +21,7 @@
 #   ./start.sh --no-isolation       sans l'isolation des cpus, faite par défaut (c54x_exe/isoler.sh on :
 #                                   chaîne, qosmo, pont et cœur de réseau sur leurs cœurs réservés) ;
 #                                   les nice restent (startup_scripts/13-isolation.sh)
+#   OSMO_DSP_PERF=0 ./start.sh --dsp désactive les réglages automatiques de perf.sh
 #   VAR=x ./start.sh                environment overrides always win
 #
 # This script starts no daemon itself. It:

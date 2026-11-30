@@ -80,6 +80,8 @@ if [ "$DSP_BANC" = 1 ]; then
         done
         unset _kv _k
     fi
+    : "${OSMO_DSP_PERF:=1}"; export OSMO_DSP_PERF
+    if [ "$OSMO_DSP_PERF" = 1 ]; then . "$HERE/perf.sh"; fi
     RUN_ARGS+=(--skip "$DSP_MODULES_RETIRES" --no-attach)
     if [ $DRY -eq 1 ]; then
         say_begin "Transmission a run.sh puis au banc DSP"
@@ -89,6 +91,10 @@ if [ "$DSP_BANC" = 1 ]; then
             "$PONT" "$IQ" "$INSNS" "$LOCKSTEP" "$BANC_VOCODEUR" \
             "${QEMU_ICOUNT:+ QEMU_ICOUNT=$QEMU_ICOUNT}" \
             "$([ "${ASSEMBLY_LOGS:-0}" = 1 ] && echo " ASSEMBLY_LOGS=1")" "$BANC_DSP"
+        if [ "$OSMO_DSP_PERF" = 1 ]; then
+            printf '     perf.sh : PONT_DSP_SLICE=%s CALYPSO_PONT_EVENT_WAKE=%s CALYPSO_REJEU_ENREG=%s\n' \
+                "$PONT_DSP_SLICE" "$CALYPSO_PONT_EVENT_WAKE" "$CALYPSO_REJEU_ENREG"
+        fi
         [ "${OSMO_TRX:-0}" = 1 ] && printf '     OSMO_TRX=1 : trx.highram.elf + transceiver --no-sync (pas de mobile, pas de pont) ; %s\n' "$(trx_ts_desc)"
         [ "${OSMO_TRX_TS1:-0}" = 1 ] && printf '     OSMO_TRX_TS1=1 : INSTANCE=3 OSMO_TRX_PHONE=2 bash %s   (le 2e Calypso TRX, TS1, avant le transceiver)\n' "$BANC_DSP"
         # Classic BTS (--bts-classic or default): the mobile is on the bridge,
@@ -131,7 +137,7 @@ if [ "$DSP_BANC" = 1 ]; then
     # the BTS and what the fork launched outside systemd: their cpus and their nice (13-isolation.sh)
     banc_apres_lancement
     say_begin "Banc DSP C54x"
-    say_end " OK " "$C_OK" "Banc DSP C54x" "$BANC_DSP  (INSNS=$INSNS LOCKSTEP=$LOCKSTEP IQ=$IQ$([ "${OSMO_TRX:-0}" = 1 ] && echo " OSMO_TRX=1 : trx.highram.elf + transceiver, $(trx_ts_desc)"))"
+    say_end " OK " "$C_OK" "Banc DSP C54x" "$BANC_DSP  (INSNS=$INSNS LOCKSTEP=$LOCKSTEP IQ=$IQ perf=$OSMO_DSP_PERF$([ "${OSMO_TRX:-0}" = 1 ] && echo " OSMO_TRX=1 : trx.highram.elf + transceiver, $(trx_ts_desc)"))"
     # Full hand-off: this process becomes c54x_exe/run.sh (five steps, then it
     # returns; the logs stay in /tmp/c54x-pont). MODE=dsp is exported just
     # above and overrides the profile's.
@@ -167,4 +173,3 @@ if [ "$DSP_BANC" = 1 ]; then
     fi
     exec env ${MS_MAGNETITE:+FIRMWARE_FLASH="$MAGNETITE_FLASH"} ${SAP_DSP_MOBILE_CFG:+MOBILE_CFG="$SAP_DSP_MOBILE_CFG"} bash "$BANC_DSP"
 fi
-

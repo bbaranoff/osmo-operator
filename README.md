@@ -77,6 +77,16 @@ From a clone (native, or inside the container):
 ./start.sh --stop
 ```
 
+Native DSP launches automatically load [`perf.sh`](perf.sh). It enables
+event-driven ARM/DSP lockstep wakeups, uses the DSP core's own execution slices
+instead of the 64-instruction profiling slices, and disables TCH replay capture
+in the real-time loop. Rebuild `qosmo` and `c54x_exe` to use the lockstep changes.
+Run `./perf.sh --no-attach` to select this setup directly, or
+`OSMO_DSP_PERF=0 ./start.sh --dsp` to compare with the usual settings.
+`CALYPSO_REJEU_ENREG=1 ./start.sh --dsp` restores capture without disabling the
+other settings. The `[chrono]` lines in `/tmp/c54x-pont/dsp.log` report the
+frame budget and the time spent waiting for the ARM's `GO`.
+
 ## Notebooks
 
 | Notebook | What it does |

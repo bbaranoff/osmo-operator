@@ -99,7 +99,10 @@ class RomTxRing:
         if len(hdr) < 8:
             return []
         w, n = struct.unpack("<II", hdr)
-        if w <= self.seq:
+        if w < self.seq:
+            # The ROM producer restarted with a new sequence on the same ring.
+            self.seq = 0
+        if w == self.seq or not n:
             return []
         debut = max(self.seq + 1, w - n + 1)
         out = []
