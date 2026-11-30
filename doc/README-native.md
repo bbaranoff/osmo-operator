@@ -40,6 +40,21 @@ To install the pieces one by one instead: [wiki/Installer-qosmo](../wiki/Install
 (gnuarm toolchain, Magnetite, extra firmware, 4G…) are `sudo ./addition.sh`
 ([README](../README.md#supplements)).
 
+### Ubuntu Pro real-time kernel
+
+```bash
+sudo ./scripts/install-kernel-realtime.sh --check  # check the boot device first
+sudo ./scripts/install-kernel-realtime.sh
+```
+
+The installer starts Ubuntu Pro's browser attachment flow if needed, enables
+the `realtime-kernel` service and installs `ubuntu-realtime`. It also resumes a
+partially configured package. On an installed `overlayroot` bench, the GRUB
+and initramfs hooks see the real system partition inside the installer's mount
+namespace. Once the install succeeds, run `sudo osmo-valider-session` and
+enter the `/home` passphrase to save it to disk. After reboot, `uname -r`
+should show `-realtime` and `cat /sys/kernel/realtime` should print `1`.
+
 ## Start and stop
 
 ```bash
