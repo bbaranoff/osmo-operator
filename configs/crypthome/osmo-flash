@@ -51,6 +51,15 @@ def tube(cr, x, y, w, h, clair, sombre, rayon=0.0):
     cr.fill()
 
 
+def lissage(x):
+    """Smoothstep, clamped to 0..1."""
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
+    return x * x * (3.0 - 2.0 * x)
+
+
 def clignote(t):
     """The red light at time t (0..1): 0..1 brightness. It blinks faster and
     faster (about 2 Hz, then 12), and stays on for the last instants."""
@@ -75,6 +84,12 @@ def dessiner_baton(cr, W, H, t):
     """The stick and its blinking red light, t in 0..1."""
     u, bw, bh, x, y, tete_h, lx, ly = geometrie(W, H)
     cr.set_source_rgb(0.015, 0.015, 0.02)
+    cr.paint()
+    # a faint cool glow behind the scene, so the black is not flat
+    fond = cairo.RadialGradient(W / 2, H * 0.46, 0, W / 2, H * 0.46, u * 0.9)
+    fond.add_color_stop_rgb(0.0, 0.030, 0.042, 0.075)
+    fond.add_color_stop_rgb(1.0, 0.010, 0.012, 0.020)
+    cr.set_source(fond)
     cr.paint()
     on = clignote(t)
     acier, ombre = (0.88, 0.89, 0.92), (0.42, 0.43, 0.47)
@@ -112,6 +127,15 @@ def dessiner_baton(cr, W, H, t):
         cr.set_source(g)
         cr.arc(lx, ly, halo, 0, 2 * math.pi)
         cr.fill()
+    # concentric waves leaving the lens with every blink
+    if on > 0.05:
+        for i in range(3):
+            ph = (t * 1.6 + i / 3.0) % 1.0
+            rr = r * 1.15 + ph * u * 0.30
+            cr.set_source_rgba(1.0, 0.18, 0.10, (1.0 - ph) * 0.45 * on)
+            cr.set_line_width(max(1.0, r * 0.10 * (1.0 - ph)))
+            cr.arc(lx, ly, rr, 0, 2 * math.pi)
+            cr.stroke()
     g = cairo.RadialGradient(lx - r * 0.3, ly - r * 0.35, r * 0.05, lx, ly, r)
     g.add_color_stop_rgb(0.0, 0.35 + 0.65 * on, 0.10 + 0.75 * on, 0.10 + 0.70 * on)
     g.add_color_stop_rgb(0.45, 0.25 + 0.75 * on, 0.02 + 0.08 * on, 0.02 + 0.05 * on)
@@ -119,32 +143,66 @@ def dessiner_baton(cr, W, H, t):
     cr.set_source(g)
     cr.arc(lx, ly, r, 0, 2 * math.pi)
     cr.fill()
-    # the caption
-    cr.set_source_rgb(0.85, 0.85, 0.85)
+    # the caption, faded in at the start and out before the flash
+    a = lissage(t / 0.12) * lissage((1.0 - t) / 0.12)
+    cr.set_source_rgba(0.85, 0.85, 0.85, a)
     cr.select_font_face("DejaVu Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
     cr.set_font_size(max(18, H * 0.035))
     txt = "regardez la lumiere"
     ext = cr.text_extents(txt)
     cr.move_to(W / 2 - ext.width / 2, y + bh + H * 0.09)
     cr.show_text(txt)
+    # a soft vignette pulls the eye to the centre
+    vig = cairo.RadialGradient(W / 2, H / 2, u * 0.28, W / 2, H / 2, math.hypot(W, H) * 0.62)
+    vig.add_color_stop_rgba(0.0, 0, 0, 0, 0)
+    vig.add_color_stop_rgba(1.0, 0, 0, 0, 0.45)
+    cr.set_source(vig)
+    cr.paint()
 
 
 def dessiner_flash(cr, W, H, t, blanc):
-    """The white flash: it bursts from the tip, then (unless blanc) fades."""
+    """The white flash: it bursts from the tip in rays, then (unless blanc) fades."""
     u, bw, bh, x, y, tete_h, lx, ly = geometrie(W, H)
     if t < ECLAT:
         dessiner_baton(cr, W, H, 1.0)
         k = t / ECLAT
+        # light rays leave the lens; drawn before the core so they read at the edge
+        cr.save()
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        n = 18
+        r0 = bw * 0.8
+        r1 = math.hypot(W, H) * (0.25 + 0.75 * k)
+        for i in range(n):
+            a = 2.0 * math.pi * i / n + 0.15
+            cr.move_to(lx + math.cos(a) * r0, ly + math.sin(a) * r0)
+            cr.line_to(lx + math.cos(a) * r1, ly + math.sin(a) * r1)
+            cr.set_source_rgba(1, 1, 1, 0.55 * (1.0 - k))
+            cr.set_line_width(max(1.0, bw * 0.11 * (1.0 - k)))
+            cr.stroke()
+        cr.restore()
         rayon = math.hypot(W, H) * k * k * 1.05 + bw
-        g = cairo.RadialGradient(lx, ly, rayon * 0.6, lx, ly, rayon)
+        g = cairo.RadialGradient(lx, ly, rayon * 0.55, lx, ly, rayon)
         g.add_color_stop_rgba(0, 1, 1, 1, 1)
+        g.add_color_stop_rgba(0.5, 1, 1, 1, 0.85)
         g.add_color_stop_rgba(1, 1, 1, 1, 0)
         cr.set_source(g)
         cr.paint()
         return
-    v = 1.0 if blanc else max(0.0, 1.0 - (t - ECLAT) / (1.0 - ECLAT)) ** 1.6
+    if blanc:
+        cr.set_source_rgb(1, 1, 1)
+        cr.paint()
+        return
+    p = (t - ECLAT) / (1.0 - ECLAT)
+    v = max(0.0, 1.0 - p) ** 1.6
     cr.set_source_rgb(v, v, v)
     cr.paint()
+    # one last white ring, expanding and thinning as the screen goes dark
+    if p < 1.0:
+        rayon = math.hypot(W, H) * (0.12 + 0.88 * p)
+        cr.set_source_rgba(1, 1, 1, (1.0 - p) ** 2 * 0.5)
+        cr.set_line_width(max(1.0, bw * 0.6 * (1.0 - p)))
+        cr.arc(lx, ly, rayon, 0, 2 * math.pi)
+        cr.stroke()
 
 
 def image(fichier, phase, t, W=1280, H=720):

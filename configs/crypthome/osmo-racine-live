@@ -1808,13 +1808,23 @@ EOF
             exit 1
         fi
         PHRASE="$p"; p=""
+        # Show the bar at once: counting the changed paths traverses the whole
+        # RAM layer, which can hold the realtime kernel headers (>150 000
+        # paths). Writing PROGRES here also tells the ten-minute checkpoint
+        # (point_de_controle) that a write is running, so it does not scan the
+        # same tree at the same time.
+        install -d -m 0700 "$ETAT"
+        : > "$ETAT/ecrit.nouv"
+        progres 0 "compte des changements"
         n="$(changements_depuis | wc -l)"
-        [ "$n" -gt 0 ] || { log "rien de nouveau depuis la derniere ecriture"; exit 0; }
+        if [ "$n" -le 0 ]; then
+            log "rien de nouveau depuis la derniere ecriture"
+            rm -f "$PROGRES" "$ETAT/ecrit.nouv"
+            exit 0
+        fi
         trace "valider : ecriture du moment ($n chemin(s) changes depuis la derniere ecriture)"
         # the instant: taken BEFORE the copy, so that what changes during the
         # write counts as « after »
-        install -d -m 0700 "$ETAT"
-        : > "$ETAT/ecrit.nouv"
         progres 0 "boite noire"
         ppid=""
         if [ -t 2 ]; then progres_terminal & ppid=$!; fi
@@ -1979,15 +1989,18 @@ EOF
         # session forgotten on purpose is recorded as « efface » too)
         _b="$decision"; [ "$_b" = oublie ] && _b=efface
         trace "fin : decision $decision"
-        # kept: the REC screen from now on - cmatrix, and at the bottom, in
-        # red, centred, the progress of the write (osmo-rec); the black box
-        # record is its first quarter
+        # kept: the REC screen from now on - a blue digital rain (unimatrix),
+        # and at the bottom, in red, centred, the progress of the write
+        # (osmo-rec); the black box record is its first quarter
         mpid=""
         if [ "$decision" = valide ] && [ "$n" -gt 0 ]; then
             console_texte
             progres 0 "boite noire"
             if [ -x "$REC" ]; then
                 "$REC" "$CONSOLE" "$PROGRES" < /dev/null > /dev/null 2>&1 &
+                mpid=$!
+            elif command -v unimatrix >/dev/null 2>&1; then
+                TERM=linux unimatrix -b -c blue -o -l o -s 80 < "$CONSOLE" > "$CONSOLE" 2>/dev/null &
                 mpid=$!
             elif command -v cmatrix >/dev/null 2>&1; then
                 TERM=linux cmatrix -b -u 4 < "$CONSOLE" > "$CONSOLE" 2>/dev/null &

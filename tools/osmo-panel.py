@@ -28,13 +28,15 @@
 #
 # Launched by the osmo-conky.desktop autostart (with the osmo-conky.conf Conky).
 #
-# THE PANEL IS ONLY THERE WHEN A BENCH RUNS. Bench down, the window is HIDDEN
-# (not merely transparent: the button bar would sit in the middle of an empty
-# desktop). It appears as soon as a 2G (native osmo-bsc, an osmo-operator-N
-# container, the hub) or a 4G (open5gs-mmed, srsenb, srsue) is up, and goes
-# away when everything stops. The process itself stays: osmo-desktop-panel
-# counts it as alive and does not start a second one. OSMO_PANEL_TOUJOURS=1
-# keeps it on screen whatever happens.
+# THE INSET IS OFF THE DESKTOP BY DEFAULT. The window is not shown, but the
+# process still runs: it publishes $XDG_RUNTIME_DIR/osmo-banc.etat (read by
+# osmo-topzone.py) and fades the Conky with the bench. OSMO_PANEL_AFFICHE=1
+# brings the clickable inset back; OSMO_PANEL_TOUJOURS=1 keeps it on screen
+# whatever happens. When shown, it is only there while a bench runs: a 2G
+# (native osmo-bsc, an osmo-operator-N container, the hub) or a 4G
+# (open5gs-mmed, srsenb, srsue), and it goes away when everything stops. The
+# process itself stays: osmo-desktop-panel counts it as alive and does not
+# start a second one.
 import os
 import re
 import shlex
@@ -374,6 +376,9 @@ def operators():
 # `tail -F srsue.log` or this panel itself do not count).
 LTE_DEMONS = os.environ.get("OSMO_LTE_DEMONS", "open5gs-mmed|srsenb|srsue")
 PANEL_TOUJOURS = os.environ.get("OSMO_PANEL_TOUJOURS") == "1"
+# The inset is not drawn unless asked: the bench state (osmo-banc.etat) and
+# the Conky fade are still handled below, the window simply stays hidden.
+PANEL_AFFICHE = os.environ.get("OSMO_PANEL_AFFICHE") == "1"
 
 
 def lte_actif():
@@ -552,6 +557,8 @@ class Panel(Gtk.Window):
             return
         self._visible = actif
         self._etat_banc(actif)
+        if not PANEL_AFFICHE:
+            return
         if actif:
             print("[panel] un banc tourne : encart a l ecran", flush=True)
             self.show()

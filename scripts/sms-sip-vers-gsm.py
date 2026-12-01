@@ -17,6 +17,7 @@ EXTERIEUR = re.compile(os.environ.get("OSMO_SMS_EXTERIEUR", r"(\+|00)\d{6,15}|0[
 
 
 SIP = re.compile(os.environ.get("OSMO_SMS_SIP_RE", r"3\d{3}"))
+SIP_ALIAS = {"100": "linphone_A", "200": "linphone_B"}
 AMI_CONF = "/etc/asterisk/manager.d/osmo.conf"
 
 
@@ -74,7 +75,12 @@ def main():
     except ValueError:
         de = sys.argv[2]
     m = re.search(r"sips?:([^@>;]+)", de)
-    src = re.sub(r"[^\d+]", "", m.group(1) if m else de)
+    src_raw = m.group(1) if m else de
+    src = re.sub(r"[^\d+]", "", src_raw)
+    if not src:
+        # Softphones/inscrits peuvent avoir un user SIP non numerique (linphone_A).
+        # On garde un identifiant lisible; pour SIP->SIP le relais/AMI l'accepte.
+        src = re.sub(r"[^\w.+-]", "", src_raw)[:64]
     if not src:
         syslog.syslog("sms-sip-vers-gsm: expediteur illisible (%r)" % de[:60])
         return 1
@@ -85,8 +91,9 @@ def main():
     if not dest or not text:
         syslog.syslog("sms-sip-vers-gsm: destinataire ou texte vide")
         return 1
-    if SIP.fullmatch(dest):
-        ok, quoi = vers_sip(dest, src, text)
+    dest_sip = SIP_ALIAS.get(dest, dest)
+    if SIP.fullmatch(dest) or dest in SIP_ALIAS:
+        ok, quoi = vers_sip(dest_sip, src, text)
         syslog.syslog("sms-sip-vers-gsm: %s -> %s (SIP) : %s, %s" % (src, dest, "ok" if ok else "ECHEC", quoi))
         return 0 if ok else 1
     # Un numero EXTERIEUR (06..., 00..., +...) : par la SIM du telephone proxy,

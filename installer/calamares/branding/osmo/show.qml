@@ -8,7 +8,7 @@ import calamares.slideshow 1.0;
 // slide-qemu-boot.png, slide-appel.png, slide-iq-appel.png, slide-grgsm.png,
 // slide-dsp-rom.png: the demos, on a dark background with a caption) between
 // text slides that summarise the image release notes
-// (osmo-operator-desktop.iso v0.1-9, .github/release-notes.md): what the
+// (osmo-operator-desktop.iso v0.2.1, .github/release-notes.md): what the
 // machine is receiving, component by component. Update at every tag.
 // The "accounts" slide describes what the installation really does
 // (see modules/shellprocess-osmo.conf): no osmocom account on the disk.
@@ -58,7 +58,7 @@ Presentation {
             horizontalAlignment: Text.AlignHCenter
             font.pixelSize: 20
             color: "#13293d"
-            text: "osmo-operator-desktop.iso  v0.1-9\n\n" +
+            text: "osmo-operator-desktop.iso  v0.2.1\n\n" +
                   "Un operateur GSM + LTE complet, sans SDR ni telephone :\n" +
                   "la radio est emulee de bout en bout, jusqu'a la bande de base.\n" +
                   "L'ARM du Calypso tourne sous QEMU (qosmo),\n" +
@@ -137,7 +137,7 @@ Presentation {
             text: "2G\n\n" +
                   "osmo-stp, bsc, msc, hlr, sgsn, ggsn, pcu, mgw ; 2 cellules en LAC 1,\n" +
                   "GPRS/EDGE, voix par osmo-sip-connector + Asterisk, SMS GSUP/SMPP.\n\n" +
-                  "Nouveau en 0.1-9\n\n" +
+                  "Nouveau en 0.2.1\n\n" +
                   "BTS classique par defaut : osmo-bts-trx + pont_dsp.py, layer1 + mobile sur la ROM DSP.\n" +
                   "--ms-magnetite : Motorola C139 sous FreeCalypso Magnetite (firmware TI).\n" +
                   "--bts : le Calypso devient la radio de la BTS ; --ts 1 | 2 | 2/1.\n" +

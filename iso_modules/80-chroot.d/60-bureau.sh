@@ -33,10 +33,20 @@
         wmctrl x11-utils x11-xserver-utils xdotool zenity librsvg2-common \
         calamares squashfs-tools rsync dosfstools efibootmgr os-prober \
         cryptsetup cryptsetup-initramfs lvm2 pciutils ubuntu-drivers-common \
-        fonts-dejavu fonts-ubuntu screenfetch bash-completion overlayroot age attr cmatrix xterm python3-pil python3-numpy python3-gi python3-gi-cairo python3-cairo gir1.2-gtk-3.0 gir1.2-vte-2.91 \
+        fonts-dejavu fonts-ubuntu screenfetch bash-completion overlayroot age attr xterm python3-pil python3-numpy python3-gi python3-gi-cairo python3-cairo gir1.2-gtk-3.0 gir1.2-vte-2.91 \
         grub2-common grub-efi-amd64-bin grub-efi-amd64-signed shim-signed grub-pc-bin \
         qml-module-qtquick2 qml-module-qtquick-layouts \
         qml-module-qtquick-window2 qml-module-qtquick-controls
+
+    # ── unimatrix: the blue digital rain of the REC screen ──────────────────
+    # Vendored in the repository (tools/unimatrix.py, GPLv3), no package and
+    # no network at run time: the same script as on a native install.
+    if [ -f /opt/GSM/osmo-operator/tools/unimatrix.py ]; then
+        install -m 0755 /opt/GSM/osmo-operator/tools/unimatrix.py /usr/local/bin/unimatrix
+        echo "  [desktop] unimatrix installe dans /usr/local/bin"
+    else
+        echo "  [desktop] ATTENTION: tools/unimatrix.py absent"
+    fi
 
     # ── Avahi: purged ───────────────────────────────────────────────────────
     # avahi comes only as a Recommends of ubuntu-desktop-minimal. On a GSM bench

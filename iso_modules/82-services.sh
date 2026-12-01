@@ -119,6 +119,63 @@ if [ "$ISO_ROLE" != "interstp" ]; then
     fi
 fi
 
+# ── FFT web (spectres MS+BTS, :8081) ──────────────────────────────────────
+# Lit les FIFOs IQ du banc; sans banc il tourne mais /psd renvoie "flux pas
+# encore prêt". Activé par défaut comme le dashboard.
+if [ "$ISO_ROLE" != "interstp" ]; then
+    if [ -f "$DIR/services/osmo-fft-web.service" ]; then
+        install -m644 "$DIR/services/osmo-fft-web.service" \
+                "$ROOTFS/etc/systemd/system/osmo-fft-web.service"
+        mkdir -p "$ROOTFS/etc/systemd/system/multi-user.target.wants"
+        chroot "$ROOTFS" systemctl enable osmo-fft-web 2>/dev/null || \
+            ln -sf /etc/systemd/system/osmo-fft-web.service \
+                   "$ROOTFS/etc/systemd/system/multi-user.target.wants/osmo-fft-web.service"
+        echo -e "  ${GREEN}✓${NC} ${CYAN}osmo-fft-web.service${NC} pose et active au boot (spectres FFT, :8081)"
+    else
+        echo -e "  ${RED}✗ services/osmo-fft-web.service introuvable${NC}" >&2; exit 1
+    fi
+fi
+
+# ── Reglages web (VTY/etat/trunk, :8090) ─────────────────────────────────
+# Console VTY et API /api/etat,/console,/trunk utilisées par l'app. Bind 0.0.0.0
+# pour accès LAN/WireGuard (jamais Internet public).
+if [ "$ISO_ROLE" != "interstp" ]; then
+    if [ -f "$DIR/services/osmo-reglages.service" ]; then
+        install -m644 "$DIR/services/osmo-reglages.service" \
+                "$ROOTFS/etc/systemd/system/osmo-reglages.service"
+        mkdir -p "$ROOTFS/etc/systemd/system/multi-user.target.wants"
+        chroot "$ROOTFS" systemctl enable osmo-reglages 2>/dev/null || \
+            ln -sf /etc/systemd/system/osmo-reglages.service \
+                   "$ROOTFS/etc/systemd/system/multi-user.target.wants/osmo-reglages.service"
+        echo -e "  ${GREEN}✓${NC} ${CYAN}osmo-reglages.service${NC} pose et active au boot (reglages/API, :8090)"
+    else
+        echo -e "  ${RED}✗ services/osmo-reglages.service introuvable${NC}" >&2; exit 1
+    fi
+fi
+
+# ── Inscription telephones (invitation -> compte SIP, :8088) ─────────────
+# Utilise par Network Monitor pour associer un telephone au noeud.
+if [ "$ISO_ROLE" != "interstp" ]; then
+    if [ -f "$DIR/services/osmo-inscription.service" ]; then
+        install -m644 "$DIR/services/osmo-inscription.service" \
+                "$ROOTFS/etc/systemd/system/osmo-inscription.service"
+        mkdir -p "$ROOTFS/etc/systemd/system/multi-user.target.wants"
+        chroot "$ROOTFS" systemctl enable osmo-inscription 2>/dev/null || \
+            ln -sf /etc/systemd/system/osmo-inscription.service \
+                   "$ROOTFS/etc/systemd/system/multi-user.target.wants/osmo-inscription.service"
+        echo -e "  ${GREEN}✓${NC} ${CYAN}osmo-inscription.service${NC} pose et active au boot (inscription telephones, :8088)"
+    else
+        echo -e "  ${RED}✗ services/osmo-inscription.service introuvable${NC}" >&2; exit 1
+    fi
+    # chan_mobile (Bluetooth HFP): BlueZ en mode compatible (-C) + socket SDP groupe asterisk
+    if [ -f "$DIR/configs/bluetooth-chan-mobile.conf" ]; then
+        mkdir -p "$ROOTFS/etc/systemd/system/bluetooth.service.d"
+        install -m644 "$DIR/configs/bluetooth-chan-mobile.conf" \
+                "$ROOTFS/etc/systemd/system/bluetooth.service.d/chan-mobile.conf"
+        echo -e "  ${GREEN}✓${NC} bluetoothd -C / SDP pour chan_mobile"
+    fi
+fi
+
 # ── Bench services are installed but not started at boot ──────────────────
 # services/osmo-banc.service (standalone: start-native.sh) and
 # services/osmo-multi.service (multi-operator: start-multi.sh) keep their

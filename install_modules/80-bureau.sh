@@ -174,6 +174,11 @@ inst_bureau_run() {
     command -v wg-quick >/dev/null 2>&1 \
         || apt-get install -y --no-install-recommends wireguard-tools >/dev/null \
         || inst_hint "wireguard-tools non installe : « wg N » ne montera pas de tunnel"
+    # unimatrix: the blue digital rain of the REC screen (tools/unimatrix.py,
+    # vendored GPLv3): same script as in the ISO.
+    [ -f "$INST_TREE/tools/unimatrix.py" ] \
+        && install -m755 "$INST_TREE/tools/unimatrix.py" /usr/local/bin/unimatrix \
+        || inst_hint "unimatrix absent : la pluie REC retombera sur cmatrix"
     /usr/bin/python3 -c 'import gi, cairo; gi.require_version("Gtk", "3.0"); from gi.repository import Gtk' 2>/dev/null \
         || apt-get install -y --no-install-recommends python3-gi python3-gi-cairo python3-cairo \
                gir1.2-gtk-3.0 gir1.2-gdkpixbuf-2.0 >/dev/null \

@@ -657,8 +657,8 @@ At build time: `--banc`, `--multi`, `OSMO_ISO_LTE=1`. On disk for multi:
   drawing), the screen **stays white** and the machine shuts down underneath - the session is
   wiped, no question, no banner. **No**: the machine shuts down and the console asks the
   `/home` passphrase at the moment of the write (no passphrase window on the desktop; the
-  console shows `cmatrix` during the write). The neuralyzer is a slim stick whose **red
-  light blinks faster and faster, then the white flash**. The console asks the same at
+  console shows a blue digital rain (`unimatrix`) during the write). The neuralyzer is a
+  slim stick whose **red light blinks faster and faster, then the white flash**. The console asks the same at
   shutdown when nothing was chosen, its own stick drawn in the centre of the screen
   (`yes/no`; no answer: wiped, red banner).
 - **Nothing is accepted without the `/home` passphrase.** Root can always force a write to a disk
@@ -728,8 +728,8 @@ At build time: `--banc`, `--multi`, `OSMO_ISO_LTE=1`. On disk for multi:
   it is kept only by a new validation, or by the passphrase at shutdown - and **only the
   passphrase at shutdown writes the complete session**. Without it, the shutdown drops what came
   after the last validation and says how much. `osmo-racine-live etat` shows where things stand.
-  **A write shows its progress**: at shutdown the REC screen (`osmo-rec`: `cmatrix`, and at the
-  bottom, in red, centred, the bar), in a terminal a bar on the line, on the desktop a dialog - the
+  **A write shows its progress**: at shutdown the REC screen (`osmo-rec`: `unimatrix` in blue,
+  and at the bottom, in red, centred, the bar), in a terminal a bar on the line, on the desktop a dialog - the
   black box record first, then each layer's copy and application (`/run/osmo-progres`).
 - **Undoing writes, the last first**: a commit destroys nothing - what it replaces or deletes
   is moved to `/.osmo-retour/<date>` (and `/home/.osmo-retour/<date>`).

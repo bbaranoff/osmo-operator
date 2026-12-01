@@ -204,7 +204,9 @@ NoDisplay=true
 X-GNOME-Autostart-Phase=Applications
 X-GNOME-Autostart-Delay=2
 BIENVENUE
-# the REC screen of a write at shutdown: cmatrix, and its red progress bar
+# the REC screen of a write at shutdown: unimatrix (blue rain), and its red
+# progress bar
+install -m 0755 "$DIR/tools/unimatrix.py"          "$ROOTFS/usr/local/bin/unimatrix"
 install -m 0755 "$_CH_SRC/osmo-rec"               "$ROOTFS/usr/local/sbin/osmo-rec"
 install -m 0755 "$_CH_SRC/osmo-valider-session"   "$ROOTFS/usr/local/bin/osmo-valider-session"
 # the « Tout oublier ? » pseudo-neuralyzer (Yes: flash, wiped; No: passphrase).

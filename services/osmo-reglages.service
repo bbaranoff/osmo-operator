@@ -3,13 +3,13 @@ Description=Page web de reglage de la pile Osmocom (http://127.0.0.1:8090/)
 After=network.target
 # Online by default, independent of the bench: globals.conf and the config
 # files can be edited with the bench stopped; the Daemons/State tabs simply say
-# that no daemon answers. 127.0.0.1 only: the VTY console of the page executes
-# anything (see tools/osmo-reglages.py).
+# that no daemon answers. The VTY console executes anything: bind on the node
+# address (LAN/WireGuard), never the public Internet.
 
 [Service]
 Type=simple
 WorkingDirectory=/opt/GSM/osmo-operator
-ExecStart=/usr/bin/python3 /opt/GSM/osmo-operator/tools/osmo-reglages.py --port 8090 --bind 127.0.0.1
+ExecStart=/usr/bin/python3 /opt/GSM/osmo-operator/tools/osmo-reglages.py --port 8090 --bind 0.0.0.0
 Restart=on-failure
 RestartSec=3
 StandardOutput=journal

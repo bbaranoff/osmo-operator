@@ -134,6 +134,16 @@ exten => _[+0-9].,1,MobileStatus(%(m)s,ETAT_MOBILE)
 ; par le smartphone - 7123 pour la messagerie, 70612345678 pour un portable.
 ; C est le moyen d entendre un appel de la SIM sur les haut-parleurs du PC.
 [internal]
+exten => _3XXX,1,NoOp(=== INTERNE -> INSCRIT ${EXTEN} - CallerID: ${CALLERID(all)} ===)
+ same => n,Dial(PJSIP/${EXTEN},30,rT)
+ same => n,Hangup()
+exten => _77X.,1,NoOp(=== POSTE INTERNE -> SMARTPHONE BT (77): ${EXTEN:2} ===)
+ same => n,MobileStatus(%(m)s,ETAT_MOBILE)
+ same => n,GotoIf($["${ETAT_MOBILE}" = "2"]?ok)
+ same => n,NoOp(=== SMARTPHONE BT indisponible (${ETAT_MOBILE}) ===)
+ same => n,Congestion()
+ same => n(ok),Dial(Mobile/%(m)s/${EXTEN:2},60,rT)
+ same => n,Hangup()
 exten => _7X.,1,NoOp(=== POSTE INTERNE -> SMARTPHONE : ${EXTEN:1} ===)
  same => n,Dial(Mobile/%(m)s/${EXTEN:1},60,rT)
  same => n,Hangup()
@@ -169,23 +179,24 @@ include => internal
 exten => _3XXX,1,NoOp(=== GSM -> INSCRIT ${EXTEN} - CallerID: ${CALLERID(all)} ===)
  same => n,Dial(PJSIP/${EXTEN},30,rT)
  same => n,Hangup()
+exten => _77X.,1,NoOp(=== GSM -> SMARTPHONE BT (77): ${EXTEN:2} - CallerID: ${CALLERID(all)} ===)
+ same => n,MobileStatus(""" + mobile + """,ETAT_MOBILE)
+ same => n,GotoIf($["${ETAT_MOBILE}" = "2"]?ok)
+ same => n,NoOp(=== SMARTPHONE BT indisponible (${ETAT_MOBILE}) ===)
+ same => n,Congestion()
+ same => n(ok),Dial(Mobile/""" + mobile + """/${EXTEN:2},60,rT)
+ same => n,Hangup()
 
 """ + fermeture_fin + """
 ; Les SMS (SIP MESSAGE) des inscrits : vers un autre inscrit, en SIP ; vers
 ; un numero GSM, par le relais SMS (scripts/sms-sip-vers-gsm.py). Le texte
 ; passe en base64 : aucun caractere du SMS n atteint un shell.
 [sms_inscrits]
-; Un inscrit ecrit a un autre inscrit : par le relais aussi, qui remet le
-; message a CHAQUE contact enregistre du destinataire. MessageSend(pjsip:3010)
-; ne visait que le premier contact, souvent un ancien enregistrement mort
-; (appli reinstallee) : le message partait dans le vide.
-exten => _X.,1,NoOp(=== SMS INSCRIT ${MESSAGE(from)} -> GSM ${EXTEN} ===)
-; L expediteur vient de l en-tete From (« "x" <sip:3001@...> »), passe brut en
-; base64 : CALLERID(num) est vide sur un SIP MESSAGE, et le script en tire le
-; numero. Guillemets : un argument vide ne decale rien.
+; SMS d un inscrit : vers inscrit/GSM/exterieur, le relais le gere (contacts SIP
+; multiples, SMSC GSM, proxy exterieur). Le texte passe en base64.
+exten => _X.,1,NoOp(=== SMS INSCRIT ${MESSAGE(from)} -> ${EXTEN} ===)
  same => n,System(/usr/bin/python3 %s "${FILTER(0-9+,${EXTEN})}" "${BASE64_ENCODE(${MESSAGE(from)})}" "${BASE64_ENCODE(${MESSAGE(body)})}")
  same => n,Hangup()
-; un numero exterieur en +33... : meme script (il le confie au telephone proxy)
 exten => _+X.,1,Goto(${EXTEN:1},1)
 exten => _00X.,1,NoOp(=== SMS INSCRIT ${MESSAGE(from)} -> EXTERIEUR ${EXTEN} ===)
  same => n,System(/usr/bin/python3 %s "${FILTER(0-9+,${EXTEN})}" "${BASE64_ENCODE(${MESSAGE(from)})}" "${BASE64_ENCODE(${MESSAGE(body)})}")
@@ -199,7 +210,6 @@ exten => _00X.,1,NoOp(=== SMS INSCRIT ${MESSAGE(from)} -> EXTERIEUR ${EXTEN} ===
         r = subprocess.run(["asterisk", "-rx", cmd], capture_output=True, text=True)
         if r.returncode or "No such command" in r.stdout:
             print("asterisk -rx %r : %s" % (cmd, (r.stderr or r.stdout).strip()), file=sys.stderr)
-
 
 # UNE INVITATION = 16 CARACTERES, sans 0/o ni 1/l/i : 30^16, soit ~78 bits.
 # Elle voyage dans un QR code (--nouveau-qrcode PSEUDO), avec l adresse du
@@ -504,6 +514,7 @@ def bt_etat():
 def bt_configurer(mac, nom):
     """Fait d un telephone appaire LA ligne du banc. -> message"""
     a = bt_adaptateur()
+    _sh("hciconfig", "hci0", "voice", "0x0060")
     _sh("bluetoothctl", "trust", mac)
     if "0000111f" not in _sh("bluetoothctl", "info", mac).lower():
         return "%s est associe, mais n offre pas le mains-libres (pas un telephone ?)" % nom

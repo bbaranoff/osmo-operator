@@ -64,8 +64,8 @@ Deux phrases de passe, aux rôles séparés :
 - **Sans phrase**, l'extinction abandonne ce qui a suivi la dernière validation et dit
   combien de changements sont perdus.
 
-Une écriture montre sa progression : à l'extinction, l'écran REC (`cmatrix`, et en bas,
-en rouge, centrée, la barre) ; dans un terminal, une barre sur la ligne.
+Une écriture montre sa progression : à l'extinction, l'écran REC (`unimatrix` en bleu, et en
+bas, en rouge, centrée, la barre) ; dans un terminal, une barre sur la ligne.
 
 ### 3.2 Écriture atomique et différentielle
 

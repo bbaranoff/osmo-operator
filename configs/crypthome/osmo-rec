@@ -1,14 +1,14 @@
 #!/usr/bin/python3
 # osmo-rec CONSOLE FICHIER_DE_PROGRESSION - the « REC » screen while a session
-# is written to the disk at shutdown (osmo-racine-live fin): cmatrix on the
-# whole console but its last line, and on that line, IN RED, CENTRED, the
-# progress bar of the write.
+# is written to the disk at shutdown (osmo-racine-live fin): a BLUE digital
+# rain (unimatrix, the MIB screen) on the whole console but its last line, and
+# on that line, IN RED, CENTRED, the progress bar of the write.
 #
-# One writer for one screen: cmatrix runs on a pseudo-terminal one line
+# One writer for one screen: the rain runs on a pseudo-terminal one line
 # shorter than the console, this program copies what it draws to the console
 # as it is, and draws the bar itself, on the last line, between two images of
-# cmatrix (never in the middle of one of its escape sequences). Without
-# cmatrix, the bar alone.
+# the rain (never in the middle of one of its escape sequences). Without the
+# rain program, the bar alone.
 #
 # FICHIER_DE_PROGRESSION holds « PERCENT text » (osmo-racine-live progres); it
 # is read again several times a second. Ends on SIGTERM (osmo-racine-live,
@@ -80,11 +80,19 @@ def main():
     signal.signal(signal.SIGINT, fin)
     os.write(out, b"\033[0m\033[2J\033[H\033[?25l")
     maitre = None
-    if shutil.which("cmatrix"):
+    # The text console has no katakana: the ASCII set (-l o) is the one that
+    # reads, in blue, like the MIB screens. cmatrix stays as a last resort.
+    if shutil.which("unimatrix"):
+        pluie = ["unimatrix", "-b", "-c", "blue", "-o", "-l", "o", "-s", "80"]
+    elif shutil.which("cmatrix"):
+        pluie = ["cmatrix", "-b", "-u", "4"]
+    else:
+        pluie = None
+    if pluie:
         pid, maitre = pty.fork()
         if pid == 0:
             os.environ["TERM"] = "linux"
-            os.execvp("cmatrix", ["cmatrix", "-b", "-u", "4"])
+            os.execvp(pluie[0], pluie)
         enfant[0] = pid
         fcntl.ioctl(maitre, termios.TIOCSWINSZ, struct.pack("HHHH", rows - 1, cols, 0, 0))
         os.kill(pid, signal.SIGWINCH)
@@ -99,7 +107,7 @@ def main():
                     d = os.read(maitre, 65536)
                 except OSError:
                     d = b""
-                if not d:                         # cmatrix left: the bar alone
+                if not d:                         # the rain left: the bar alone
                     maitre = None
                 else:
                     os.write(out, d)
