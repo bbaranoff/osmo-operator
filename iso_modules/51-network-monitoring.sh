@@ -55,6 +55,38 @@ if [ -d "$NETMON_TREE" ]; then
     chmod -R a+rX "$NETMON_TREE"
     install -d "$ROOTFS/usr/local/bin"
     ln -sfn /opt/GSM/network_monitoring/network-monitor.py "$ROOTFS/usr/local/bin/network-monitor"
+    # Native on the PC too (not only inside the postmarketOS VM): the same
+    # GTK4/libadwaita application in the host's application menu. ModemManager
+    # is read on the host; pjsua2 is optional (the app degrades gracefully
+    # when the SIP binding is absent).
+    install -d "$ROOTFS/usr/share/applications" \
+               "$ROOTFS/usr/share/icons/hicolor/scalable/apps"
+    if [ -f "$NETMON_TREE/org.osmocom.NetworkMonitor.desktop" ]; then
+        sed 's#^Exec=.*#Exec=/usr/local/bin/network-monitor#' \
+            "$NETMON_TREE/org.osmocom.NetworkMonitor.desktop" \
+            > "$ROOTFS/usr/share/applications/org.osmocom.NetworkMonitor.desktop"
+    else
+        cat > "$ROOTFS/usr/share/applications/org.osmocom.NetworkMonitor.desktop" <<'NMDESK'
+[Desktop Entry]
+Type=Application
+Name=Network Monitor
+Name[fr]=Moniteur reseau
+GenericName=Cellular signal monitor
+Comment=Serving cell, signal levels, neighbours and log, read from ModemManager
+Exec=/usr/local/bin/network-monitor
+Icon=org.osmocom.NetworkMonitor
+Terminal=false
+Categories=Network;System;Monitor;GTK;
+Keywords=signal;cell;LTE;GSM;RSRP;modem;
+X-Purism-FormFactor=Workstation;Mobile;
+StartupNotify=true
+NMDESK
+    fi
+    [ -f "$NETMON_TREE/org.osmocom.NetworkMonitor.svg" ] \
+        && install -m644 "$NETMON_TREE/org.osmocom.NetworkMonitor.svg" \
+               "$ROOTFS/usr/share/icons/hicolor/scalable/apps/org.osmocom.NetworkMonitor.svg"
+    chmod 0644 "$ROOTFS/usr/share/applications/org.osmocom.NetworkMonitor.desktop"
+    echo -e "  ${GREEN}✓${NC} Network Monitor natif sur le PC : ${CYAN}/usr/local/bin/network-monitor${NC} + entree de menu"
     # The Alpine package and its key, where osmo-pmos-setup looks for them:
     # THE LATEST RELEASE of the application (GitHub: the asset
     # network-monitor-<version>-r<N>-postmarketos.apk and the .rsa.pub that

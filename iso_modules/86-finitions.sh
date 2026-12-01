@@ -154,28 +154,98 @@ else
     echo -e "  ${YELLOW}!${NC} plymouth ou son greffon script absent du rootfs - pas de theme de demarrage"
 fi
 
-# ── PLYMOUTH: UBUNTU VORTEX BY DEFAULT ──────────────────────────────────────
-# The boot screen is "Vortex Ubuntu" (Ubuntu logo and rotating colour bands),
-# taken as is from configs/plymouth/vortex-ubuntu/ (see SOURCE). osmo-bts stays
-# registered in the alternatives (priority 200): `update-alternatives --config
-# default.plymouth` switches back. Vortex also handles the LUKS prompt
-# (SetDisplayPasswordFunction).
-_VTX_SRC="$DIR/configs/plymouth/vortex-ubuntu"
-_VTX_DST="$ROOTFS/usr/share/plymouth/themes/vortex-ubuntu"
-if [ -d "$_VTX_SRC" ] && [ -x "$ROOTFS/usr/sbin/plymouthd" ] && [ -n "$_PLY_SO" ]; then
-    install -d "$_VTX_DST"
-    install -m644 "$_VTX_SRC"/*.png "$_VTX_SRC"/vortex-ubuntu.plymouth "$_VTX_SRC"/vortex-ubuntu.script "$_VTX_DST/"
+# ── PLYMOUTH: CHROME FOR THE BENCH, pmOS FOR THE USER MODE ──────────────────
+# Two marks, chosen at boot from the kernel command line:
+#   normal boot      -> "chrome": a metallic ring opened by a gap, a dot in the
+#                       opening and a reflection (tools/plymouth-render-chrome.py)
+#   osmo.mode=user    -> "pmos-spin": the official postmarketOS logo
+#                       (configs/plymouth/pmos-spin, GPL-3.0)
+# The initramfs hook copies BOTH themes (the stock hook only copies the
+# default one); the init-premount script then picks one from /proc/cmdline
+# before plymouthd starts. osmo-bts stays an alternative (priority 200), the
+# chrome theme is the default.
+_CHR_SRC="$DIR/configs/plymouth/chrome"
+_CHR_DST="$ROOTFS/usr/share/plymouth/themes/chrome"
+_PMOS_SRC="$DIR/configs/plymouth/pmos-spin"
+_PMOS_DST="$ROOTFS/usr/share/plymouth/themes/pmos-spin"
+if [ -d "$_CHR_SRC" ] && [ -d "$_PMOS_SRC" ] \
+   && [ -x "$ROOTFS/usr/sbin/plymouthd" ] && [ -n "$_PLY_SO" ]; then
+    install -d "$_CHR_DST" "$_PMOS_DST"
+    install -m644 "$_CHR_SRC/chrome.plymouth" "$_CHR_SRC/chrome.script" "$_CHR_DST/"
+    if python3 "$DIR/tools/plymouth-render-chrome.py" --out "$_CHR_DST" >/dev/null 2>&1; then
+        chmod 644 "$_CHR_DST"/*.png
+    else
+        echo -e "  ${YELLOW}!${NC} plymouth : rendu chrome echoue (python3-pil ?)"
+    fi
+    install -m644 "$_PMOS_SRC"/*.png "$_PMOS_SRC"/pmos-spin.plymouth \
+        "$_PMOS_SRC"/pmos-spin.script "$_PMOS_DST/"
+    [ -f "$_PMOS_SRC/LICENSE" ] && install -m644 "$_PMOS_SRC/LICENSE" "$_PMOS_DST/LICENSE"
+
     chroot "$ROOTFS" update-alternatives --install \
         /usr/share/plymouth/themes/default.plymouth default.plymouth \
-        /usr/share/plymouth/themes/vortex-ubuntu/vortex-ubuntu.plymouth 210 >/dev/null 2>&1 || true
+        /usr/share/plymouth/themes/chrome/chrome.plymouth 220 >/dev/null 2>&1 || true
+    chroot "$ROOTFS" update-alternatives --install \
+        /usr/share/plymouth/themes/default.plymouth default.plymouth \
+        /usr/share/plymouth/themes/pmos-spin/pmos-spin.plymouth 230 >/dev/null 2>&1 || true
     chroot "$ROOTFS" update-alternatives --set default.plymouth \
-        /usr/share/plymouth/themes/vortex-ubuntu/vortex-ubuntu.plymouth >/dev/null 2>&1 \
-        || ln -sfn /usr/share/plymouth/themes/vortex-ubuntu/vortex-ubuntu.plymouth \
+        /usr/share/plymouth/themes/chrome/chrome.plymouth >/dev/null 2>&1 \
+        || ln -sfn /usr/share/plymouth/themes/chrome/chrome.plymouth \
                    "$ROOTFS/usr/share/plymouth/themes/default.plymouth"
+
+    # Default theme of the real root (shutdown prompt, late plymouthd).
+    install -d "$ROOTFS/etc/plymouth"
+    cat > "$ROOTFS/etc/plymouth/plymouthd.conf" <<'PLYCONF'
+[Daemon]
+Theme=chrome
+PLYCONF
+
+    # Both themes must be in the initrd: the stock plymouth hook only embeds
+    # the default one, so the choice made at boot would find nothing.
+    install -d "$ROOTFS/etc/initramfs-tools/hooks" \
+               "$ROOTFS/etc/initramfs-tools/scripts/init-premount"
+    cat > "$ROOTFS/etc/initramfs-tools/hooks/osmo-mode-themes" <<'PLYHOOK'
+#!/bin/sh
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in
+    prereqs) prereqs; exit 0 ;;
+esac
+. /usr/share/initramfs-tools/hook-functions
+for t in chrome pmos-spin; do
+    if [ -d "/usr/share/plymouth/themes/$t" ]; then
+        mkdir -p "$DESTDIR/usr/share/plymouth/themes"
+        cp -a "/usr/share/plymouth/themes/$t" "$DESTDIR/usr/share/plymouth/themes/"
+    fi
+done
+exit 0
+PLYHOOK
+    chmod 0755 "$ROOTFS/etc/initramfs-tools/hooks/osmo-mode-themes"
+    cat > "$ROOTFS/etc/initramfs-tools/scripts/init-premount/00-osmo-mode-theme" <<'PLYSEL'
+#!/bin/sh
+# osmo.mode=user -> postmarketOS logo ; every other boot -> chrome ring.
+theme=chrome
+case " $(cat /proc/cmdline) " in
+    *" osmo.mode=user "*) theme=pmos-spin ;;
+esac
+mkdir -p /etc/plymouth
+if [ -f /etc/plymouth/plymouthd.conf ]; then
+    if grep -q '^Theme=' /etc/plymouth/plymouthd.conf; then
+        sed -i "s/^Theme=.*/Theme=$theme/" /etc/plymouth/plymouthd.conf
+    else
+        printf '\n[Daemon]\nTheme=%s\n' "$theme" >> /etc/plymouth/plymouthd.conf
+    fi
+else
+    printf '[Daemon]\nTheme=%s\n' "$theme" > /etc/plymouth/plymouthd.conf
+fi
+ln -sfn "/usr/share/plymouth/themes/$theme/$theme.plymouth" \
+        /usr/share/plymouth/themes/default.plymouth
+exit 0
+PLYSEL
+    chmod 0755 "$ROOTFS/etc/initramfs-tools/scripts/init-premount/00-osmo-mode-theme"
     install -d "$ROOTFS/etc/initramfs-tools/conf.d"
     echo "FRAMEBUFFER=y" > "$ROOTFS/etc/initramfs-tools/conf.d/splash"
     chroot "$ROOTFS" update-initramfs -u >/dev/null 2>&1 || true
-    echo -e "  ${GREEN}✓${NC} plymouth : theme ${CYAN}vortex-ubuntu${NC} par defaut (osmo-bts en alternative)"
+    echo -e "  ${GREEN}✓${NC} plymouth : ${CYAN}chrome${NC} par defaut, ${CYAN}pmos-spin${NC} en mode utilisateur (osmo-bts en alternative)"
 fi
 
 # ── GRUB: "osmo" THEME ON THE INSTALLED SYSTEM ──────────────────────────────

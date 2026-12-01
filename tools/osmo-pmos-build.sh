@@ -20,8 +20,9 @@
 #
 # Run under the SESSION ACCOUNT (pmbootstrap refuses root; it asks for sudo
 # itself), in a terminal:
-#   osmo-pmos-build                  kernel + image + smartphone VM (720x1440)
+#   osmo-pmos-build                  kernel + image + XFCE4 desktop VM (720x1440)
 #   osmo-pmos-build tablette         same, VM in tablet format (1280x800)
+#   osmo-pmos-build bureau           same, VM in desktop format (1920x1080)
 #   osmo-pmos-build --no-install     the kernel only
 #   osmo-pmos-build --no-launch      kernel + image, without starting the VM
 #   osmo-pmos-build --rebuild        recompile even if the apk with PPP is already there
@@ -34,7 +35,7 @@
 # screen size, and port 5038 which is not an adb). The work directory is the
 # one of the account's pmbootstrap_v3.cfg, else ~/.local/var/pmbootstrap
 # (OSMO_PMB_WORK for another). Without config, one is written from the
-# template /opt/user_interface/pmos/pmbootstrap_v3.cfg: Phosh, fr_FR,
+# template /opt/user_interface/pmos/pmbootstrap_v3.cfg: XFCE4, fr_FR,
 # hostname pmos-gsm, and the modem packages (ppp, networkmanager-ppp...).
 # pmaports is cloned at the kernel commit (pmaports.commit) and receives the
 # PPP patch: same pkgver/pkgrel as the apk, otherwise pmbootstrap does not prefer it.
@@ -66,12 +67,12 @@ INIT_ONLY=0
 
 for a in "$@"; do
     case "$a" in
-        smartphone|tablette) FORMAT="$a" ;;
+        smartphone|tablette|bureau|desktop) FORMAT="$a" ;;
         --no-install) INSTALL=0 ;;
         --no-launch)  LAUNCH=0 ;;
         --rebuild)    REBUILD=1 ;;
         --init)       INIT_ONLY=1 ;;
-        *) echo "argument inconnu : $a (smartphone|tablette|--no-install|--no-launch|--rebuild|--init)" >&2; exit 2 ;;
+        *) echo "argument inconnu : $a (smartphone|tablette|bureau|--no-install|--no-launch|--rebuild|--init)" >&2; exit 2 ;;
     esac
 done
 
@@ -184,13 +185,17 @@ else
         || die "sha512 de la config non remplace dans $APKB"
 fi
 
-# ── 2. THE pmbootstrap SETTINGS: Phosh, not the console ─────────────────────
-ui="$(pmb config ui 2>/dev/null | tail -1)"
-if [ "$ui" != "phosh" ]; then
-    warn "pmbootstrap config ui = « $ui » : un install ferait une VM sans bureau"
-    pmb config ui phosh || die "impossible de poser ui=phosh"
+# ── 2. THE pmbootstrap SETTINGS: XFCE4 desktop, not the console ────────────
+# The mode « utilisateur » shows the pmOS desktop full screen: Phosh is the
+# phone shell, XFCE4 is the requested desktop. OSMO_PMOS_UI overrides it for a
+# one-off build (console, gnome, plasma-desktop...).
+ui="${OSMO_PMOS_UI:-xfce4}"
+current_ui="$(pmb config ui 2>/dev/null | tail -1)"
+if [ "$current_ui" != "$ui" ]; then
+    warn "pmbootstrap config ui = « $current_ui » : pose de ui=$ui"
+    pmb config ui "$ui" || die "impossible de poser ui=$ui"
 fi
-ok "ui = phosh, device = $(pmb config device 2>/dev/null | tail -1), jobs = $JOBS, work = $WORK"
+ok "ui = $ui, device = $(pmb config device 2>/dev/null | tail -1), jobs = $JOBS, work = $WORK"
 
 # ── 3. THE KERNEL: THE SHORTCUT FIRST ───────────────────────────────────────
 # The apk of the osmo-build-pmos-kernel .deb, copied into the local pmbootstrap

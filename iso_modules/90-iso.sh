@@ -276,6 +276,15 @@ menuentry "osmo-operator - sans acceleration graphique (nomodeset : ecran noir, 
     initrd /boot/initrd.img
 }
 
+# User mode: the bench boots but the user only gets the postmarketOS desktop
+# in the KVM VM (full screen). osmo-banc/osmo-lte still start through
+# systemd; the osmo layer is not controllable from the guest. The Plymouth
+# theme switches to the pmOS logo via the same kernel argument.
+menuentry "osmo-operator - mode utilisateur (desktop postmarketOS plein ecran)" {
+    linux  /boot/vmlinuz boot=live quiet osmo.mode=user
+    initrd /boot/initrd.img
+}
+
 submenu "Options (demarrage verbeux)" {
     menuentry "osmo-operator - verbose" {
         linux  /boot/vmlinuz boot=live

@@ -34,7 +34,7 @@
 # asked first, with a real terminal (hence "Terminal=true" in
 # osmo-pmos.desktop), and the window is kept open on failure - otherwise the
 # error vanishes with it.
-# THE FORMAT, CHOSEN AT LAUNCH. Phosh lays itself out according to the
+# THE FORMAT, CHOSEN AT LAUNCH. The pmOS desktop lays itself out according to the
 # screen: tall and narrow is a smartphone; wide, a tablet. The QEMU virtio
 # card carries this size (xres/yres, set by the pmbootstrap patch from
 # OSMO_PMOS_RES), and the system boots in it - the format does not change
@@ -75,6 +75,13 @@ pmos_qemu_pids() {
     pgrep -f '^[^ ]*qemu-system-x86_64 .*rootfs/qemu-amd64\.img' 2>/dev/null
 }
 pmos_ssh_ok() { $PMOS_SSH 'echo ok' 2>/dev/null | grep -q ok; }
+# Mode utilisateur: the VM is started by a systemd unit, without a terminal.
+# A "read" there would wait forever and freeze the kiosk session.
+pmos_pause() {
+    [ -t 0 ] || return 0
+    [ "${OSMO_PMOS_NO_PROMPT:-0}" = 1 ] && return 0
+    read -r -p "$1" _
+}
 pmos_status() {
     local pids; pids="$(pmos_qemu_pids | sort -u | tr '\n' ' ')"
     if [ -z "$pids" ]; then echo "osmo-pmos-qemu: aucune VM postmarketOS ne tourne"; return 1; fi
@@ -152,21 +159,28 @@ esac
 case "${1:-}" in
     smartphone|telephone|phone) export OSMO_PMOS_RES=720x1440; shift ;;
     tablette|tablet)            export OSMO_PMOS_RES=1280x800; shift ;;
+    bureau|desktop)             export OSMO_PMOS_RES=1920x1080; shift ;;
     [0-9]*x[0-9]*)              export OSMO_PMOS_RES="$1"; shift ;;
 esac
 export OSMO_PMOS_RES="${OSMO_PMOS_RES:-720x1440}"
-echo "osmo-pmos-qemu: format ${OSMO_PMOS_RES} ($([ "$OSMO_PMOS_RES" = 1280x800 ] && echo tablette || echo smartphone))"
+case "$OSMO_PMOS_RES" in
+    720x1440)  PMOS_FMT=smartphone ;;
+    1280x800)  PMOS_FMT=tablette ;;
+    1920x1080) PMOS_FMT=bureau ;;
+    *)         PMOS_FMT=$OSMO_PMOS_RES ;;
+esac
+echo "osmo-pmos-qemu: format ${OSMO_PMOS_RES} (${PMOS_FMT})"
 if [ -n "$(pmos_qemu_pids)" ]; then
     pmos_status
     echo "osmo-pmos-qemu: une seule VM a la fois - « osmo-pmos-qemu stop » pour l arreter, puis relancer"
-    read -r -p "Entree pour fermer " _
+    pmos_pause "Entree pour fermer "
     exit 1
 fi
 
 PMB="$(command -v pmbootstrap || echo "$HOME/.local/bin/pmbootstrap")"
 if ! sudo -v; then
     echo "osmo-pmos-qemu: sudo refuse - pmbootstrap ne peut pas preparer l image" >&2
-    read -r -p "Entree pour fermer " _
+    pmos_pause "Entree pour fermer "
     exit 1
 fi
 # AS ROOT TOO. The ISO session opens as root (gdm3,
@@ -211,7 +225,7 @@ if [ -z "$IMG_PMB" ] && [ "${OSMO_PMOS_FROM_BUILD:-0}" != 1 ]; then
     BUILD="$(command -v osmo-pmos-build 2>/dev/null || echo /opt/user_interface/pmos/bin/osmo-pmos-build.sh)"
     if [ -x "$BUILD" ]; then
         echo "osmo-pmos-qemu: pas d image postmarketOS dans $PMB_WORK - premiere fois : osmo-pmos-build (long, reseau)"
-        exec "$BUILD" "$([ "$OSMO_PMOS_RES" = 1280x800 ] && echo tablette || echo smartphone)"
+        exec "$BUILD" "$PMOS_FMT"
     fi
     echo "osmo-pmos-qemu: pas d image postmarketOS dans $PMB_WORK, et pas d osmo-pmos-build : « pmbootstrap install » a la main" >&2
 fi
@@ -367,8 +381,8 @@ if _mort_tot "$rc" && [ "$OSMO_PMOS_GL" != 0 ]; then
     echo "osmo-pmos-qemu: encore mort ($rc) - DERNIER RECOURS : sans OpenGL (OSMO_PMOS_GL=0) - l affichage sera en paves"
     export OSMO_PMOS_GL=0; t0=$(date +%s); _lance "$@"; rc=$?
 fi
-# The VM stopped (window closed, poweroff from Phosh, failure): the host
+# The VM stopped (window closed, poweroff from the pmOS desktop, failure): the host
 # direct loopback comes back - without it, nobody listens to gsm_audio.
 [ -n "$AUDIO_LIB" ] && { ensure_local_loopback; ensure_local_mic; } 2>/dev/null | sed 's/^ *//; s/^/osmo-pmos-qemu: /'
-[ "$rc" -eq 0 ] || read -r -p "pmbootstrap a echoue ($rc). Entree pour fermer " _
+[ "$rc" -eq 0 ] || pmos_pause "pmbootstrap a echoue ($rc). Entree pour fermer "
 exit "$rc"

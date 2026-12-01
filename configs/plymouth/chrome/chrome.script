@@ -1,0 +1,48 @@
+# chrome.script - Plymouth boot animation of the "chrome" theme.
+#
+# The mark of the operator boot: a metallic ring opened by a clean gap, a
+# bright dot in the opening, a reflection on the metal. The 24 frames are
+# pre-rotated by tools/plymouth-render-chrome.py (Plymouth cannot rotate a
+# sprite in every version); the background is painted once.
+
+sw = Window.GetWidth();
+sh = Window.GetHeight();
+
+bg = Sprite(Image("background.png").Scale(sw, sh));
+bg.SetX(0);
+bg.SetY(0);
+bg.SetZ(-100);
+
+n_frames = 24;
+for (i = 0; i < n_frames; i++) {
+    if (i < 10) {
+        frame_image[i] = Image("ring-0" + i + ".png");
+    } else {
+        frame_image[i] = Image("ring-" + i + ".png");
+    }
+}
+
+# The ring keeps its aspect ratio: it is square.
+if (sw < sh) {
+    side = sw * 0.62;
+} else {
+    side = sh * 0.62;
+}
+for (i = 0; i < n_frames; i++) {
+    frame_scaled[i] = frame_image[i].Scale(side, side);
+}
+
+ring = Sprite(frame_scaled[0]);
+ring.SetX((sw - side) / 2);
+ring.SetY((sh - side) / 2);
+ring.SetZ(10);
+
+tick = 0;
+
+fun refresh_callback() {
+    tick++;
+    # One frame every 4 refreshes: a slow, regular turn.
+    frame = Math.Int(tick / 4) % n_frames;
+    ring.SetImage(frame_scaled[frame]);
+}
+Plymouth.SetRefreshFunction(refresh_callback);

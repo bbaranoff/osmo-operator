@@ -621,6 +621,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || github.event.inputs.version || 'v0.2-1' }}
-          PRE: ${{ !(startsWith(github.ref, 'refs/tags/v') || startsWith(github.event.inputs.version, 'v')) }}
+          PRE: ${{ contains(github.ref_name, '-rc') || contains(github.event.inputs.version, '-rc') }}
         run: |
           gh release edit "$TAG" --draft=false --prerelease="$PRE"

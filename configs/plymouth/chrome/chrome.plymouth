@@ -1,0 +1,9 @@
+[Plymouth Theme]
+Name=osmo-operator chrome
+Description=Chrome ring, a gap, a dot and a reflection
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/chrome
+ScriptFile=/usr/share/plymouth/themes/chrome/chrome.script
+UseFirmwareBackground=false

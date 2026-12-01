@@ -34,6 +34,7 @@
         calamares squashfs-tools rsync dosfstools efibootmgr os-prober \
         cryptsetup cryptsetup-initramfs lvm2 pciutils ubuntu-drivers-common \
         fonts-dejavu fonts-ubuntu screenfetch bash-completion overlayroot age attr xterm python3-pil python3-numpy python3-gi python3-gi-cairo python3-cairo gir1.2-gtk-3.0 gir1.2-vte-2.91 \
+        gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-soup-3.0 gir1.2-modemmanager-1.0 libadwaita-1-0 \
         grub2-common grub-efi-amd64-bin grub-efi-amd64-signed shim-signed grub-pc-bin \
         qml-module-qtquick2 qml-module-qtquick-layouts \
         qml-module-qtquick-window2 qml-module-qtquick-controls

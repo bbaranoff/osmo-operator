@@ -3,7 +3,7 @@
 # osmo-pmos-install.sh - THE BENCH SMARTPHONE UI, INSTALLED IN /opt/user_interface
 # ONCE FOR THE THREE PATHS (addition.sh, update.sh, the ISO build).
 #
-# The bench phone (the postmarketOS/Phosh VM, its modem, its PPP kernel) lives
+# The bench phone (the postmarketOS/XFCE4 VM, its modem, its PPP kernel) lives
 # in ONE place:
 #
 #   /opt/user_interface/
@@ -15,7 +15,7 @@
 #       pmbootstrap/              pmbootstrap, PATCHED (patches/pmbootstrap-osmo-bench-qemu.patch)
 #                                 -> /usr/local/bin/pmbootstrap
 #       patches/                  the two patches (pmbootstrap, pmaports PPP)
-#       pmbootstrap_v3.cfg        the config template (Phosh, fr, modem packages)
+#       pmbootstrap_v3.cfg        the config template (XFCE4, fr, modem packages)
 #       image/qemu-amd64.img.zst  (optional) the reference VM, compressed
 #       README
 #     kernel/                     THE pmOS PPP KERNEL .deb
@@ -96,7 +96,7 @@ pmos_layout() {
         find "$PM/pmbootstrap" -name '*.bak-*' -delete 2>/dev/null || true
     fi
     cat > "$PM/README" <<EOF
-L UI SMARTPHONE DU BANC - une VM postmarketOS/Phosh branchee sur le modem
+L UI SMARTPHONE DU BANC - une VM postmarketOS/XFCE4 branchee sur le modem
 du banc (tools/osmo-phonesim-banc.py). Pose par osmo-pmos-install
 (depot : $REPO, tools/osmo-pmos-install.sh).
 
@@ -134,7 +134,7 @@ pmos_launchers() {
 [Desktop Entry]
 Type=Application
 Name=Le telephone du banc (postmarketOS)
-Comment=Une VM postmarketOS/Phosh branchee sur le modem du banc - osmo-pmos up
+Comment=Une VM postmarketOS/XFCE4 branchee sur le modem du banc - osmo-pmos up
 Exec=/opt/GSM/osmo-operator/tools/osmo-gtk-run.py --tty --root --title "Telephone (postmarketOS)" -- /usr/local/bin/osmo-pmos up
 Icon=phone
 Terminal=false
