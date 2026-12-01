@@ -15,7 +15,7 @@ index b49aaf7f..a3e307b8 100644
  
  
 diff --git a/pmb/commands/qemu.py b/pmb/commands/qemu.py
-index 72b46c60..5e558988 100644
+index 72b46c60..d41f8a49 100644
 --- a/pmb/commands/qemu.py
 +++ b/pmb/commands/qemu.py
 @@ -61,6 +61,34 @@ def which_qemu(arch: Arch) -> str:
@@ -144,7 +144,7 @@ index 72b46c60..5e558988 100644
              case Arch.riscv64 | Arch.ppc64le | Arch.loongarch64:
                  command += ["-device", "virtio-gpu-pci"]
              case _:
-@@ -221,10 +304,22 @@ def command_qemu(
+@@ -221,10 +304,45 @@ def command_qemu(
                  f"if=pflash,format=raw,readonly=on,file={edk2_chroot}/usr/share/AAVMF/AAVMF_CODE.fd",
              ]
          case Arch.x86_64:
@@ -153,22 +153,45 @@ index 72b46c60..5e558988 100644
 +            # setup menu instead of booting. Give it the code read-only and a
 +            # writable copy of the variables, one per device.
 +            ovmf = edk2_chroot / "usr/share/OVMF"
++            ovmf_code = "OVMF_CODE.fd"
++            ovmf_vars = "OVMF_VARS.fd"
++            # [2026-12-01] THE HOST's OVMF WITH --host-qemu. The Alpine chroot
++            # ships an OVMF build that boots on NVIDIA but leaves the virtio
++            # GPU dead on this AMD host: "Display output is not active.", no
++            # serial, no boot. The host's OVMF (the one qemu-system comes from)
++            # boots the same image in ~20 s. Prefer it when it is installed,
++            # keep the chroot firmware as the portable fallback.
++            if use_host_qemu:
++                for _d in (Path("/usr/share/OVMF"), Path("/usr/share/ovmf")):
++                    _c = next((n for n in ("OVMF_CODE_4M.fd", "OVMF_CODE.fd")
++                               if (_d / n).is_file()), "")
++                    _v = next((n for n in ("OVMF_VARS_4M.fd", "OVMF_VARS.fd")
++                               if (_d / n).is_file()), "")
++                    if _c and _v:
++                        ovmf, ovmf_code, ovmf_vars = _d, _c, _v
++                        logging.info(f"osmo: host OVMF firmware ({ovmf / ovmf_code})")
++                        break
 +            nvram = Chroot.native() / "home/pmos/rootfs" / f"{config.device}-ovmf-vars.fd"
-+            if not nvram.exists():
-+                pmb.helpers.run.root(["cp", ovmf / "OVMF_VARS.fd", nvram])
++            # [2026-12-01] FRESH UEFI VARIABLES EVERY LAUNCH. OVMF persists its
++            # boot state in this file; after a boot that failed (GPU, disk, VM
++            # killed too early) it can save the setup menu as the next target
++            # and every later start lands in the BIOS. The image carries
++            # EFI/BOOT/BOOTX64.EFI (systemd-boot), which OVMF finds on its own
++            # with a fresh store, so reset it instead of trusting the last run.
++            pmb.helpers.run.root(["cp", "-f", ovmf / ovmf_vars, nvram])
 +            # QEMU runs as the local user, the copy is owned by root.
 +            if not os.access(nvram, os.W_OK):
 +                pmb.helpers.run.root(["chmod", "666", nvram])
              command += [
                  "-drive",
 -                f"if=pflash,format=raw,readonly=on,file={edk2_chroot}/usr/share/OVMF/OVMF.fd",
-+                f"if=pflash,unit=0,format=raw,readonly=on,file={ovmf}/OVMF_CODE.fd",
++                f"if=pflash,unit=0,format=raw,readonly=on,file={ovmf / ovmf_code}",
              ]
 +            command += ["-drive", f"if=pflash,unit=1,format=raw,file={nvram}"]
          case Arch.loongarch64:
              command += [
                  "-drive",
-@@ -243,11 +338,29 @@ def command_qemu(
+@@ -243,11 +361,29 @@ def command_qemu(
  
      # Kernel Virtual Machine (KVM) support
      native = pmb.parse.deviceinfo().arch.is_native()
@@ -199,7 +222,7 @@ index 72b46c60..5e558988 100644
  
      if qemu_cpu:
          command += ["-cpu", qemu_cpu]
-@@ -255,6 +368,19 @@ def command_qemu(
+@@ -255,6 +391,19 @@ def command_qemu(
      display = qemu_display
      if display != "none":
          display += ",show-cursor=on,gl=" + ("on" if use_qemu_gl else "off")
@@ -219,7 +242,7 @@ index 72b46c60..5e558988 100644
  
      # Separate -show-cursor option is deprecated. If your host qemu fails here,
      # it's old (#1995).
-@@ -264,9 +390,97 @@ def command_qemu(
+@@ -264,9 +413,119 @@ def command_qemu(
      if qemu_audio:
          command += ["-audio", f"{qemu_audio},model=hda"]
  
@@ -229,8 +252,8 @@ index 72b46c60..5e558988 100644
  
  
 +def osmo_bench_args(qemu_audio: str | None) -> list[str]:
-+    """Extra devices that put the VM on the osmocom bench: the modem, and one
-+    sound card.
++    """Extra devices that put the VM on the osmocom bench: the modem, and the
++    voice bridge.
 +
 +    The modem (tools/osmo-phonesim-banc.py) is a PCI serial port, not ISA and
 +    not USB. The UEFI firmware treats an ISA serial port as a console and
@@ -240,15 +263,22 @@ index 72b46c60..5e558988 100644
 +    probes. QEMU only listens here - the modem connects afterwards, once the
 +    firmware is done booting (see osmo-pmos-setup).
 +
-+    ONE sound card: the handset, on the host's speakers and microphone
-+    (through the echo canceller, osmo_hp_ec / osmo_mic_ec, when the launcher
-+    names them). The call voice stays on the host (gsm_audio -> speakers,
-+    microphone -> gsm_mic, see lib/audio.sh): the VM only needs its card for
-+    the ringtone, the notifications and Calls. [2026-11-25] The second
-+    "bridge" card (gsm_mic / gsm_audio.monitor) is gone with the option of
-+    routing the voice through the VM (~800 ms round trip, never the default).
++    There are TWO sound cards, because QEMU cannot push audio into a guest's
++    speaker: of an emulated card, playback goes out to a host sink and capture
++    comes in from a host source. The call's downlink lives on the host, so it
++    can only enter through the guest's capture side - never through its
++    speaker. One card alone therefore gives the guest the network's point of
++    view (it hears the far end on its microphone), not a handset's.
 +
-+    The slot is pinned (0000:00:13.0) so osmo-pmos-setup finds it by name.
++    So: the "bridge" card is wired to the bench's voice path - gsm_audio
++    carries the downlink (RTP from osmo-mgw), so its monitor feeds that card's
++    capture; gsm_mic carries the uplink, so it takes what that card plays. The
++    "handset" card stays on the host's default devices, the real speakers and
++    microphone. Crossing the two inside the guest (see osmo-pmos-setup) puts
++    the VM in the middle of the voice path for real.
++
++    The slots are pinned so the guest can tell them apart by name alone:
++    0000:00:12.0 is the bridge, 0000:00:13.0 the handset.
 +
 +    Beware the pa backend: it looks for PulseAudio's pidfile, which doesn't
 +    exist when PipeWire provides the service - there is only the socket, so we
@@ -295,6 +325,14 @@ index 72b46c60..5e558988 100644
 +        logging.warning(f"WARNING: no PulseAudio socket ({sock}), VM without sound")
 +        return args
 +
++    out = os.environ.get("OSMO_PMOS_SINK", "gsm_mic")
++    src = os.environ.get("OSMO_PMOS_SOURCE", "gsm_audio.monitor")
++    # [2026-09-09] The handset card is NAMED too, when the launcher says so:
++    # left to "the host's defaults", it landed on whatever was default when
++    # QEMU connected - the raw card, since the echo canceller (osmo_hp_ec /
++    # osmo_mic_ec) only came later with osmo-pmos-setup - and then had to be
++    # moved. osmo-pmos-qemu now loads the canceller first and passes its
++    # names here (OSMO_PMOS_HP / OSMO_PMOS_MIC); unset, the defaults apply.
 +    combine = f"pa,id=combine,server={sock}"
 +    hp = os.environ.get("OSMO_PMOS_HP", "")
 +    mic = os.environ.get("OSMO_PMOS_MIC", "")
@@ -303,6 +341,13 @@ index 72b46c60..5e558988 100644
 +    if mic:
 +        combine += f",in.name={mic}"
 +    args += [
++        # The bridge: the call itself.
++        "-audiodev",
++        f"pa,id=gsm,server={sock},out.name={out},in.name={src}",
++        "-device",
++        "intel-hda,id=hdagsm,addr=0x12",
++        "-device",
++        "hda-duplex,bus=hdagsm.0,audiodev=gsm",
 +        # The handset: the host's own speakers and microphone.
 +        "-audiodev",
 +        combine,
