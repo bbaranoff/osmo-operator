@@ -146,7 +146,29 @@ if [ "${ISO_ROLE:-operator}" != "interstp" ]; then
     fi
 fi
 
+# The Osmocom stack from the OBS (20-depots-externes.sh, --fast): the same list
+# as the Dockerfile's --fast; the hub only routes M3UA.
+if [ "${OSMO_VIA_OBS:-0}" = 1 ]; then
+    if [ "${ISO_ROLE:-operator}" = "interstp" ]; then
+        PKGS="$PKGS osmo-stp libosmocore-utils"
+    else
+        PKGS="$PKGS osmo-stp osmo-hlr osmo-mgw osmo-msc osmo-bsc osmo-bts osmo-bts-trx osmo-bts-virtual osmo-pcu osmo-trx osmo-trx-ipc osmo-sgsn osmo-ggsn osmo-sip-connector
+      libosmocore-dev libosmocore-utils libosmo-abis-dev libosmo-netif-dev libosmo-sigtran-dev libosmo-asn1-tcap-dev libsmpp34-dev libgtpnl-dev libosmo-gsup-client-dev libosmo-mgcp-client-dev libosmo-csn1-dev libosmo-gprs-rlcmac-dev libosmo-gprs-llc-dev libosmo-gprs-gmm-dev libosmo-gprs-sm-dev libosmo-gprs-sndcp-dev"
+    fi
+fi
+
 net_retry apt-fast install -y $APT_OPTS --no-install-recommends $PKGS
+
+if [ "${OSMO_VIA_OBS:-0}" = 1 ]; then
+    # The OBS packages enable their units: the bench starts its daemons itself.
+    for u in /usr/lib/systemd/system/osmo-*.service; do
+        [ -e "$u" ] && systemctl disable "$(basename "$u")" >/dev/null 2>&1 || true
+    done
+    install -d /etc/osmocom
+    dpkg-query -W -f '${Package} ${Version}\n' 'osmo-*' 'libosmo*' 2>/dev/null | sort > /etc/osmocom/versions-obs.txt || true
+    echo "  pile Osmocom OBS : $(grep -c . /etc/osmocom/versions-obs.txt) paquets (/etc/osmocom/versions-obs.txt)"
+    ldconfig
+fi
 
 # the network clock, never mandatory: enabled, but nothing waits for it
 systemctl enable systemd-timesyncd.service >/dev/null 2>&1 || true

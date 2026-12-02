@@ -27,6 +27,32 @@ if ! command -v node >/dev/null 2>&1; then
     fi
 fi
 
+# ── Osmocom OBS (osmocom:latest): the --fast stack, osmo-minioperator's way ─
+# An ISO built from a --fast image (OSMO_BUILD_FAST=1) has no source-built
+# Osmocom stack: the image installed it with apt from the OBS, and step 5 only
+# carries the osmo-build-*.deb and /usr/local. Same repository and key as the
+# Dockerfile and osmo-minioperator; the packages join PKGS (30-paquets.sh).
+# Also when no osmo-msc/osmo-stp is present at all (image without the stack).
+# osmocom:latest keeps one version per package: no pinning, the versions are
+# recorded in /etc/osmocom/versions-obs.txt.
+OSMO_VIA_OBS=0
+if [ "${OSMO_BUILD_FAST:-0}" = 1 ] || { ! command -v osmo-stp >/dev/null 2>&1 && ! command -v osmo-msc >/dev/null 2>&1; }; then
+    _depot_osmocom() {
+        install -d /usr/share/osmocom-keyring
+        osmo_cle osmocom.asc https://obs.osmocom.org/projects/osmocom/public_key \
+            > /usr/share/osmocom-keyring/osmocom.asc || return 1
+        case "${ISO_ARCH:-amd64}" in amd64) ;; *) echo "  osmocom:latest : pas de paquets ${ISO_ARCH} pour xUbuntu ${ISO_SUITE:-noble}"; return 1 ;; esac
+        echo "deb [signed-by=/usr/share/osmocom-keyring/osmocom.asc] https://downloads.osmocom.org/packages/osmocom:/latest/xUbuntu_24.04/ ./" \
+            > /etc/apt/sources.list.d/osmocom.list
+    }
+    composant depot-osmocom _depot_osmocom
+    if [ "$COMPOSANT_RC" = 0 ]; then
+        OSMO_VIA_OBS=1
+    else
+        rm -f /usr/share/osmocom-keyring/osmocom.asc /etc/apt/sources.list.d/osmocom.list
+    fi
+fi
+
 # ── MongoDB (Open5GS HSS/PCRF subscriber store): before the apt update ─────
 # mongodb-org is not in Ubuntu: repo.mongodb.org (noble/8.0), dearmored key in
 # /usr/share/keyrings, same file as tools/osmo-lte-install.sh. Without the key

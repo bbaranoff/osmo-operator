@@ -60,7 +60,7 @@ chroot "$ROOTFS" env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbi
                    ISO_ROLE="$ISO_ROLE" ISO_LITE="$ISO_LITE" ISO_APT_CACHE_BOUND="$ISO_APT_CACHE_BOUND" \
                    ISO_ARCH="$ISO_ARCH" ISO_MIRROR="$ISO_MIRROR" ISO_SUITE="${ISO_SUITE:-noble}" \
                    ISO_DESKTOP="$ISO_DESKTOP" OSMO_ISO_KB="$OSMO_ISO_KB" OSMO_FF_HOME="${OSMO_FF_HOME:-}" \
-                   OSMO_ISO_SOFTSIM="${OSMO_ISO_SOFTSIM:-1}" bash -c '
+                   OSMO_ISO_SOFTSIM="${OSMO_ISO_SOFTSIM:-1}" OSMO_BUILD_FAST="${OSMO_BUILD_FAST:-0}" bash -c '
 set -e
 mkdir -p /var/log/osmo-build
 rm -f /var/log/osmo-build/*.log

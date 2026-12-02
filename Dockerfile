@@ -298,6 +298,10 @@ RUN --mount=type=cache,id=osmo-apt-archives,target=/var/cache/apt/archives,shari
       for u in /usr/lib/systemd/system/osmo-*.service; do \
         [ -e "$u" ] && systemctl disable "$(basename "$u")" >/dev/null 2>&1 || true; \
       done; \
+      # osmocom:latest keeps one version per package (no pinning, as in
+      # osmo-minioperator): the versions of this image are recorded.
+      install -d /etc/osmocom; \
+      dpkg-query -W -f '${Package} ${Version}\n' 'osmo-*' 'libosmo*' | sort > /etc/osmocom/versions-obs.txt; \
       ldconfig; \
     fi
 

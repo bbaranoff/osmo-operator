@@ -13,3 +13,4 @@ armbian.asc               8CFA83D13EB2181EEF5843E41EB30FAF236099FE   https://apt
 mongodb-server-8.0.asc    4B0752C1BCA238C0B4EE14DC41DE058A4E7DCA05   https://www.mongodb.org/static/pgp/server-8.0.asc
 nodesource.asc            6F71F525282841EEDAF851B42F59B5F99B1BE0B4   https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key
 packages.mozilla.org.asc  35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3   https://packages.mozilla.org/apt/repo-signing-key.gpg
+osmocom.asc               6B2A9F3792D15EB70D4E6A8F86A730B653725973   https://obs.osmocom.org/projects/osmocom/public_key

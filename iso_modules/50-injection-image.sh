@@ -30,6 +30,17 @@ if ! ls "$_iso_debs"/*.deb >/dev/null 2>&1; then
     docker cp "$CID:/var/cache/osmo-debs/." "$_iso_debs/" 2>/dev/null || true
     find "$_iso_debs" -name '*.deb' ! -name "*~${ISO_SUITE}_${ISO_ARCH}.deb" -delete 2>/dev/null || true
 fi
+# --fast (OSMO_BUILD_FAST=1): the Osmocom stack comes from the OBS packages,
+# installed in the chroot (80-chroot.d/30-paquets.sh), as in the --fast image
+# and osmo-minioperator. Source-built stack packages left in the host cache by
+# an earlier build (actions/cache) are not laid under them.
+if [ "${OSMO_BUILD_FAST:-0}" = "1" ]; then
+    for _n in libosmocore libosmo-netif libosmo-abis libosmo-asn1-tcap libosmo-sigtran libsmpp34 libgtpnl \
+              osmo-hlr osmo-mgw osmo-ggsn osmo-sgsn osmo-msc osmo-bsc osmo-trx osmo-bts osmo-pcu osmo-sip-connector libosmo-gprs; do
+        rm -f "$_iso_debs"/osmo-build-${_n}_*.deb
+    done
+    unset _n
+fi
 # The hub only needs the STP: libosmocore, libosmo-netif, libosmo-sigtran.
 if [ "$ISO_ROLE" = "interstp" ]; then
     find "$_iso_debs" -name '*.deb' ! -name 'osmo-build-libosmocore_*' \
