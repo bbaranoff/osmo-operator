@@ -537,6 +537,8 @@ osmo_poser_balise() {
     local R=/opt/GSM/osmo-operator
     [ -f "$R/tools/osmo-balise-pose.sh" ] && [ -f "$R/configs/osmo-balise-jour.png" ] || return 0
     OSMO_REPO="$R" bash "$R/tools/osmo-balise-pose.sh" / 2>&1 | sed 's/^/  [bureau] /'
+    # only the beacon backgrounds stay on offer (clair, sombre, ondes, lumiere rouge)
+    [ -f "$R/tools/osmo-fonds-menage.sh" ] && bash "$R/tools/osmo-fonds-menage.sh" / 2>&1 | sed 's/^/  [bureau] /'
     return 0
 }
 osmo_poser_balise
@@ -651,12 +653,9 @@ while osmo_display_vivant; do
         "$REPO/tools/osmo-panel.py" >>/opt/log/osmo-panel.log 2>&1 &
     # The dino is not on the desktop: it is an APPLICATION
     # (data/desktop/osmo-dino.desktop, osmo-dino.py --app).
-    # Timeslot activity probe (osmo-bsc conf + VTY) for the banner
-    osmo_vivant -f "$REPO/tools/osmo-ts-probe.py" || \
-        "$REPO/tools/osmo-ts-probe.py" >>/opt/log/osmo-ts-probe.log 2>&1 &
-    # Live LAB GSM top zone (blinking timeslots + app welcome)
-    osmo_vivant -f "$REPO/tools/osmo-topzone.py" || \
-        "$REPO/tools/osmo-topzone.py" >>/opt/log/osmo-topzone.log 2>&1 &
+    # [2026-12-02] NO TIMESLOT BANNER ON THE BACKGROUND ANY MORE: the 8
+    # timeslots that light up are in osmo-gtk (the strip under its tabs),
+    # which starts the probe (tools/osmo-ts-probe.py) itself.
     # The bottom launcher bar is off the desktop by default: 2G/4G start from
     # the icons and launch.sh; OSMO_LAUNCHER=1 in the session environment
     # restores it.

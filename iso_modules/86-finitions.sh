@@ -424,6 +424,11 @@ umount "$ROOTFS"/{dev/pts,proc,sys,dev} 2>/dev/null||true
 echo -e "  ${GREEN}✓${NC} config terminee"
 
 
+# [2026-12-02] The backgrounds on offer, for every account and every mode: the
+# beacon pictures only (clair, sombre, ondes, lumiere rouge). After everything
+# that installs a picture.
+[ -f "$DIR/tools/osmo-fonds-menage.sh" ] && { bash "$DIR/tools/osmo-fonds-menage.sh" "$ROOTFS" | sed 's/^/  /' || true; }
+
 # End of module: `. file` returns the status of its LAST command, and
 # build-iso.sh runs under set -e. A module ending on a false test
 # ("[ ... ] && { ...; }") would stop everything silently. Always 0 here.

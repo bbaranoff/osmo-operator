@@ -1921,6 +1921,7 @@ class Fenetre(Gtk.Window):
         # the tabs: Air (the plots), Core, L23
         self.onglets = Gtk.Notebook()
         racine.pack_start(self.onglets, True, True, 0)
+        racine.pack_start(self._ts_bande(), False, False, 0)
         air = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         air.set_border_width(6)
         self.onglets.append_page(air, Gtk.Label(label="Air"))
@@ -1932,7 +1933,8 @@ class Fenetre(Gtk.Window):
                      (self._onglet_firmware, "Firmware"), (self._onglet_mobile, "Mobile"), (self._onglet_reseau, "Reseau"),
                      (self._onglet_telephones, "Telephones"), (self._onglet_trunk, "Trunk SIP"),
                      (self._onglet_notebooks, "Notebooks"), (self._onglet_wiki, "Wiki"), (self._onglet_infos, "Infos"),
-                     (self._onglet_install, "Installation")):
+                     (self._onglet_install, "Installation"), (self._onglet_etat, "Etat"),
+                     (self._onglet_web, "Console web"), (self._onglet_netmon, "Network Monitor")):
             page, bande = f(), banniere(*BANNIERES[t]) if t in BANNIERES else None
             if bande is not None:                   # an illustration on top of the tab
                 boite = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
@@ -4594,6 +4596,213 @@ class Fenetre(Gtk.Window):
             GLib.idle_add(self._root_etat)
         threading.Thread(target=executer, args=(self.racine, argv, env, cwd, ligne, fin, root), daemon=True).start()
 
+    # ── THE 8 TIMESLOTS THAT LIGHT UP (they were a banner on the desktop
+    # background: tools/osmo-topzone.py). Under the tabs, always visible:
+    # one cell per timeslot of the cell, its channel type, ORANGE AND
+    # BLINKING while it carries bursts - a TCH only with voice - plus the live
+    # ARFCN / IMSI / A5. Data: timeslots.json, written by tools/osmo-ts-probe.py
+    # (osmo-bsc config + VTY), started here when nobody runs it.
+    def _ts_bande(self):
+        b = Gtk.Box(spacing=4)
+        b.set_border_width(3)
+        self.ts_cases = []
+        for n in range(8):
+            l = Gtk.Label()
+            l.set_use_markup(True)
+            b.pack_start(l, True, True, 0)
+            self.ts_cases.append(l)
+        self.ts_info = Gtk.Label(xalign=1)
+        self.ts_info.set_use_markup(True)
+        b.pack_end(self.ts_info, False, False, 6)
+        self.ts_phase = False
+        try:
+            if subprocess.run(["pgrep", "-f", "osmo-ts-probe.py"], capture_output=True).returncode != 0:
+                subprocess.Popen(["/usr/bin/python3", os.path.join(REPO, "tools", "osmo-ts-probe.py")], stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError:
+            pass
+        GLib.timeout_add(450, self._ts_tic)
+        self._ts_tic()
+        return b
+
+    def _ts_tic(self):
+        self.ts_phase = not self.ts_phase
+        d = {}
+        for f in ([os.path.join(os.environ["OSMO_FFT_DIR"], "timeslots.json")] if os.environ.get("OSMO_FFT_DIR") else []) + [
+                "/run/osmo-fft/timeslots.json", "/tmp/timeslots.json"]:
+            try:
+                if time.time() - os.path.getmtime(f) < 30:
+                    with open(f) as fh:
+                        d = json.load(fh)
+                    break
+            except (OSError, ValueError):
+                continue
+        ts = {t.get("n"): t for t in d.get("ts", []) if isinstance(t, dict)}
+        for n, l in enumerate(self.ts_cases):
+            t = ts.get(n)
+            if t is None:
+                l.set_markup('<span background="#1b2233" foreground="#5a6478" font_family="monospace"> TS%d  -  </span>' % n)
+                continue
+            typ = str(t.get("type", "?"))
+            allume = bool(t.get("active")) and (bool(t.get("voice")) or not typ.startswith("TCH"))
+            fond, encre = ("#ff8c1a" if self.ts_phase else "#b35a00", "#000000") if allume else ("#1b2233", "#9aa7b8")
+            l.set_markup('<span background="%s" foreground="%s" font_family="monospace"> TS%d %s </span>' % (
+                fond, encre, n, GLib.markup_escape_text(typ)))
+        if ts:
+            self.ts_info.set_markup('<span foreground="#9aa7b8" size="small">%s · IMSI %s · A5/%s</span>' % tuple(
+                GLib.markup_escape_text(str(d.get(k, "?"))) for k in ("arfcn", "imsi", "a5")))
+        else:
+            self.ts_info.set_markup('<span foreground="#5a6478" size="small">pas de cellule (BSC arrete)</span>')
+        return True
+
+    # ── THE OLD CONKY OF THE DESKTOP, AS A TAB. Same content and same source:
+    # the machine (host, kernel, load, RAM, disk) then the sections of
+    # tools/conky-osmo-status.sh (role, net, vue, services), whose Conky markup
+    # (${colorN}, ${font}, ${alignr}...) is turned into Pango. Refreshed every
+    # 5 s while the window lives; no conky needed.
+    CONKY_COULEURS = {"": "#e8eef6", "1": "#5ac8fa", "2": "#3fe08a", "3": "#ff5c6c", "4": "#ffb347",
+                      "5": "#9aa7b8", "6": "#b48cff", "7": "#ffd166"}
+
+    def _conky_pango(self, texte):
+        out, ouvert = [], False
+        for m in re.finditer(r"\$\{([^}]*)\}|([^$]+|\$)", texte):
+            if m.group(2) is not None:
+                out.append(GLib.markup_escape_text(m.group(2)))
+                continue
+            mot = m.group(1).split()
+            if mot and mot[0].startswith("color") and mot[0][5:] in self.CONKY_COULEURS:
+                if ouvert:
+                    out.append("</span>")
+                out.append('<span foreground="%s">' % self.CONKY_COULEURS[mot[0][5:]])
+                ouvert = True
+            elif mot and mot[0] in ("alignr", "alignc", "goto", "tab"):
+                out.append("   ")
+        if ouvert:
+            out.append("</span>")
+        return "".join(out)
+
+    def _onglet_etat(self):
+        sw = Gtk.ScrolledWindow()
+        self.etat_l = Gtk.Label(xalign=0, yalign=0)
+        self.etat_l.set_use_markup(True)
+        self.etat_l.set_selectable(True)
+        self.etat_l.set_margin_start(12)
+        self.etat_l.set_margin_top(8)
+        sw.add(self.etat_l)
+        return sw
+
+    def etat_lancer(self):
+        def lire():
+            def cmd(a):
+                try:
+                    return subprocess.run(a, capture_output=True, text=True, timeout=20).stdout.strip()
+                except (OSError, subprocess.SubprocessError):
+                    return ""
+            st = os.path.join(REPO, "tools", "conky-osmo-status.sh")
+            try:
+                with open("/proc/loadavg") as fh:
+                    charge = fh.read().split()[0]
+                with open("/proc/meminfo") as fh:
+                    mem = dict((l.split(":")[0], int(l.split()[1])) for l in fh if ":" in l)
+                ram = "%.1f / %.1f Gio" % ((mem["MemTotal"] - mem["MemAvailable"]) / 1048576.0, mem["MemTotal"] / 1048576.0)
+                dq = shutil.disk_usage("/")
+                disque = "%.1f / %.1f Gio" % (dq.used / 2.0**30, dq.total / 2.0**30)
+            except (OSError, KeyError, ValueError, IndexError):
+                charge = ram = disque = "?"
+            t = ['<span size="x-large" weight="bold" foreground="#5ac8fa">OSMO</span>'
+                 '<span size="x-large" weight="bold" foreground="#b48cff">-OPERATOR</span>',
+                 '<span font_family="monospace" foreground="#9aa7b8">hote    </span><span foreground="#b48cff">%s</span>   %s' % (
+                     GLib.markup_escape_text(os.uname().nodename), self._conky_pango(cmd(["bash", st, "role"]))),
+                 '<span font_family="monospace" foreground="#9aa7b8">noyau   </span>%s   <span foreground="#9aa7b8">charge </span>'
+                 '<span foreground="#ffb347">%s</span>' % (GLib.markup_escape_text(os.uname().release), charge),
+                 '<span font_family="monospace" foreground="#9aa7b8">RAM     </span><span foreground="#3fe08a">%s</span>' % ram,
+                 '<span font_family="monospace" foreground="#9aa7b8">Disque  </span><span foreground="#b48cff">%s</span>' % disque]
+            for titre, section in (("Reseau", "net"), ("", "vue"), ("Services", "services")):
+                t.append("")
+                if titre:
+                    t.append('<span weight="bold" foreground="#5ac8fa">%s</span>' % titre)
+                t.append('<span font_family="monospace">%s</span>' % self._conky_pango(cmd(["bash", st, section])))
+            GLib.idle_add(self.etat_l.set_markup, "\n".join(t))
+        threading.Thread(target=lire, daemon=True).start()
+        if not getattr(self, "_etat_minuteur", False):
+            self._etat_minuteur = True
+            GLib.timeout_add_seconds(5, lambda: (self.etat_lancer(), True)[1])
+        return False
+
+    # ── osmo-egprs-web INSIDE osmo-gtk: the web console of the bench (frames,
+    # VTY, subscribers, spectra, configuration) in a tab, through WebKit - the
+    # same pages as in a browser, no second window.
+    WEB_URL = os.environ.get("OSMO_GTK_WEB_URL", "http://127.0.0.1:8080/")
+
+    def _onglet_web(self):
+        b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        b.set_border_width(4)
+        haut = Gtk.Box(spacing=6)
+        b.pack_start(haut, False, False, 0)
+        for lab, f in (("Recharger", lambda: self.web_charger(True)),
+                       ("Demarrer la console web", lambda: self.lancer([], argv=["systemctl", "start", "osmo-egprs-web"], root=True,
+                                                                        apres=lambda _rc: self.web_charger(True))),
+                       ("Ouvrir dans le navigateur", lambda: subprocess.Popen(["xdg-open", self.WEB_URL]))):
+            bt = Gtk.Button(label=lab)
+            bt.connect("clicked", lambda _b, f=f: f())
+            haut.pack_start(bt, False, False, 0)
+        haut.pack_start(Gtk.Label(label=self.WEB_URL, xalign=0), False, False, 6)
+        self.web_boite = b
+        self.web_vue = None
+        return b
+
+    def web_charger(self, force=False):
+        if self.web_vue is None:
+            try:
+                gi.require_version("WebKit2", "4.1")
+                from gi.repository import WebKit2
+                self.web_vue = WebKit2.WebView()
+            except (ValueError, ImportError) as e:
+                self.web_vue = Gtk.Label(label="WebKit absent (%s) : « Ouvrir dans le navigateur »" % e)
+            self.web_boite.pack_start(self.web_vue, True, True, 0)
+            self.web_boite.show_all()
+            force = True
+        if force and hasattr(self.web_vue, "load_uri"):
+            self.web_vue.load_uri(self.WEB_URL)
+        return False
+
+    # ── Network Monitor (the phone application of the bench). It is a GTK 4 /
+    # libadwaita program: a GTK 3 window cannot host it, so this tab starts
+    # it (one instance) and says what it shares with the rest of osmo-gtk.
+    NETMON = os.path.join(GSM_ROOT, "network_monitoring", "network-monitor.py")
+
+    def _onglet_netmon(self):
+        b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        b.set_border_width(12)
+        l = Gtk.Label(xalign=0, wrap=True)
+        l.set_markup("<b>Network Monitor</b> - l application telephone du banc (appels, SMS, services du noeud, trames, console VTY).\n"
+                     "Elle s ouvre dans sa fenetre : c est un programme GTK 4, qu une fenetre GTK 3 ne peut pas contenir.\n"
+                     "Ses trames viennent de la console web (onglet « Console web »), ses services et sa console VTY d osmo-reglages.")
+        b.pack_start(l, False, False, 0)
+        ligne = Gtk.Box(spacing=6)
+        b.pack_start(ligne, False, False, 0)
+        self.nm_proc = None
+        self.nm_etat = Gtk.Label(xalign=0)
+
+        def ouvrir(*_):
+            if self.nm_proc is not None and self.nm_proc.poll() is None:
+                self.nm_etat.set_text("deja ouvert")
+                return
+            if not os.path.isfile(self.NETMON):
+                self.nm_etat.set_text("absent : %s" % self.NETMON)
+                return
+            try:
+                self.nm_proc = subprocess.Popen(["/usr/bin/python3", self.NETMON], stdin=subprocess.DEVNULL,
+                                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                self.nm_etat.set_text("ouvert")
+            except OSError as e:
+                self.nm_etat.set_text(str(e))
+        bt = Gtk.Button(label="Ouvrir Network Monitor")
+        bt.connect("clicked", ouvrir)
+        ligne.pack_start(bt, False, False, 0)
+        ligne.pack_start(self.nm_etat, False, False, 6)
+        return b
+
     def _onglet_change(self, nb, page, _n):
         t = nb.get_tab_label_text(page)
         if t in self._vus:
@@ -4601,7 +4810,7 @@ class Fenetre(Gtk.Window):
         self._vus.add(t)
         f = {"Kconfig": self.kc_charger, "Installation": self.install_lister, "Infos": self.infos_actualiser,
              "Telephones": self.tel_actualiser, "Firmware": self.fw_lister, "Mobile": self.mo_lister, "L23": self.l23_lister,
-             "Reseau": self.rs_actualiser}.get(t)
+             "Reseau": self.rs_actualiser, "Etat": self.etat_lancer, "Console web": self.web_charger}.get(t)
         if f:
             GLib.idle_add(f)
 
