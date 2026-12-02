@@ -2155,9 +2155,90 @@ class Fenetre(Gtk.Window):
     def _core_port(self):
         return self._core_choisi()[2]
 
+    # THE LAYER 2/3 LAUNCHER, ON ITS OWN (not tied to the Firmware box): pick an
+    # INSTANCE among those whose firmware serves L1CTL (a socket
+    # /tmp/osmocom_l2[_N] exists), pick the program, put it. One client per
+    # socket: the one in place is replaced (osmo-ms-ajouter.sh changer).
+    def _l23_lanceur(self):
+        cadre = Gtk.Frame(label=" Couche 2/3 d une instance ")
+        l = Gtk.Box(spacing=6)
+        l.set_border_width(8)
+        cadre.add(l)
+        l.pack_start(Gtk.Label(label="Instance"), False, False, 0)
+        self.l23_inst = Gtk.ComboBoxText()
+        self.l23_inst.set_tooltip_text("les instances en marche dont le firmware parle L1CTL (layer1)")
+        self.l23_inst.connect("changed", lambda *_: self._l23_etat())
+        l.pack_start(self.l23_inst, False, False, 0)
+        l.pack_start(Gtk.Label(label="Programme"), False, False, 6)
+        self.l23_app = Gtk.ComboBoxText()
+        for i, t in (("mobile", "mobile (un telephone complet)"), ("ccch_scan", "ccch_scan (ecoute du CCCH)"),
+                     ("bcch_scan", "bcch_scan (lecture du BCCH)"), ("cell_log", "cell_log (journal des cellules)")):
+            self.l23_app.append(i, t)
+        self.l23_app.set_active_id("mobile")
+        l.pack_start(self.l23_app, False, False, 0)
+        self.l23_boutons = []
+        for lab, tip, f in (("Lancer", "met ce programme sur le socket de l instance (remplace celui en place)",
+                             lambda: self._l23_commande(self.l23_app.get_active_id() or "mobile")),
+                            ("Arreter", "libere le socket : plus de couche 2/3 sur cette instance ; son firmware continue",
+                             lambda: self._l23_commande("aucune")),
+                            ("Relire", "relit les instances en marche", self.l23_lister)):
+            bt = Gtk.Button(label=lab)
+            bt.set_tooltip_text(tip)
+            bt.connect("clicked", lambda _b, f=f: f())
+            l.pack_start(bt, False, False, 0)
+            self.l23_boutons.append(bt)
+        self.l23_etat = Gtk.Label(xalign=0)
+        l.pack_start(self.l23_etat, False, False, 6)
+        return cadre
+
+    def l23_lister(self):
+        roles = {1: "le mobile du banc", 2: "le mobile du banc (par l air)", 4: "le firmware seul"}
+        avant = self.l23_inst.get_active_id()
+        self.l23_inst.remove_all()
+        ids = []
+        for n in range(1, 17):
+            if self._mo_vivant(n) and os.path.exists("/tmp/osmocom_l2%s" % ("" if n == 1 else "_%d" % n)):
+                ids.append(str(n))
+                self.l23_inst.append(str(n), "%d - %s" % (n, roles.get(n, "telephone ajoute" if 5 <= n <= 12 else "firmware seul")))
+        if ids:
+            self.l23_inst.set_active_id(avant if avant in ids else ids[-1])
+        else:
+            self.l23_etat.set_markup('<span foreground="#888888">●</span> aucune instance avec un firmware layer1 en marche')
+        for bt in self.l23_boutons[:2]:
+            bt.set_sensitive(bool(ids))
+        return False
+
+    def _l23_etat(self):
+        n = self.l23_inst.get_active_id()
+        if not n:
+            return
+        qui = _cmd(["bash", MS_AJOUTER, "l23", n], timeout=5).strip() or "inconnu"
+        self.l23_etat.set_markup('<span foreground="%s">●</span> instance %s, socket /tmp/osmocom_l2%s : %s' % (
+            "#888888" if qui == "aucune" else "#50FA7B", n, "" if n == "1" else "_" + n,
+            "aucune couche 2/3" if qui == "aucune" else GLib.markup_escape_text(qui)))
+
+    def _l23_commande(self, app):
+        n = self.l23_inst.get_active_id()
+        if not n or getattr(self, "l23_occupe", False):
+            return
+        if n == "1":            # the bench's own instance: its step 4, as the buttons below
+            self.l23_etat.set_text("instance 1 : utiliser « Demarrer le mobile » / « Arreter le mobile » ci-dessous")
+            return
+        self.l23_occupe = True
+        for bt in self.l23_boutons:
+            bt.set_sensitive(False)
+
+        def apres(_rc):
+            self.l23_occupe = False
+            for bt in self.l23_boutons:
+                bt.set_sensitive(True)
+            self._l23_etat()
+        self.lancer([], argv=["bash", MS_AJOUTER, "changer", n, app], cwd=REPO, root=True, env={"GSM_ROOT": GSM_ROOT}, apres=apres)
+
     def _onglet_l23(self):
         b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         b.set_border_width(6)
+        b.pack_start(self._l23_lanceur(), False, False, 0)
         haut = Gtk.Box(spacing=8)
         b.pack_start(haut, False, False, 0)
         go = Gtk.Button(label="Demarrer le mobile (etape 4)")
@@ -2376,28 +2457,12 @@ class Fenetre(Gtk.Window):
         actions.pack_start(self.fw_etat, False, False, 6)
         self.fw_note = Gtk.Label(xalign=0, wrap=True)
         b.pack_start(self.fw_note, False, False, 0)
-        # [2026-12-02] THE LAYER 2/3 OVER THIS FIRMWARE, chosen and swapped live
-        # (osmo-ms-ajouter.sh changer): only a layer1 firmware speaks L1CTL on
-        # /tmp/osmocom_l2_<instance>; rssi, hello_world, menu... take none.
-        l23 = Gtk.Box(spacing=6)
-        b.pack_start(l23, False, False, 0)
-        l23.pack_start(Gtk.Label(label="Couche 2/3 (L23)"), False, False, 0)
-        self.fw_l23 = Gtk.ComboBoxText()
-        for i, t in (("mobile", "mobile (un telephone complet)"), ("ccch_scan", "ccch_scan (ecoute du CCCH)"),
-                     ("bcch_scan", "bcch_scan (lecture du BCCH)"), ("cell_log", "cell_log (journal des cellules)"),
-                     ("aucune", "aucune (socket libre)")):
-            self.fw_l23.append(i, t)
-        self.fw_l23.set_active_id("mobile")
-        self.fw_l23.set_tooltip_text("le programme osmocom-bb qui tient le socket L1CTL de cette instance : un seul a la fois")
-        l23.pack_start(self.fw_l23, False, False, 0)
-        self.fw_b_l23 = Gtk.Button(label="Mettre cette L23")
-        self.fw_b_l23.set_tooltip_text("remplace la couche 2/3 de l instance choisie, sans arreter le firmware")
-        self.fw_b_l23.connect("clicked", lambda *_: self._fw_l23_changer())
-        l23.pack_start(self.fw_b_l23, False, False, 0)
+        # The layer 2/3 over a layer1 firmware is launched from the tab « L23 »
+        # (its own launcher, by instance): this box only starts the firmware.
         self.fw_l23_note = Gtk.Label(xalign=0)
-        self.fw_l23_note.set_markup('<span foreground="#888888">utilisable avec un firmware <b>layer1</b> (highram) ; '
-                                    'rssi, hello_world, menu, loader n ont pas de L23</span>')
-        l23.pack_start(self.fw_l23_note, False, False, 6)
+        self.fw_l23_note.set_markup('<span foreground="#888888">Couche 2/3 (mobile, ccch_scan...) d un firmware <b>layer1</b> : '
+                                    'onglet <b>L23</b>, en choisissant cette instance. rssi, hello_world, menu, loader n en ont pas.</span>')
+        b.pack_start(self.fw_l23_note, False, False, 0)
 
         b.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 4)
         titre = Gtk.Label(xalign=0)
@@ -2509,8 +2574,6 @@ class Fenetre(Gtk.Window):
         self.fw_b_lancer.set_sensitive(bool(c and c[2]) and not self.fw_occupe)
         self.fw_b_arreter.set_sensitive(self.fw_marche and not self.fw_occupe)
         self.fw_b_ecran.set_sensitive(self.fw_marche)
-        c_l1 = bool(c and c[1].startswith("layer1"))
-        self.fw_b_l23.set_sensitive(self.fw_marche and c_l1 and not self.fw_occupe)
         image, marche = os.path.isfile(MG_IMG), self._mg_pid() is not None
         self.mg_b_installer.set_sensitive(not image and not self.mg_occupe)
         self.mg_b_installer.set_visible(not image)
@@ -2595,19 +2658,6 @@ class Fenetre(Gtk.Window):
             self._fw_boutons()
         self.lancer([], argv=argv, cwd=REPO, ecrire=self._fw_ecrire, root=True,
                     env={"GSM_ROOT": GSM_ROOT, "OSMO_FW_INSTANCE": self._fw_inst()}, apres=apres)
-
-    def _fw_l23_changer(self):
-        if self.fw_occupe:
-            return
-        self.fw_occupe = True
-        self._fw_boutons()
-        argv = ["bash", MS_AJOUTER, "changer", self._fw_inst(), self.fw_l23.get_active_id() or "mobile"]
-        self._remplir(self.fw_log, "$ %s   [root]\n" % " ".join(argv))
-
-        def apres(_rc):
-            self.fw_occupe = False
-            self._fw_boutons()
-        self.lancer([], argv=argv, cwd=REPO, ecrire=self._fw_ecrire, root=True, env={"GSM_ROOT": GSM_ROOT}, apres=apres)
 
     def fw_lancer(self):
         c = self._fw_choisi()
@@ -4518,7 +4568,7 @@ class Fenetre(Gtk.Window):
             return
         self._vus.add(t)
         f = {"Kconfig": self.kc_charger, "Installation": self.install_lister, "Infos": self.infos_actualiser,
-             "Telephones": self.tel_actualiser, "Firmware": self.fw_lister, "Mobile": self.mo_lister,
+             "Telephones": self.tel_actualiser, "Firmware": self.fw_lister, "Mobile": self.mo_lister, "L23": self.l23_lister,
              "Reseau": self.rs_actualiser}.get(t)
         if f:
             GLib.idle_add(f)
