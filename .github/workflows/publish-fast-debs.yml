@@ -16,9 +16,25 @@ name: Publier les .deb de build.sh --fast
 #   - build.sh : FAST_TAG et les SHA-256 mis a jour, commit pousse sur la
 #     branche du run (sans force). Decocher « maj_build_sh » pour ne rien pousser.
 # A la main seulement. Long : c est le build complet de l image.
+# [2026-12-02] source=ghcr : pas de build, les .deb sont pris dans la derniere
+# image poussee par docker.yml (ghcr.io/<depot>/osmocom-nitb:latest, ou celle
+# donnee dans « image ») - quelques minutes au lieu d une heure et plus. Le
+# build complet avait fini en exit 143 (runner tue pendant l export de l image).
+run-name: "Publier les .deb (${{ inputs.source || 'build' }}${{ inputs.tag && format(' -> {0}', inputs.tag) || '' }})"
 on:
   workflow_dispatch:
     inputs:
+      source:
+        description: "D ou viennent les .deb : build (image recompilee ici, long) ou ghcr (derniere image Docker poussee)"
+        type: choice
+        default: build
+        options:
+          - build
+          - ghcr
+      image:
+        description: "source=ghcr : image a lire (vide : ghcr.io/<depot>/osmocom-nitb:latest)"
+        type: string
+        default: ""
       tag:
         description: "Tag de la release (vide : debs-AAAA-MM-JJ)"
         type: string
@@ -38,6 +54,7 @@ jobs:
     timeout-minutes: 350
     permissions:
       contents: write
+      packages: read
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -52,9 +69,36 @@ jobs:
           df -h /
 
       - name: Buildx
+        if: inputs.source != 'ghcr'
         uses: docker/setup-buildx-action@v4
 
+      - name: Log in to GHCR
+        if: inputs.source == 'ghcr'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Les .deb de la derniere image Docker (GHCR)
+        if: inputs.source == 'ghcr'
+        run: |
+          set -euo pipefail
+          IMG="${{ inputs.image }}"
+          [ -n "$IMG" ] || IMG="ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')/osmocom-nitb:latest"
+          docker pull "$IMG"
+          DIGEST="$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMG")"
+          echo "::notice::.deb pris dans $DIGEST (cree $(docker image inspect --format '{{.Created}}' "$IMG"))"
+          sudo mkdir -p "$OSMO_DEB_CACHE"
+          sudo find "$OSMO_DEB_CACHE" -name '*.deb' -delete
+          cid="$(docker create "$IMG" /bin/true)"
+          sudo docker cp "$cid:/var/cache/osmo-debs/." "$OSMO_DEB_CACHE/"
+          docker rm "$cid" >/dev/null
+          docker rmi "$IMG" >/dev/null 2>&1 || true
+          ls -lh "$OSMO_DEB_CACHE"
+
       - name: Image osmocom-nitb, tout compile (pas de cache .deb, pas de --fast)
+        if: inputs.source != 'ghcr'
         run: |
           sudo mkdir -p "$OSMO_DEB_CACHE"
           sudo find "$OSMO_DEB_CACHE" -name '*.deb' -delete
