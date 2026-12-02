@@ -274,13 +274,18 @@ if [ -n "$_otp" ]; then
 import re, sys
 p, name, s512 = sys.argv[1:]
 t = open(p).read()
-if not re.search(r"^\s*%s$" % re.escape(name), t, re.M):
-    t = t.replace('source="\n', 'source="\n\t%s\n' % name, 1)
+# abuild pairs sha512sums with source BY POSITION, and the APKBUILD prepends
+# patch-<ver>.patch.xz to source at run time: the patch and its sum go LAST
+# in both lists (at the head, the patch-7.0.12 sum was checked against ours).
+def append_to(t, key, entry):
+    i = t.index(key + '="') + len(key) + 2
+    j = t.index('\n"', i) + 1          # the closing quote, alone on its line
+    return t[:j] + entry + "\n" + t[j:]
 line = "%s  %s" % (s512, name)
-if re.search(r"^[0-9a-f]{128}  %s$" % re.escape(name), t, re.M):
-    t = re.sub(r"^[0-9a-f]{128}  %s$" % re.escape(name), line, t, flags=re.M)
-else:
-    t = t.replace('sha512sums="\n', 'sha512sums="\n%s\n' % line, 1)
+t = re.sub(r"^\s*%s\n" % re.escape(name), "", t, flags=re.M)          # earlier position
+t = re.sub(r"^[0-9a-f]{128}  %s\n" % re.escape(name), "", t, flags=re.M)
+t = append_to(t, "source", "\t" + name)
+t = append_to(t, "sha512sums", line)
 if name not in t.split('sha512sums=')[0] or line not in t:
     sys.exit("source= ou sha512sums= introuvable")
 open(p, "w").write(t)
