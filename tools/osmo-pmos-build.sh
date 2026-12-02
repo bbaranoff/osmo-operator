@@ -76,6 +76,16 @@ KCFG="$PMAPORTS/device/main/linux-postmarketos-stable/config-stable.x86_64"
 IMG="$WORK/chroot_native/home/pmos/rootfs/qemu-amd64.img"
 JOBS="${JOBS:-$(nproc)}"
 PASS="${OSMO_PMOS_PASSWORD:-147147}"
+# THE pmOS RELEASE: A STABLE BRANCH, NOT EDGE (2 December 2026). pmaports was
+# frozen at the September commit of the PPP kernel while the binary packages
+# came from edge as it was on the day: the image mixed both (initramfs asking
+# for /sbin/udevd that systemd 263 no longer ships, the 7.3.7 kernel of the
+# repository installed instead of ours). A release branch keeps pmaports, the
+# binary repository and the kernel in step. The PPP kernel .deb says which
+# channel it was built for (apk.info): another channel's is not used, the
+# kernel is recompiled. OSMO_PMOS_BRANCH for another release.
+PMOS_BRANCH="${OSMO_PMOS_BRANCH:-v26.12}"
+PMAPORTS_GIT=https://gitlab.postmarketos.org/postmarketOS/pmaports.git
 FORMAT=smartphone
 INSTALL=1
 LAUNCH=1
@@ -143,7 +153,28 @@ if [ ! -f "$WORK/version" ]; then
 fi
 
 # ── 1. pmaports, AT THE KERNEL COMMIT, with the PPP patch ───────────────────
-_commit="$(cat "$KD/pmaports.commit" 2>/dev/null || true)"
+# The PPP kernel of $KD counts only if it was built on $PMOS_BRANCH (apk.info:
+# « systemd-v26.12 x86_64 7.3.6-r0 »); its pmaports commit is then the one
+# fetched. Otherwise: the head of the branch, and the kernel is recompiled.
+_commit=""; KD_OK=0
+read -r _kchan _ _ < "$KD/apk.info" 2>/dev/null || _kchan=""
+if [ "${_kchan#systemd-}" = "$PMOS_BRANCH" ]; then
+    KD_OK=1; _commit="$(cat "$KD/pmaports.commit" 2>/dev/null || true)"
+elif ls "$KD"/linux-postmarketos-stable-*.apk >/dev/null 2>&1; then
+    warn "noyau PPP de $KD construit pour « ${_kchan:-?} », pas pour $PMOS_BRANCH : ignore, le noyau sera recompile"
+fi
+_pchan() { sed -n 's/^channel *= *//p' "$1/pmaports.cfg" 2>/dev/null; }
+# pmaports at one commit (or the head of the branch), --depth 1, with what
+# pmbootstrap reads: the channel from pmaports.cfg, the branch name (official:
+# vNN.NN), and channels.cfg in origin/main - which exists only on main.
+pmaports_fetch() {
+    local d="$1" ref="${2:-refs/heads/$PMOS_BRANCH}"
+    ( git init -q "$d" && cd "$d" \
+      && git remote add origin "$PMAPORTS_GIT" \
+      && git fetch -q --depth 1 origin "$ref" && git checkout -q -B "$PMOS_BRANCH" FETCH_HEAD \
+      && git update-ref "refs/remotes/origin/$PMOS_BRANCH" FETCH_HEAD \
+      && git fetch -q --depth 1 origin refs/heads/main && git update-ref refs/remotes/origin/main FETCH_HEAD )
+}
 # ONE osmo-pmos-build AT A TIME. Two launches (the icon clicked while a first
 # clone is running) would step on each other: the second would see a .git
 # without commit - the one of the clone IN PROGRESS - and erase it. Lock on
@@ -158,6 +189,18 @@ if [ -d "$PMAPORTS/.git" ] && ! git -C "$PMAPORTS" rev-parse --verify HEAD >/dev
     warn "pmaports : clone vide ou interrompu, on le refait ($PMAPORTS)"
     rm -rf "$PMAPORTS"
 fi
+# A pmaports of ANOTHER CHANNEL (edge, before 2 December): replaced, and the
+# chroots of that channel zapped - unless an image already exists and no fresh
+# install was asked for: the VM the bench uses is not erased behind its back.
+if [ -d "$PMAPORTS/.git" ] && [ -n "$(_pchan "$PMAPORTS")" ] && [ "$(_pchan "$PMAPORTS")" != "$PMOS_BRANCH" ]; then
+    if [ -f "$IMG" ] && [ "${OSMO_PMOS_FRESH:-0}" != 1 ]; then
+        warn "pmaports en « $(_pchan "$PMAPORTS") », pas $PMOS_BRANCH : garde (image existante $IMG) - OSMO_PMOS_FRESH=1 pour passer a $PMOS_BRANCH"
+    else
+        warn "pmaports en « $(_pchan "$PMAPORTS") » -> $PMOS_BRANCH : nouveau pmaports, chroots effaces (pmbootstrap zap)"
+        pmb -y zap >/dev/null 2>&1 || true
+        rm -rf "$PMAPORTS"
+    fi
+fi
 # PMAPORTS WITHOUT GITLAB WHEN POSSIBLE. The full clone (hundreds of MB, slow
 # GitLab) is unreliable from the live system, and git then erases everything.
 # In order: the copy installed by the ISO (88-lte-pmos.sh: $PM/pmaports, at
@@ -165,7 +208,8 @@ fi
 # --depth 1 (a few tens of MB); the full clone only if the commit is unknown.
 if [ ! -d "$PMAPORTS/.git" ]; then
     mkdir -p "$(dirname "$PMAPORTS")"
-    if [ -d "$PM/pmaports/.git" ] && git -C "$PM/pmaports" rev-parse --verify HEAD >/dev/null 2>&1; then
+    if [ -d "$PM/pmaports/.git" ] && git -C "$PM/pmaports" rev-parse --verify HEAD >/dev/null 2>&1 \
+       && [ "$(_pchan "$PM/pmaports")" = "$PMOS_BRANCH" ]; then
         say "pmaports : copie de celui de l ISO ($PM/pmaports -> $PMAPORTS)..."
         cp -a "$PM/pmaports" "$PMAPORTS" || die "copie de pmaports"
         # pmbootstrap reads channels.cfg in origin/main: the ref must exist.
@@ -173,16 +217,15 @@ if [ ! -d "$PMAPORTS/.git" ]; then
             || git -C "$PMAPORTS" update-ref refs/remotes/origin/main HEAD
         ok "pmaports au commit $(git -C "$PMAPORTS" rev-parse --short HEAD) (celui de l ISO)"
     elif [ -n "$_commit" ] && [ "$_commit" != inconnu ]; then
-        say "pmaports : le commit $_commit du noyau, seul (fetch --depth 1)..."
-        ( git init -q "$PMAPORTS" && cd "$PMAPORTS" \
-          && git remote add origin https://gitlab.postmarketos.org/postmarketOS/pmaports.git \
-          && git fetch -q --depth 1 origin "$_commit" && git checkout -q -B main FETCH_HEAD \
-          && git update-ref refs/remotes/origin/main FETCH_HEAD ) \
+        say "pmaports : le commit $_commit du noyau ($PMOS_BRANCH), seul (fetch --depth 1)..."
+        pmaports_fetch "$PMAPORTS" "$_commit" \
           || { rm -rf "$PMAPORTS"; die "pmaports : fetch du commit $_commit impossible (reseau ?) - relance quand GitLab repond"; }
-        ok "pmaports au commit $_commit (celui du noyau)"
+        ok "pmaports au commit $_commit (celui du noyau, $PMOS_BRANCH)"
     else
-        say "clone de pmaports ($PMAPORTS)..."
-        git clone https://gitlab.postmarketos.org/postmarketOS/pmaports.git "$PMAPORTS" || die "clone pmaports"
+        say "pmaports : la tete de $PMOS_BRANCH (fetch --depth 1)..."
+        pmaports_fetch "$PMAPORTS" \
+          || { rm -rf "$PMAPORTS"; die "pmaports : fetch de $PMOS_BRANCH impossible (reseau ?) - relance quand GitLab repond"; }
+        ok "pmaports a la tete de $PMOS_BRANCH ($(git -C "$PMAPORTS" rev-parse --short HEAD))"
     fi
 fi
 [ -f "$KCFG" ] || die "config noyau introuvable : $KCFG"
@@ -245,8 +288,8 @@ ok "ui = $ui, device = $(pmb config device 2>/dev/null | tail -1), jobs = $JOBS,
 # built here, newer than the config, which has ppp_async.ko. Else compile.
 # --rebuild forces the compilation.
 _a_ppp() { grep -q 'ppp_async\.ko' < <(tar tzf "$1" 2>/dev/null); }
-if [ "$REBUILD" = 0 ] && [ -f "$KD"/linux-postmarketos-stable-*.apk ]; then
-    read -r _chan _parch _ver < "$KD/apk.info" 2>/dev/null || { _chan=edge; _parch=x86_64; }
+if [ "$REBUILD" = 0 ] && [ "$KD_OK" = 1 ] && ls "$KD"/linux-postmarketos-stable-*.apk >/dev/null 2>&1; then
+    read -r _chan _parch _ver < "$KD/apk.info"
     _dst="$WORK/packages/$_chan/$_parch"
     mkdir -p "$_dst" "$WORK/config_apk_keys"
     for f in "$KD"/linux-postmarketos-stable-*.apk "$KD"/APKINDEX.tar.gz; do
@@ -256,7 +299,7 @@ if [ "$REBUILD" = 0 ] && [ -f "$KD"/linux-postmarketos-stable-*.apk ]; then
     touch "$_dst"/linux-postmarketos-stable-*.apk 2>/dev/null || true   # plus recent que la config (fichier du chroot, uid 12345 : pas grave)
     ok "noyau PPP pris dans $KD (raccourci : pas de compilation) -> $_dst"
 fi
-apk="$(find "$WORK/packages" -name 'linux-postmarketos-stable-[0-9]*.apk' -newer "$KCFG" 2>/dev/null | head -1)"
+apk="$(find "$WORK/packages" -path "*$PMOS_BRANCH/*" -name 'linux-postmarketos-stable-[0-9]*.apk' -newer "$KCFG" 2>/dev/null | head -1)"
 if [ "$REBUILD" = 0 ] && [ -n "$apk" ] && _a_ppp "$apk"; then
     ok "noyau deja construit avec PPP : $apk (--rebuild pour recompiler)"
 else
@@ -265,7 +308,7 @@ else
     say "build du noyau (long : compter 15 a 40 min)..."
     pmb -y -j "$JOBS" build --force linux-postmarketos-stable \
         || die "build echoue - voir $WORK/log.txt (pmbootstrap log)"
-    apk="$(find "$WORK/packages" -name 'linux-postmarketos-stable-[0-9]*.apk' -newer "$KCFG" 2>/dev/null | head -1)"
+    apk="$(find "$WORK/packages" -path "*$PMOS_BRANCH/*" -name 'linux-postmarketos-stable-[0-9]*.apk' -newer "$KCFG" 2>/dev/null | head -1)"
     [ -n "$apk" ] || die "aucun .apk du noyau dans $WORK/packages"
 fi
 _a_ppp "$apk" && ok "noyau : $apk contient ppp_async.ko" || die "le paquet $apk n a PAS ppp_async.ko - la config n a pas ete prise"

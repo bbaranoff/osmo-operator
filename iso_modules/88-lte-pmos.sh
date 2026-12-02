@@ -96,10 +96,10 @@ for _f in build-pmos-kernel-deb.sh snapshot-lte-debs.sh osmo-deb.sh; do
 done
 unset _f
 
-# PPP pmOS kernel missing from the cache: fetch it from GitHub (Git LFS,
-# bbaranoff/pmos_ppp_kernel) into the host cache and the rootfs.
+# PPP pmOS kernel missing from the cache: fetch it from the GitHub release
+# « pmos-image » (build-pmos-image.yml) into the host cache and the rootfs.
 if [ ! -e "$ROOTFS/opt/user_interface/kernel/pmos/APKINDEX.tar.gz" ]; then
-    _kurl="${OSMO_PMOS_KERNEL_URL:-https://media.githubusercontent.com/media/bbaranoff/pmos_ppp_kernel/main/osmo-build-pmos-kernel_7.2.3.0+ppp~noble_amd64.deb}"
+    _kurl="${OSMO_PMOS_KERNEL_URL:-https://github.com/bbaranoff/osmo-operator/releases/download/pmos-image/osmo-build-pmos-kernel_${OSMO_PMOS_BRANCH:-v26.12}_amd64.deb}"
     _kdeb="${OSMO_DEB_CACHE:-/var/cache/osmo-debs}/$(basename "$_kurl")"
     if [ ! -s "$_kdeb" ]; then
         echo -e "  ${CYAN}·${NC} noyau pmOS PPP : telechargement depuis GitHub ($_kurl)"
@@ -351,7 +351,13 @@ unset _xf _xfdst
 # into /opt/user_interface/pmos/pmaports; osmo-pmos-build copies it instead of
 # cloning the full pmaports. Kept in the host cache (OSMO_DEB_CACHE).
 # OSMO_ISO_PMAPORTS=0 disables it.
+# The branch is the kernel's channel (apk.info « systemd-v26.12 x86_64 ... »):
+# pmbootstrap takes it from the branch name and pmaports.cfg, and channels.cfg
+# from origin/main (fetched too, --depth 1). An edge kernel is not embedded
+# with its pmaports any more: osmo-pmos-build recompiles it for the release.
 _pc="$(cat "$ROOTFS/opt/user_interface/kernel/pmos/pmaports.commit" 2>/dev/null || true)"
+_pb="$(cut -d' ' -f1 "$ROOTFS/opt/user_interface/kernel/pmos/apk.info" 2>/dev/null)"; _pb="${_pb#systemd-}"
+case "$_pb" in v[0-9][0-9].[0-9][0-9]) ;; *) _pc="" ;; esac
 if [ "${OSMO_ISO_PMAPORTS:-1}" = "1" ] && [ -n "$_pc" ] && [ "$_pc" != inconnu ]; then
     _pcache="${OSMO_DEB_CACHE:-/var/cache/osmo-debs}/pmaports-$_pc"
     if ! git -C "$_pcache" rev-parse --verify HEAD >/dev/null 2>&1; then
@@ -359,8 +365,9 @@ if [ "${OSMO_ISO_PMAPORTS:-1}" = "1" ] && [ -n "$_pc" ] && [ "$_pc" != inconnu ]
         rm -rf "$_pcache"
         ( git init -q "$_pcache" && cd "$_pcache" \
           && git remote add origin https://gitlab.postmarketos.org/postmarketOS/pmaports.git \
-          && git fetch -q --depth 1 origin "$_pc" && git checkout -q -B main FETCH_HEAD \
-          && git update-ref refs/remotes/origin/main FETCH_HEAD ) \
+          && git fetch -q --depth 1 origin "$_pc" && git checkout -q -B "$_pb" FETCH_HEAD \
+          && git update-ref "refs/remotes/origin/$_pb" FETCH_HEAD \
+          && git fetch -q --depth 1 origin refs/heads/main && git update-ref refs/remotes/origin/main FETCH_HEAD ) \
           || { rm -rf "$_pcache"; echo -e "  ${YELLOW}!${NC} pmaports : fetch impossible (reseau ?) - le premier clic ira le chercher"; }
     fi
     if git -C "$_pcache" rev-parse --verify HEAD >/dev/null 2>&1; then
@@ -370,7 +377,7 @@ if [ "${OSMO_ISO_PMAPORTS:-1}" = "1" ] && [ -n "$_pc" ] && [ "$_pc" != inconnu ]
     fi
     unset _pcache
 fi
-unset _pc
+unset _pc _pb
 
 # The session account runs pmbootstrap: /opt/user_interface must be readable,
 # and the config template goes to /etc/skel for accounts created by Calamares

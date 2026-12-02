@@ -34,11 +34,15 @@ concurrency:
 jobs:
   image:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 300
     permissions:
       contents: write
     env:
       OSMO_PMOS_UI: ${{ github.event.inputs.ui }}
+      # pmOS release (pmaports branch + binary repository + PPP kernel): see
+      # PMOS_BRANCH in tools/osmo-pmos-build.sh. Edge mixed with a frozen
+      # pmaports broke the image on 2 December 2026.
+      OSMO_PMOS_BRANCH: v26.12
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -53,7 +57,7 @@ jobs:
       # pmbootstrap (clone + patch du depot) et le noyau PPP, comme sur un banc
       - name: pmbootstrap et noyau PPP
         run: |
-          sudo env OSMO_REPO="$PWD" ./tools/osmo-pmos-install.sh --layout --kernel
+          sudo env OSMO_REPO="$PWD" OSMO_PMOS_BRANCH="$OSMO_PMOS_BRANCH" ./tools/osmo-pmos-install.sh --layout --kernel
           test -f /opt/user_interface/pmos/pmbootstrap/pmbootstrap.py
           ls -la /opt/user_interface/kernel/pmos/ || true
 
@@ -62,7 +66,7 @@ jobs:
       - name: Image (${{ github.event.inputs.ui }})
         run: |
           SUF=""; [ "$OSMO_PMOS_UI" = phosh ] || SUF="-$OSMO_PMOS_UI"
-          sudo env HOME=/root OSMO_PMOS_UI="$OSMO_PMOS_UI" OSMO_PMOS_IMAGE_URL= OSMO_PMOS_FRESH=1 \
+          sudo env HOME=/root OSMO_PMOS_UI="$OSMO_PMOS_UI" OSMO_PMOS_BRANCH="$OSMO_PMOS_BRANCH" OSMO_PMOS_IMAGE_URL= OSMO_PMOS_FRESH=1 \
                ./tools/osmo-pmos-build.sh --no-launch \
             || { echo "::error::osmo-pmos-build a echoue - fin du log pmbootstrap :"; sudo tail -n 120 "/root/.local/var/pmbootstrap$SUF/log.txt" || true; exit 1; }
           IMG="/root/.local/var/pmbootstrap$SUF/chroot_native/home/pmos/rootfs/qemu-amd64.img"
@@ -80,11 +84,26 @@ jobs:
             exit 1
           fi
 
+      # The PPP kernel the image carries, as the .deb benches and the ISO take
+      # (osmo-pmos-install --kernel, 88-lte-pmos.sh): one name per release.
+      - name: Noyau PPP en .deb
+        run: |
+          SUF=""; [ "$OSMO_PMOS_UI" = phosh ] || SUF="-$OSMO_PMOS_UI"
+          sudo env OSMO_DEB_CACHE="$RUNNER_TEMP/kdeb" bash packaging/build-pmos-kernel-deb.sh "/root/.local/var/pmbootstrap$SUF"
+          K="$(ls -t /opt/user_interface/kernel/osmo-build-pmos-kernel_*+ppp*.deb | head -1)"
+          KDEB="osmo-build-pmos-kernel_${OSMO_PMOS_BRANCH}_amd64.deb"
+          cp "$K" "$KDEB"
+          dpkg-deb -f "$KDEB" Version
+          dpkg-deb -c "$KDEB" | grep -q "apk.info" && dpkg-deb --fsys-tarfile "$KDEB" | tar xO --wildcards '*/apk.info'
+          echo "KDEB=$KDEB" >> "$GITHUB_ENV"
+
       - name: Artefact
         uses: actions/upload-artifact@v4
         with:
           name: pmos-image-${{ github.event.inputs.ui }}
-          path: ${{ env.OUT }}
+          path: |
+            ${{ env.OUT }}
+            ${{ env.KDEB }}
           compression-level: 0
           retention-days: 7
 
@@ -98,7 +117,7 @@ jobs:
                  --notes "Images de reference du telephone du banc : qemu-amd64.img.zst (smartphone, Phosh) et qemu-amd64-xfce4.img.zst (bureau XFCE). Fabriquees par build-pmos-image.yml."
           ok=0
           for i in 1 2 3; do
-            if gh release upload pmos-image "$OUT" --clobber; then ok=1; break; fi
+            if gh release upload pmos-image "$OUT" "$KDEB" --clobber; then ok=1; break; fi
             sleep 20
           done
           [ "$ok" = 1 ] || { echo "::error::envoi de $OUT impossible"; exit 1; }

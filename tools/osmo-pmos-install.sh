@@ -47,11 +47,11 @@ PMB_GIT="${OSMO_PMB_GIT:-https://gitlab.postmarketos.org/postmarketOS/pmbootstra
 # gitlab.postmarketos.org, so master fails at "pmbootstrap install" with
 # "could not find remote name". 3.12.1 = last release before, bench patch OK.
 PMB_REF="${OSMO_PMB_REF:-3.12.1}"
-# The PPP kernel .deb is also published on GitHub (Git LFS):
-# https://github.com/bbaranoff/pmos_ppp_kernel - the fallback when neither
+# The PPP kernel .deb is also published in the GitHub release « pmos-image »
+# (build-pmos-image.yml), one per pmOS release - the fallback when neither
 # /opt/user_interface/kernel nor /var/cache/osmo-debs has it (a machine other
 # than the reference one, an ISO build on another machine).
-KERNEL_URL="${OSMO_PMOS_KERNEL_URL:-https://media.githubusercontent.com/media/bbaranoff/pmos_ppp_kernel/main/osmo-build-pmos-kernel_7.2.3.0+ppp~noble_amd64.deb}"
+KERNEL_URL="${OSMO_PMOS_KERNEL_URL:-https://github.com/bbaranoff/osmo-operator/releases/download/pmos-image/osmo-build-pmos-kernel_${OSMO_PMOS_BRANCH:-v26.12}_amd64.deb}"
 
 : "${GREEN:=}"; : "${YELLOW:=}"; : "${CYAN:=}"; : "${RED:=}"; : "${NC:=}"
 _p_say()  { echo -e "  ${CYAN}→${NC} $*"; }
@@ -206,7 +206,9 @@ pmos_kernel() {
         _p_ok "noyau PPP deja pose : $KDIR/pmos/$(basename "$(ls "$KDIR"/pmos/linux-postmarketos-stable-*.apk | head -1)")"
         return 0
     fi
-    deb="$(ls -1 "$KDIR"/osmo-build-pmos-kernel_*.deb "$DEB_CACHE"/osmo-build-pmos-kernel_*.deb 2>/dev/null | head -1)"
+    # the newest one (an edge 7.2.3 may still sit in the cache)
+    deb="$(ls -1 "$KDIR"/osmo-build-pmos-kernel_*.deb "$DEB_CACHE"/osmo-build-pmos-kernel_*.deb 2>/dev/null \
+           | while read -r f; do echo "$(dpkg-deb -f "$f" Version 2>/dev/null) $f"; done | sort -V | tail -1 | cut -d' ' -f2-)"
     if [ -z "$deb" ] && [ -n "$KERNEL_URL" ] && command -v curl >/dev/null 2>&1; then
         install -d "$KDIR"
         deb="$KDIR/$(basename "$KERNEL_URL")"
