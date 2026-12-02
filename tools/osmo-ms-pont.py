@@ -2351,7 +2351,7 @@ class Fenetre(Gtk.Window):
             self.fw_instance.append(str(n), "%d%s" % (n, " (par defaut)" if n == FW_INSTANCE else ""))
         self.fw_instance.set_active_id(str(FW_INSTANCE))
         self.fw_instance.set_tooltip_text("l instance Calypso ou tourne ce firmware ; plusieurs firmwares seuls = plusieurs instances")
-        self.fw_instance.connect("changed", lambda *_: self.fw_etat_lire())
+        self.fw_instance.connect("changed", lambda *_: (self._fw_skin_change(), self.fw_etat_lire()))
         choix.pack_start(self.fw_instance, False, False, 0)
         self.fw_ecran_proc = None
         self.fw_skin = self._skin_choix(choix, self._fw_skin_change)
@@ -2368,7 +2368,7 @@ class Fenetre(Gtk.Window):
         self.fw_b_arreter.set_tooltip_text("arrete le firmware seul ; le banc n est pas touche")
         self.fw_b_arreter.connect("clicked", lambda *_: self._fw_commande(["stop"]))
         self.fw_b_ecran = Gtk.Button(label="Ecran")
-        self.fw_b_ecran.set_tooltip_text("l ecran et le clavier du telephone (osmo-c123-gtk.py --instance %d)" % FW_INSTANCE)
+        self.fw_b_ecran.set_tooltip_text("affiche le telephone de l instance choisie ici meme, avec son ecran et ses touches")
         self.fw_b_ecran.connect("clicked", lambda *_: self.fw_ecran())
         for bt in (self.fw_b_lancer, self.fw_b_arreter, self.fw_b_ecran):
             actions.pack_start(bt, False, False, 0)
@@ -2422,8 +2422,20 @@ class Fenetre(Gtk.Window):
         self.mg_etat = Gtk.Label(xalign=0)
         mg.pack_start(self.mg_etat, False, False, 6)
 
+        # [2026-12-02] THE PHONE INSIDE THE WINDOW: « Ecran » no longer opens a
+        # window of its own - the C123 (or C139) of the chosen instance, its
+        # live screen and its keys, is embedded here on the left
+        # (osmo-c123-gtk.py --plug in a Gtk.Socket), the output on the right.
+        deux = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+        b.pack_start(deux, True, True, 0)
+        self.fw_cadre = Gtk.ScrolledWindow()
+        self.fw_cadre.set_size_request(360, 280)
+        self.fw_cadre_vide = Gtk.Label(label="« Lancer », puis « Ecran » :\nle telephone s affiche ici")
+        self.fw_cadre.add(self.fw_cadre_vide)
+        deux.pack1(self.fw_cadre, False, False)
         self.fw_log, sw = self._texte(200, sombre=True)
-        b.pack_start(sw, True, True, 0)
+        deux.pack2(sw, True, True)
+        b.connect("destroy", lambda *_: self._fw_ecran_fermer())
         self._fw_boutons()
         GLib.timeout_add(3000, self._fw_tic)
         return b
@@ -2562,6 +2574,10 @@ class Fenetre(Gtk.Window):
             "#50FA7B" if self.fw_marche else "#FF5555", GLib.markup_escape_text(premiere or "etat inconnu"),
             " - sur l air du banc" if air else ""))
         self.fw_etat.set_tooltip_text(out)
+        if not self.fw_marche and getattr(self, "fw_ecran_proc", None) is not None:
+            self._fw_ecran_fermer()             # the firmware stopped: its phone leaves the frame
+            self.fw_cadre.add(Gtk.Label(label="« Lancer », puis « Ecran » :\nle telephone s affiche ici"))
+            self.fw_cadre.show_all()
         self._fw_boutons()
         return False
 
@@ -2608,16 +2624,28 @@ class Fenetre(Gtk.Window):
             self._fw_ecrire("ecran : %s\n" % e)
 
     def fw_ecran(self):
-        # ONE screen window of the lone firmware: reopened with the new skin when it changes
-        p, self.fw_ecran_proc = self.fw_ecran_proc, None
-        if p is not None and p.poll() is None:
-            p.terminate()
+        # ONE embedded phone of the lone firmware: redone with the new skin or instance when they change
+        self._fw_ecran_fermer()
+        prise = Gtk.Socket()
+        self.fw_cadre.add(prise)
+        self.fw_cadre.show_all()
+        if not prise.get_realized():
+            prise.realize()
         try:
             self.fw_ecran_proc = subprocess.Popen(
-                ["/usr/bin/python3", C123_GTK, "--instance", self._fw_inst(), "--modele", self.fw_skin.get_active_id() or "auto"],
+                ["/usr/bin/python3", C123_GTK, "--plug", str(prise.get_id()), "--hauteur", "520",
+                 "--instance", self._fw_inst(), "--modele", self.fw_skin.get_active_id() or "auto"],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         except OSError as e:
             self._fw_ecrire("ecran : %s\n" % e)
+
+    def _fw_ecran_fermer(self):
+        p, self.fw_ecran_proc = getattr(self, "fw_ecran_proc", None), None
+        if p is not None and p.poll() is None:
+            p.terminate()
+        c = self.fw_cadre.get_child()
+        if c is not None:
+            self.fw_cadre.remove(c)
 
     def _fw_skin_change(self):
         p = getattr(self, "fw_ecran_proc", None)
@@ -2830,7 +2858,7 @@ class Fenetre(Gtk.Window):
         self.mo_cadre.show_all()
         if not prise.get_realized():
             prise.realize()
-        argv = ["/usr/bin/python3", C123_GTK, "--plug", str(prise.get_id()), "--scale", "0.62"]
+        argv = ["/usr/bin/python3", C123_GTK, "--plug", str(prise.get_id()), "--hauteur", "520"]
         env = dict(os.environ)
         if q == "mg":
             argv += ["--modele", "c139"]

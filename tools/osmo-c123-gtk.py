@@ -298,7 +298,7 @@ class Fenetre(Gtk.Window):
             iw, ih = self.pixbuf.get_width(), self.pixbuf.get_height()
         else:
             iw, ih = 300, 630
-        scale = self.args.scale or min(2.5, 900.0 / ih)
+        scale = self.args.scale or min(2.5, float(getattr(self.args, "hauteur", 0) or 900) / ih)
         return int(iw * scale), int(ih * scale)
 
     def _changer_modele(self, modele):
@@ -555,6 +555,7 @@ def main():
                     help="une fenetre par instance (defaut 1,2,3,4 : TRX TS0, mobile, TRX TS1, rssi ; plus toute autre instance vivante, et celles qui "
                          "apparaissent ensuite : guet toutes les 2 s), cote a cote")
     ap.add_argument("--scale", type=float, default=0, help="facteur d'agrandissement de la photo (defaut : hauteur 900 px max)")
+    ap.add_argument("--hauteur", type=int, default=0, help="hauteur maximale de la photo en pixels (defaut 900 ; sans effet avec --scale)")
     ap.add_argument("--calibrate", action="store_true", help="redefinir les zones a la souris")
     ap.add_argument("--plug", type=int, default=0, metavar="XID",
                     help="dans la fenetre d un autre programme (Gtk.Socket de osmo-gtk) au lieu d une fenetre a soi")
