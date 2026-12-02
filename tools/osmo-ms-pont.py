@@ -2281,6 +2281,43 @@ class Fenetre(Gtk.Window):
     # what it finds on the disk when the tab opens ("Relire" reads them again), "Lancer" is greyed
     # for a file the bench cannot load, with the reason below. Root actions go through the
     # window's helper, their output into the tab; the screens open as the desktop user.
+    # THE SKINS of the phone window: the ones present in data/ (a photo zone file
+    # <skin>-zones.json) that osmo-c123-gtk.py knows. With more than one, two
+    # arrows next to the list switch from one to the next.
+    SKINS_NOMS = {"c123": "Motorola C123", "c139": "Motorola C139"}
+
+    def _skins(self):
+        d = os.path.join(REPO, "data")
+        return [k for k in sorted(self.SKINS_NOMS) if os.path.isfile(os.path.join(d, "%s-zones.json" % k))]
+
+    def _skin_choix(self, boite, change):
+        """Packs « Habillage », the list and - with several skins - the two arrows; returns the list."""
+        boite.pack_start(Gtk.Label(label="Habillage"), False, False, 6)
+        combo = Gtk.ComboBoxText()
+        combo.append("auto", "selon le firmware")
+        skins = self._skins()
+        for k in skins:
+            combo.append(k, self.SKINS_NOMS[k])
+        combo.set_active_id("auto")
+        combo.set_tooltip_text("la photo du telephone autour de son ecran")
+        ids = ["auto"] + skins
+
+        def tourner(pas):
+            i = ids.index(combo.get_active_id() or "auto")
+            combo.set_active_id(ids[(i + pas) % len(ids)])
+        if len(skins) > 1:
+            for fleche, pas, tip in (("go-previous-symbolic", -1, "habillage precedent"), ("go-next-symbolic", 1, "habillage suivant")):
+                bt = Gtk.Button.new_from_icon_name(fleche, Gtk.IconSize.BUTTON)
+                bt.set_tooltip_text(tip)
+                bt.connect("clicked", lambda _b, pas=pas: tourner(pas))
+                boite.pack_start(bt, False, False, 0)
+                if pas == -1:
+                    boite.pack_start(combo, False, False, 0)
+        else:
+            boite.pack_start(combo, False, False, 0)
+        combo.connect("changed", lambda *_: change())
+        return combo
+
     def _onglet_firmware(self):
         b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         b.set_border_width(6)
@@ -2316,13 +2353,8 @@ class Fenetre(Gtk.Window):
         self.fw_instance.set_tooltip_text("l instance Calypso ou tourne ce firmware ; plusieurs firmwares seuls = plusieurs instances")
         self.fw_instance.connect("changed", lambda *_: self.fw_etat_lire())
         choix.pack_start(self.fw_instance, False, False, 0)
-        choix.pack_start(Gtk.Label(label="Habillage"), False, False, 6)
-        self.fw_skin = Gtk.ComboBoxText()
-        for i, t in (("auto", "selon le firmware"), ("c123", "Motorola C123"), ("c139", "Motorola C139")):
-            self.fw_skin.append(i, t)
-        self.fw_skin.set_active_id("auto")
-        self.fw_skin.set_tooltip_text("la photo du telephone dans la fenetre « Ecran »")
-        choix.pack_start(self.fw_skin, False, False, 0)
+        self.fw_ecran_proc = None
+        self.fw_skin = self._skin_choix(choix, self._fw_skin_change)
         bt = Gtk.Button(label="Relire")
         bt.set_tooltip_text("relit les firmwares presents sur le disque")
         bt.connect("clicked", lambda *_: self.fw_lister())
@@ -2539,8 +2571,21 @@ class Fenetre(Gtk.Window):
             self._fw_ecrire("ecran : %s\n" % e)
 
     def fw_ecran(self):
-        self._fw_fenetre(["/usr/bin/python3", C123_GTK, "--instance", self._fw_inst(),
-                          "--modele", self.fw_skin.get_active_id() or "auto"])
+        # ONE screen window of the lone firmware: reopened with the new skin when it changes
+        p, self.fw_ecran_proc = self.fw_ecran_proc, None
+        if p is not None and p.poll() is None:
+            p.terminate()
+        try:
+            self.fw_ecran_proc = subprocess.Popen(
+                ["/usr/bin/python3", C123_GTK, "--instance", self._fw_inst(), "--modele", self.fw_skin.get_active_id() or "auto"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError as e:
+            self._fw_ecrire("ecran : %s\n" % e)
+
+    def _fw_skin_change(self):
+        p = getattr(self, "fw_ecran_proc", None)
+        if p is not None and p.poll() is None:      # a screen is open: show it in the new skin
+            self.fw_ecran()
 
     # Magnetite: scripts/magnetite-c139.sh, with its own screen and keypad (MG_ENV)
     def _mg_commande(self, cmd):
@@ -2616,13 +2661,7 @@ class Fenetre(Gtk.Window):
         self.mo_qui = Gtk.ComboBoxText()
         self.mo_qui.connect("changed", lambda *_: self.mo_afficher())
         l.pack_start(self.mo_qui, False, False, 0)
-        l.pack_start(Gtk.Label(label="Habillage"), False, False, 6)
-        self.mo_skin = Gtk.ComboBoxText()
-        for i, t in (("auto", "selon le firmware"), ("c123", "Motorola C123"), ("c139", "Motorola C139")):
-            self.mo_skin.append(i, t)
-        self.mo_skin.set_active_id("auto")
-        self.mo_skin.connect("changed", lambda *_: self.mo_afficher())
-        l.pack_start(self.mo_skin, False, False, 0)
+        self.mo_skin = self._skin_choix(l, self.mo_afficher)
         bt = Gtk.Button(label="Relire")
         bt.set_tooltip_text("relit les telephones en marche")
         bt.connect("clicked", lambda *_: self.mo_lister())
