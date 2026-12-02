@@ -18,6 +18,7 @@ import os
 import pty
 import select
 import shutil
+import subprocess
 import signal
 import struct
 import sys
@@ -56,6 +57,39 @@ def barre(pct, texte, rows, cols):
     return ("\0337\033[%d;1H\033[0m\033[K\033[%d;%dH\033[1;31m%s\033[0m\0338" % (rows, rows, x, dessin)).encode()
 
 
+POLICE = os.environ.get("OSMO_REC_POLICE", "/usr/local/share/osmo-operator/osmo-matrix.psf.gz")
+POLICE_AVANT = "/run/osmo-rec-police.psf"
+
+
+def police_poser(console, out):
+    """Load the font that has the katakana; the console's own one is saved
+    first. True when the katakana can be shown."""
+    if not (os.path.isfile(POLICE) and shutil.which("setfont")):
+        return False
+    try:
+        for f in (POLICE_AVANT,):
+            if os.path.exists(f):
+                os.unlink(f)
+        if subprocess.call(["setfont", "-C", console, "-O", POLICE_AVANT, POLICE],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) != 0:
+            return False
+        os.write(out, b"\033%G")                 # the console reads UTF-8
+        return True
+    except OSError:
+        return False
+
+
+def police_rendre(console):
+    if not os.path.isfile(POLICE_AVANT):
+        return
+    try:
+        subprocess.call(["setfont", "-C", console, POLICE_AVANT],
+                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        os.unlink(POLICE_AVANT)
+    except OSError:
+        pass
+
+
 def main():
     if len(sys.argv) < 3:
         sys.exit("usage : osmo-rec CONSOLE FICHIER_DE_PROGRESSION")
@@ -74,16 +108,25 @@ def main():
             os.write(out, b"\033[0m\033[?25h\033[2J\033[H")
         except OSError:
             pass
+        police_rendre(console)
         os._exit(0)
 
     signal.signal(signal.SIGTERM, fin)
     signal.signal(signal.SIGINT, fin)
     os.write(out, b"\033[0m\033[2J\033[H\033[?25l")
     maitre = None
-    # The text console has no katakana: the ASCII set (-l o) is the one that
-    # reads, in blue, like the MIB screens. cmatrix stays as a last resort.
+    # THE RAIN OF THE FILMS: half-width katakana, ALL the digits, and for
+    # letters only those of « osmo operator », at random - fast (speed 96).
+    # The text console has no katakana in any of its fonts: ours is loaded
+    # for the time of the rain (osmo-matrix.psf.gz, tools/console-font-
+    # katakana.py: the bench's 8x16 font with the 56 katakana in it) and the
+    # console's own font is put back when it ends. No font, or setfont
+    # refuses (a serial line, no framebuffer): the same rain without the
+    # katakana - digits and the letters. cmatrix stays as a last resort.
+    kana = police_poser(console, out)
     if shutil.which("unimatrix"):
-        pluie = ["unimatrix", "-b", "-c", "blue", "-o", "-l", "o", "-s", "80"]
+        pluie = ["unimatrix", "-b", "-c", "blue", "-o", "-i", "-l", "kkknnu" if kana else "nnu",
+                 "-u", "osmooperator", "-s", "96"]
     elif shutil.which("cmatrix"):
         pluie = ["cmatrix", "-b", "-u", "4"]
     else:
@@ -92,6 +135,9 @@ def main():
         pid, maitre = pty.fork()
         if pid == 0:
             os.environ["TERM"] = "linux"
+            # curses writes the katakana only under a UTF-8 locale (a unit at
+            # shutdown has none)
+            os.environ["LC_ALL"] = os.environ["LANG"] = "C.UTF-8"
             os.execvp(pluie[0], pluie)
         enfant[0] = pid
         fcntl.ioctl(maitre, termios.TIOCSWINSZ, struct.pack("HHHH", rows - 1, cols, 0, 0))

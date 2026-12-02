@@ -27,12 +27,15 @@ on:
       # [2026-10-18] Version de la release, en entree : on la choisit au lancement
       # au lieu de modifier le workflow. [2026-11-24] Defaut : v0.2 (racine en
       # lecture seule, /home LUKS2, validation a l extinction, boite noire).
-      # [2026-11-26] Defaut : v0.2-1 (swap par defaut, ecran bleu en persistant,
+      # [2026-12-02] Defaut : v0.2-2 (mode utilisateur smartphone / bureau XFCE,
+      # telephone en lecture seule, Plymouth « travelling », WireGuard par
+      # invitation, firmware seul et telephones ajoutes depuis osmo-gtk).
+      # [2026-11-26] v0.2-1 (swap par defaut, ecran bleu en persistant,
       # verrou de la boite, NTP facultatif, cle de secours).
       version:
-        description: "Release tag (v0.2-1)"
+        description: "Release tag (v0.2-2)"
         type: string
-        default: "v0.2-1"
+        default: "v0.2-2"
       release:
         description: "Create GitHub Release"
         type: boolean
@@ -57,6 +60,10 @@ on:
           - desktop   # le noeud avec GNOME (osmo-operator-desktop.iso)
       pmos_image:
         description: "Embed the postmarketOS VM image in the DESKTOP ISO only (~1.7 GB, from the pmos-image release)"
+        type: boolean
+        default: false
+      pmos_xfce:
+        description: "Embed ALSO the postmarketOS XFCE desktop image in the DESKTOP ISO (qemu-amd64-xfce4.img.zst, from the pmos-image release - built by build-pmos-image.yml)"
         type: boolean
         default: false
       smoke_test:
@@ -430,7 +437,12 @@ jobs:
           # sudo env ... : sur un runner, sudoers est en env_reset sans SETENV,
           # « sudo -E » et « sudo VAR=x » peuvent etre refuses ; env(1) lance en
           # root, lui, passe toujours.
+          # [2026-12-02] pmos_xfce : la SECONDE image, le bureau XFCE (entree
+          # GRUB « mode utilisateur : bureau XFCE », « osmo-pmos-qemu bureau »).
+          # Vide = pas embarquee : cette entree l installera alors sur la
+          # machine a son premier demarrage (long, reseau).
           sudo env OSMO_PMOS_IMAGE_URL="$OSMO_PMOS_IMAGE_URL" \
+                   OSMO_PMOS_IMAGE_URL_XFCE="$OSMO_PMOS_IMAGE_URL_XFCE" \
                    OSMO_HOST_DOCKER="$OSMO_HOST_DOCKER" \
                    OSMO_DEB_CACHE="$OSMO_DEB_CACHE" \
                ./build-iso.sh $NO_CACHE $ISO_DOCKER_SRC --kb=us $ISO_ARGS
@@ -440,6 +452,7 @@ jobs:
           ls -lh ./*.iso 2>/dev/null || true
           df -h /
         env:
+          OSMO_PMOS_IMAGE_URL_XFCE: ${{ github.event.inputs.pmos_xfce == 'true' && (vars.PMOS_IMAGE_URL_XFCE || 'https://github.com/bbaranoff/osmo-operator/releases/download/pmos-image/qemu-amd64-xfce4.img.zst') || '' }}
           OSMO_PMOS_IMAGE_URL: ${{ github.event.inputs.pmos_image == 'true' && (vars.PMOS_IMAGE_URL || 'https://github.com/bbaranoff/osmo-operator/releases/download/pmos-image/qemu-amd64.img.zst') || '' }}
           # Le runner a deja docker, compose v2 et buildx (paquets moby-*), et
           # docker.io entre en conflit avec eux : apt repond « pkgProblemResolver
@@ -573,7 +586,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || github.event.inputs.version || 'v0.2-1' }}
+          TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || github.event.inputs.version || 'v0.2-2' }}
         run: |
           # Le texte commun, plus la liste des composants optionnels absents
           # de ce build (vide si tout est la).
@@ -590,7 +603,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || github.event.inputs.version || 'v0.2-1' }}
+          TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || github.event.inputs.version || 'v0.2-2' }}
         run: bash .github/sommes-release.sh "$TAG"
 
       # [2026-10-09] softprops envoyait tous les fichiers en parallele ; les
@@ -600,7 +613,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && github.event.inputs.release == 'true')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || github.event.inputs.version || 'v0.2-1' }}
+          TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || github.event.inputs.version || 'v0.2-2' }}
         run: |
           set -u
           shopt -s nullglob
@@ -620,7 +633,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && github.event.inputs.release == 'true')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || github.event.inputs.version || 'v0.2-1' }}
+          TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || github.event.inputs.version || 'v0.2-2' }}
           PRE: ${{ contains(github.ref_name, '-rc') || contains(github.event.inputs.version, '-rc') }}
         run: |
           gh release edit "$TAG" --draft=false --prerelease="$PRE"

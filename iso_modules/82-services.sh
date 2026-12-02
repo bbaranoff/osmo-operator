@@ -140,6 +140,15 @@ fi
 # Console VTY et API /api/etat,/console,/trunk utilisées par l'app. Bind 0.0.0.0
 # pour accès LAN/WireGuard (jamais Internet public).
 if [ "$ISO_ROLE" != "interstp" ]; then
+    # the ON/OFF switch of the 2G bench for the phone (the only power the
+    # postmarketOS VM has over the host): tools/osmo-banc-bouton.py
+    if [ -f "$DIR/services/osmo-banc-bouton.service" ]; then
+        install -m644 "$DIR/services/osmo-banc-bouton.service" \
+                "$ROOTFS/etc/systemd/system/osmo-banc-bouton.service"
+        chroot "$ROOTFS" systemctl enable osmo-banc-bouton 2>/dev/null || \
+            ln -sf /etc/systemd/system/osmo-banc-bouton.service \
+                   "$ROOTFS/etc/systemd/system/multi-user.target.wants/osmo-banc-bouton.service"
+    fi
     if [ -f "$DIR/services/osmo-reglages.service" ]; then
         install -m644 "$DIR/services/osmo-reglages.service" \
                 "$ROOTFS/etc/systemd/system/osmo-reglages.service"
@@ -470,14 +479,14 @@ LOGO
   printf "${B}  ║${N} ${G}%-*s${N} ${B}║${N}\n" $((W-2)) "Dashboard web  ->  http://<vm-ip>:8080"
   printf "${B}  ║${N} ${G}%-*s${N} ${B}║${N}\n" $((W-2)) "FFT spectres   ->  http://<vm-ip>:8081"
   printf "${B}  ║${N} ${Y}%-*s${N} ${B}║${N}\n" $((W-2)) "Wiki / docs        ->  pl4y.store"
-  printf "${B}  ║${N} ${G}%-*s${N} ${B}║${N}\n" $((W-2)) "ssh root@<vm-ip>   -> mot de passe : osmo"
+  printf "${B}  ║${N} ${G}%-*s${N} ${B}║${N}\n" $((W-2)) "osmo-ssh on   -> ouvre ssh (cles seulement)"
   printf "${B}  ║${N} ${Y}%-*s${N} ${B}║${N}\n" $((W-2)) "loadkeys fr   -> changer le clavier (apres boot)"
   printf "${B}  ║${N} ${G}%-*s${N} ${B}║${N}\n" $((W-2)) "osmo-update   -> met a jour les depots (git en place)"
   printf "${B}  ╚"; printf '═%.0s' $(seq 1 $W); printf "╝${N}\n\n"
 } > "$ROOTFS/etc/motd"
 
-# Root password = "osmo" (console autologin + SSH login). The password is
-# not emptied (sshd would refuse root login).
+# Root password = "osmo" (console autologin, su, sudo). It is not an ssh
+# password: sshd takes keys only and is not started (83-espace-ram.sh).
 echo 'root:osmo' | chroot "$ROOTFS" chpasswd 2>/dev/null || true
 
 # ── Default policy: no telecom service at boot ────────────────────────────

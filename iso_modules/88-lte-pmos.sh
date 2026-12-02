@@ -246,7 +246,20 @@ fi
 #       --title "postmarketOS - VM de reference (noyau PPP)" --notes "..." \
 #       /opt/user_interface/pmos/image/qemu-amd64.img.zst
 #
-# Empty (default) = no download.
+# Empty (default) = no download - EXCEPT when the image carries the user mode
+# (84-mode-user.sh, module mode-user): its kiosk shows nothing but this VM,
+# to somebody who cannot answer a question. Without the image in the ISO its
+# first start is a 1.7 GB download, or a full « pmbootstrap install », behind
+# a waiting screen - and nothing at all without network. So when the variable
+# is NOT SET and the module is selected, the reference image is fetched from
+# the release (once: kept in OSMO_DEB_CACHE). OSMO_PMOS_IMAGE_URL= (set,
+# empty) or --no-pmos still mean « no download ».
+if [ -z "${OSMO_ISO_PMOS_IMAGE:-}" ] && [ -z "${OSMO_PMOS_IMAGE_URL+x}" ] \
+   && [ "${ISO_DESKTOP:-0}" = "1" ] && [ -f "$DIR/iso_modules/84-mode-user.sh" ] \
+   && { [ -z "${_ISO_SEL:-}" ] || feat_has "$_ISO_SEL" mode-user; }; then
+    OSMO_PMOS_IMAGE_URL="https://github.com/bbaranoff/osmo-operator/releases/download/pmos-image/qemu-amd64.img.zst"
+    echo -e "  ${CYAN}·${NC} mode utilisateur : pas d image de la VM sur l hote - celle de la release sera embarquee (OSMO_PMOS_IMAGE_URL= pour ne rien telecharger)"
+fi
 if [ -z "${OSMO_ISO_PMOS_IMAGE:-}" ] && [ -n "${OSMO_PMOS_IMAGE_URL:-}" ]; then
     _icache="${OSMO_DEB_CACHE:-/var/cache/osmo-debs}/qemu-amd64.img.zst"
     echo -e "  ${CYAN}·${NC} image de la VM : telechargement depuis $OSMO_PMOS_IMAGE_URL"
@@ -277,7 +290,60 @@ if [ -n "${OSMO_ISO_PMOS_IMAGE:-}" ]; then
     fi
 else
     echo -e "  ${CYAN}·${NC} image de la VM non embarquee (OSMO_ISO_PMOS_IMAGE=... pour l ajouter) : osmo-pmos-build la fera"
+    if [ -x "$ROOTFS/usr/local/sbin/osmo-mode-user-vm" ]; then
+        echo -e "  ${RED}!${NC} MODE UTILISATEUR SANS IMAGE : son premier demarrage telechargera 1,7 Go (ou installera pmOS) derriere l ecran d attente, et ne montrera rien sans reseau" >&2
+    fi
 fi
+
+# ── THE SECOND FACE: THE XFCE DESKTOP ───────────────────────────────────────
+# The image above is the SMARTPHONE (Phosh). The desktop (OSMO_PMOS_UI=xfce4:
+# « osmo-pmos-qemu bureau », and the GRUB entry « mode utilisateur - bureau »)
+# is another image, qemu-amd64-xfce4.img.zst, embedded the same way:
+#   OSMO_ISO_PMOS_IMAGE_XFCE=FILE   that one (.zst, or a raw image) ; none: no
+#   else the host's (image/, the deb cache, root's pmbootstrap-xfce4 work dir)
+#   else, when the user mode is in the ISO, the release asset of that name.
+# IT HAS TO BE MADE ONCE, on a reference machine with network (30 min):
+#   OSMO_PMOS_UI=xfce4 osmo-pmos-build --no-launch
+#   OSMO_PMOS_UI=xfce4 osmo-pmos-install --image ~/.local/var/pmbootstrap-xfce4/chroot_native/home/pmos/rootfs/qemu-amd64.img
+#   gh release upload pmos-image /opt/user_interface/pmos/image/qemu-amd64-xfce4.img.zst
+# Without it the desktop still works: its first start installs it on the
+# machine (« pmbootstrap install »: long, network) - not for a kiosk.
+_xf="${OSMO_ISO_PMOS_IMAGE_XFCE:-}"
+_xfdst="$ROOTFS/opt/user_interface/pmos/image/qemu-amd64-xfce4.img.zst"
+if [ "${ISO_DESKTOP:-0}" = "1" ] && [ "${ISO_PMOS:-}" != "0" ] && [ "$_xf" != none ]; then
+    if [ -z "$_xf" ]; then
+        for _cand in /opt/user_interface/pmos/image/qemu-amd64-xfce4.img.zst \
+                     "${OSMO_DEB_CACHE:-/var/cache/osmo-debs}/qemu-amd64-xfce4.img.zst" \
+                     /root/.local/var/pmbootstrap-xfce4/chroot_native/home/pmos/rootfs/qemu-amd64.img; do
+            [ -f "$_cand" ] && { _xf="$_cand"; break; }
+        done
+        unset _cand
+    fi
+    if [ -z "$_xf" ] && [ -x "$ROOTFS/usr/local/sbin/osmo-mode-user-vm" ] && [ -z "${OSMO_PMOS_IMAGE_URL_XFCE+x}" ]; then
+        OSMO_PMOS_IMAGE_URL_XFCE="https://github.com/bbaranoff/osmo-operator/releases/download/pmos-image/qemu-amd64-xfce4.img.zst"
+    fi
+    if [ -z "$_xf" ] && [ -n "${OSMO_PMOS_IMAGE_URL_XFCE:-}" ]; then
+        _icache="${OSMO_DEB_CACHE:-/var/cache/osmo-debs}/qemu-amd64-xfce4.img.zst"
+        install -d "$(dirname "$_icache")"
+        if curl -fsSL --retry 3 --retry-delay 5 -o "$_icache.part" "$OSMO_PMOS_IMAGE_URL_XFCE" \
+           && zstd -t "$_icache.part" >/dev/null 2>&1; then
+            mv -f "$_icache.part" "$_icache"; _xf="$_icache"
+        else
+            rm -f "$_icache.part"
+        fi
+        unset _icache
+    fi
+    if [ -n "$_xf" ] && [ -f "$_xf" ]; then
+        install -d "$(dirname "$_xfdst")"
+        case "$_xf" in
+            *.zst) cp -f "$_xf" "$_xfdst" ;;
+            *) zstd -T0 -3 --sparse -f -o "$_xfdst" "$_xf" ;;
+        esac && echo -e "  ${GREEN}✓${NC} image du bureau XFCE embarquee ($(du -h "$_xfdst" | cut -f1))"
+    else
+        echo -e "  ${YELLOW}!${NC} image du BUREAU XFCE absente (ni sur l hote, ni dans la release) : l entree « mode utilisateur - bureau » l installera au premier demarrage (long, reseau). La fabriquer une fois : OSMO_PMOS_UI=xfce4 osmo-pmos-build --no-launch" >&2
+    fi
+fi
+unset _xf _xfdst
 
 # ── pmaports in the ISO, at the kernel commit ──────────────────────────────
 # Fetch only the commit of the PPP kernel (kernel/pmos/pmaports.commit,

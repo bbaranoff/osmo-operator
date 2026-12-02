@@ -250,7 +250,9 @@ PMD
     # size cannot change under a running session, so the format is chosen at
     # launch through two entries.
     local f n r
-    for f in smartphone:720x1440 tablette:1280x800; do
+    # « bureau » is the other face of the phone: the XFCE desktop image
+    # (OSMO_PMOS_UI=xfce4, chosen by osmo-pmos-qemu from that size)
+    for f in smartphone:720x1440 tablette:1280x800 bureau:1920x1080; do
         n="${f%%:*}"; r="${f#*:}"
         cat > "/usr/share/applications/osmo-pmos-$n.desktop" <<PMD
 [Desktop Entry]
@@ -258,7 +260,7 @@ Type=Application
 Name=postmarketOS - $n (banc)
 Comment=Le telephone du banc, modem et voix branches tout seuls, en format $n ($r) - modem branche sur le banc GSM
 Exec=/opt/GSM/osmo-operator/tools/osmo-gtk-run.py --tty --title "Telephone du banc (VM)" -- env OSMO_PMOS_RES=$r /usr/local/bin/osmo-pmos-qemu
-Icon=$([ "$n" = tablette ] && echo video-display || echo phone)
+Icon=$([ "$n" = smartphone ] && echo phone || echo video-display)
 Terminal=false
 Categories=Network;Telephony;System;
 Keywords=postmarketos;pmos;qemu;modem;gsm;telephone;$n;

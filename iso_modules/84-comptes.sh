@@ -59,6 +59,18 @@ if [ "${ISO_ARCH:-amd64}" = "arm64" ]; then
 fi
 echo -e "  ${GREEN}✓${NC} tty1 et console serie : ouverture automatique sur ${CYAN}root${NC}"
 
+# ── /etc/pam.d/login names a module Ubuntu 24.04 no longer ships ───────────
+# « session optional pam_lastlog.so »: the module is gone from libpam-modules
+# (noble), the line stayed. Every login through that service logs « PAM
+# unable to dlopen(pam_lastlog.so) » and « PAM adding faulty module ».
+# Removed only when the module really is absent (22.04 still has it).
+if [ -f "$ROOTFS/etc/pam.d/login" ] && grep -q 'pam_lastlog\.so' "$ROOTFS/etc/pam.d/login" \
+   && ! ls "$ROOTFS"/usr/lib/*/security/pam_lastlog.so "$ROOTFS"/usr/lib/security/pam_lastlog.so \
+           "$ROOTFS"/lib/*/security/pam_lastlog.so >/dev/null 2>&1; then
+    sed -i '/pam_lastlog\.so/d' "$ROOTFS/etc/pam.d/login"
+    echo -e "  ${GREEN}✓${NC} /etc/pam.d/login : ligne pam_lastlog.so retiree (module absent de cette suite)"
+fi
+
 # ── Desktop autologin too ─────────────────────────────────────────────────
 # Step 8 already sets AutomaticLogin=root in /etc/gdm3/custom.conf; it is
 # rewritten here unconditionally so the setting is identical on the live USB
@@ -74,7 +86,9 @@ AutomaticLogin=root
 # llvmpipe and is unusable.
 WaylandEnable=false
 GDMCONF
-    sed -i "/pam_succeed_if.so user != root quiet_success/s/^/#/" \
+    # Only a line NOT commented yet: 80-chroot.d/63-session.sh does the same
+    # before, and « ##auth » could not be restored by the installer.
+    sed -i "/^[[:space:]]*auth.*pam_succeed_if.so user != root quiet_success/s/^/#/" \
         "$ROOTFS/etc/pam.d/gdm-password" "$ROOTFS/etc/pam.d/gdm-autologin" 2>/dev/null || true
     install -d "$ROOTFS/root/.config" "$ROOTFS/home/osmocom/.config"
     echo yes > "$ROOTFS/root/.config/gnome-initial-setup-done"

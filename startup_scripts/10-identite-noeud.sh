@@ -40,8 +40,10 @@ case "$ACTION" in
         rm -f /run/osmo-banc/ms1-vty /run/osmo-banc/mobile-log 2>/dev/null
         command -v systemctl >/dev/null 2>&1 && systemctl unset-environment OSMO_BB1_VTY_PORT OSMO_MOBILE_LOG 2>/dev/null || true
         say_begin "Arret de la pile via run.sh"
-        banc_dsp_arreter          # QEMU, osmocon, mobile, bridge: its job
-        banc_dsp_arreter_instances
+        if [ "${OSMO_PHASE:-tout}" != core ]; then   # start_core.sh --stop: the core only
+            banc_dsp_arreter          # QEMU, osmocon, mobile, bridge: its job
+            banc_dsp_arreter_instances
+        fi
         bash "$RUN_SH" --stop --profile "$CALYPSO_PROFILE"
         # ── THE OTHER BENCH IDENTITIES ───────────────────────────────────
         # RUN_DIR depends on how the bench was launched: with the desktop

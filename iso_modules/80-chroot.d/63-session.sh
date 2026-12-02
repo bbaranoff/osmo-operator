@@ -74,8 +74,9 @@
     # Directly as root (there is no separate "osmocom" account). GDM refuses
     # sessions for uid 0 through PAM, not gdm3.conf:
     #     auth required pam_succeed_if.so user != root quiet_success
-    # That line is commented out, otherwise no login works at all.
-    sed -i "/pam_succeed_if.so user != root quiet_success/s/^/#/" \
+    # That line is commented out, otherwise no login works at all. Only when
+    # it is not commented yet (84-comptes.sh does it again): one « # », never two.
+    sed -i "/^[[:space:]]*auth.*pam_succeed_if.so user != root quiet_success/s/^/#/" \
         /etc/pam.d/gdm-password /etc/pam.d/gdm-autologin 2>/dev/null || true
     mkdir -p /etc/gdm3
     cat > /etc/gdm3/custom.conf <<GDM

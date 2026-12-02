@@ -235,6 +235,16 @@ with links in `/tmp/c54x-pont`. `--assembly-logs` (`ASSEMBLY_LOGS=1`,
 
 ---
 
+### 8-ms. One more phone on the network
+
+With the cell on the air (`--bts`), `tools/osmo-ms-ajouter.sh ajouter` switches one more emulated
+C123 on, like a new phone entering the cell: its own instance (5 and up; 1-4 are the bench's), its
+own SIM from the identity plan (IMSI `001 01 0001 00000N`, MSISDN `node*100000 + 100 + N`), its
+subscriber created in the HLR, its own `pont/air.py` to the cell, and its window. `retirer N` (or
+`tous`) switches it off, `liste` shows them; stopping the bench stops them too.
+`tools/osmo-firmware-seul.sh` does the same for a firmware application alone (rssi, hello_world...)
+on instance 4. Both are buttons of osmo-gtk.
+
 ## Short manual
 
 ```

@@ -79,12 +79,27 @@ pmos_layout() {
         # .deb carries the patch of one date, the repository the current one.
         # On a git clone, start again from the original files and apply THE
         # current patch - idempotent; without git, rely on the markers.
-        # Marker of the most recent patch: OSMO_PMOS_HP (the named "combine"
-        # card); the older one is bootindex=0.
-        if [ -d "$PM/pmbootstrap/.git" ] && ! grep -q 'OSMO_PMOS_HP' "$PM/pmbootstrap/pmb/commands/qemu.py" 2>/dev/null \
+        # THE PATCH APPLIED IS COMPARED BY ITS CHECKSUM, not by a marker word.
+        # It was « OSMO_PMOS_HP present = up to date »: a pmbootstrap patched
+        # in September kept that word, so the fixes added to the patch since
+        # (1 December: the HOST's OVMF with --host-qemu, the fresh UEFI
+        # variables) were never applied to a machine already installed - nor
+        # to an ISO built from a cached osmo-build-pmbootstrap .deb. On an AMD
+        # host that is the phone window stuck on « Display output is not
+        # active. » (2 December). The sum of the patch last applied is kept in
+        # pmbootstrap/.osmo-bench-patch.sha256.
+        local _psum _pmark="$PM/pmbootstrap/.osmo-bench-patch.sha256"
+        _psum="$(sha256sum < "$PM/patches/pmbootstrap-osmo-bench-qemu.patch" 2>/dev/null | cut -d' ' -f1)"
+        if [ -d "$PM/pmbootstrap/.git" ] && [ -n "$_psum" ] && [ "$(cat "$_pmark" 2>/dev/null)" = "$_psum" ] \
+           && grep -q 'osmo_bench_args' "$PM/pmbootstrap/pmb/commands/qemu.py" 2>/dev/null; then
+            _p_ok "pmbootstrap : patch du banc a jour"
+        elif [ -d "$PM/pmbootstrap/.git" ] && [ -n "$_psum" ] \
            && git -C "$PM/pmbootstrap" checkout -q -- pmb 2>/dev/null \
            && git -C "$PM/pmbootstrap" apply "$PM/patches/pmbootstrap-osmo-bench-qemu.patch" 2>/dev/null; then
-            _p_ok "pmbootstrap : patch du banc remis a jour (carte combine nommee, bootindex du disque, modem serie PCI, son du banc)"
+            echo "$_psum" > "$_pmark"
+            _p_ok "pmbootstrap : patch du banc remis a jour (celui du depot : OVMF de l hote, carte combine, modem serie PCI, son du banc)"
+        elif [ -d "$PM/pmbootstrap/.git" ]; then
+            _p_warn "pmbootstrap : le patch du depot ne s applique PAS sur ce clone - l ancien reste (git -C $PM/pmbootstrap apply --check $PM/patches/pmbootstrap-osmo-bench-qemu.patch)"
         elif grep -q 'osmo_bench_args' "$PM/pmbootstrap/pmb/commands/qemu.py" 2>/dev/null; then
             _p_ok "pmbootstrap deja patche (osmo_bench_args$(grep -q 'OSMO_PMOS_HP' "$PM/pmbootstrap/pmb/commands/qemu.py" 2>/dev/null && echo ', carte combine nommee'))"
         elif git -C "$PM/pmbootstrap" apply --check "$PM/patches/pmbootstrap-osmo-bench-qemu.patch" 2>/dev/null; then
@@ -209,7 +224,10 @@ pmos_kernel() {
 # (missing), or a corrupt .zst (zstd -t), or --image telecharger: take the
 # GitHub release "pmos-image", the same one the ISO embeds. Resumable, archive
 # tested before being put in place.
-PMOS_IMAGE_URL="${OSMO_PMOS_IMAGE_URL-https://github.com/bbaranoff/osmo-operator/releases/download/pmos-image/qemu-amd64.img.zst}"
+# OSMO_PMOS_UI=xfce4 : the DESKTOP face's image (qemu-amd64-xfce4.img.zst) -
+# without it, the smartphone's (Phosh), under the name it always had.
+_PMOS_VSUF=""; case "${OSMO_PMOS_UI:-phosh}" in phosh|smartphone) ;; xfce|bureau|desktop) _PMOS_VSUF="-xfce4" ;; *) _PMOS_VSUF="-$OSMO_PMOS_UI" ;; esac
+PMOS_IMAGE_URL="${OSMO_PMOS_IMAGE_URL-https://github.com/bbaranoff/osmo-operator/releases/download/pmos-image/qemu-amd64$_PMOS_VSUF.img.zst}"
 pmos_image_telecharger() {
     local dst="$1"
     [ -n "$PMOS_IMAGE_URL" ] || { _p_warn "pas d URL d image (OSMO_PMOS_IMAGE_URL vide)"; return 1; }
@@ -228,7 +246,7 @@ pmos_image_telecharger() {
 }
 
 pmos_image() {
-    local src="$1" dst="$PM/image/qemu-amd64.img.zst"
+    local src="$1" dst="$PM/image/qemu-amd64$_PMOS_VSUF.img.zst"
     install -d "$PM/image"
     if [ "$src" = telecharger ] || [ ! -f "$src" ]; then
         [ "$src" = telecharger ] || _p_warn "image introuvable : $src - telechargement a la place"

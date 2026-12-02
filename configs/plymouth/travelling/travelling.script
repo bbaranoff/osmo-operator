@@ -1,0 +1,166 @@
+# travelling.script - Plymouth boot animation of the "travelling" theme.
+#
+# THE FILM: one continuous shot from the solar system down to the first
+# quarter of the Moon over the sea (travelling.gif, 537x537, the owner's film
+# « systeme_solaire_style1_trajectoires2 », shown as it is - its trajectories
+# included). tools/plymouth-render-gif.py writes it as N_FILM PNGs, one every
+# 100 ms; a refresh is 1/50 s, so a frame lasts 5 refreshes.
+# READ AND SCALED ONE FRAME AT A TIME, when it is shown (never all of them:
+# 86 frames held in memory are 100 MB as they are, 400 MB at the size of a
+# 1080p screen).
+#
+# THE SKY around it: etoiles.png (stars, drawn by the same tool) fills the
+# screen behind the film, and now and then a SHOOTING STAR (filante.png)
+# crosses it, over the film too, down to the right, in under a second.
+#
+# THE NEURALYSER: at the end of a session that is NOT written to the disk,
+# osmo-racine-live sends « plymouth update --status=osmo-neuralyser »: the
+# stick and its RED light (neuralyser.gif, the drawing of osmo-flash), 20
+# frames a second, then the white flash - and the screen stays white. Its
+# frames are only read at that moment: nothing of it is loaded at boot.
+
+N_FILM = 86;
+N_NEUR = 69;
+
+sw = Window.GetWidth();
+sh = Window.GetHeight();
+
+# the film's own night, so that its square has no visible edge
+Window.SetBackgroundTopColor(0.004, 0.012, 0.024);
+Window.SetBackgroundBottomColor(0.004, 0.012, 0.024);
+
+fun nom(prefixe, i) {
+    if (i < 10) return prefixe + "-00" + i + ".png";
+    if (i < 100) return prefixe + "-0" + i + ".png";
+    return prefixe + "-" + i + ".png";
+}
+
+if (sw < sh) {
+    side = sw * 0.72;
+} else {
+    side = sh * 0.72;
+}
+side = Math.Int(side);
+
+ciel = Sprite(Image("etoiles.png").Scale(sw, sh));
+ciel.SetX(0);
+ciel.SetY(0);
+ciel.SetZ(-100);
+
+# the shooting star: 260x130 on a 1080p screen, scaled with the screen
+fil_w = Math.Int(sw * 260 / 1920);
+fil_h = Math.Int(fil_w / 2);
+filante = Sprite(Image("filante.png").Scale(fil_w, fil_h));
+filante.SetZ(20);
+filante.SetOpacity(0);
+fil_t = -1;                 # refreshes since it started; -1: none in the sky
+fil_dans = 60;              # the first one, a good second after the start
+FIL_DUREE = 40;             # 0.8 s
+
+ecran = Sprite(Image(nom("frame", 0)).Scale(side, side));
+ecran.SetX((sw - side) / 2);
+ecran.SetY((sh - side) / 2);
+ecran.SetZ(10);
+
+tick = 0;
+vue = 0;
+mode = "film";
+neur_t = 0;
+
+fun neuralyser_lancer() {
+    if (mode == "neuralyser") return;
+    for (i = 0; i < N_NEUR; i++) {
+        neur[i] = Image(nom("neuralyser", i));
+    }
+    # black behind the stick, the whole screen
+    noir = Sprite(Image("noir.png").Scale(sw, sh));
+    noir.SetX(0);
+    noir.SetY(0);
+    noir.SetZ(900);
+    if (sw < sh) {
+        nside = sw;
+    } else {
+        nside = sh;
+    }
+    baton = Sprite(neur[0].Scale(nside, nside));
+    baton.SetX((sw - nside) / 2);
+    baton.SetY((sh - nside) / 2);
+    baton.SetZ(901);
+    filante.SetOpacity(0);
+    neur_t = 0;
+    neur_vue = 0;
+    mode = "neuralyser";
+}
+
+fun filante_avancer() {
+    if (fil_t < 0) {
+        fil_dans--;
+        if (fil_dans > 0) return;
+        # where it starts: anywhere in the upper left two thirds
+        fil_x0 = Math.Random() * sw * 0.65 - fil_w;
+        fil_y0 = Math.Random() * sh * 0.45 - fil_h;
+        fil_t = 0;
+    }
+    fil_t++;
+    p = fil_t / FIL_DUREE;
+    # it runs four times its own length, twice as far across as down
+    filante.SetX(fil_x0 + p * fil_w * 4);
+    filante.SetY(fil_y0 + p * fil_h * 4);
+    # lit at once, fading over its last half
+    if (p < 0.15) {
+        filante.SetOpacity(p / 0.15);
+    } else if (p > 0.5) {
+        filante.SetOpacity((1 - p) * 2);
+    } else {
+        filante.SetOpacity(1);
+    }
+    if (fil_t >= FIL_DUREE) {
+        filante.SetOpacity(0);
+        fil_t = -1;
+        fil_dans = 150 + Math.Int(Math.Random() * 250);      # the next one: 3 to 8 s
+    }
+}
+
+fun refresh_callback() {
+    tick++;
+    if (mode == "film") {
+        filante_avancer();
+        f = Math.Int(tick / 5) % N_FILM;
+        if (f != vue) {
+            vue = f;
+            ecran.SetImage(Image(nom("frame", f)).Scale(side, side));
+        }
+        return;
+    }
+    if (mode == "neuralyser") {
+        neur_t++;
+        # 50 ms a frame: 2.5 refreshes
+        f = Math.Int(neur_t * 2 / 5);
+        if (f >= N_NEUR) {
+            # the flash has filled the screen: it stays WHITE
+            blanc = Sprite(Image("blanc.png").Scale(sw, sh));
+            blanc.SetX(0);
+            blanc.SetY(0);
+            blanc.SetZ(950);
+            mode = "blanc";
+            return;
+        }
+        if (f != neur_vue) {
+            neur_vue = f;
+            baton.SetImage(neur[f].Scale(nside, nside));
+        }
+    }
+}
+Plymouth.SetRefreshFunction(refresh_callback);
+
+fun status_callback(status) {
+    if (status == "osmo-neuralyser") neuralyser_lancer();
+}
+Plymouth.SetUpdateStatusFunction(status_callback);
+
+# a message sent with « plymouth display-message » does the same (some
+# versions of plymouthd keep the status for themselves at shutdown)
+fun message_callback(text) {
+    if (text == "osmo-neuralyser") neuralyser_lancer();
+}
+Plymouth.SetMessageFunction(message_callback);

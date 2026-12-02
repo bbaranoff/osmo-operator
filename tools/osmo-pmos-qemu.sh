@@ -162,6 +162,33 @@ case "${1:-}" in
     bureau|desktop)             export OSMO_PMOS_RES=1920x1080; shift ;;
     [0-9]*x[0-9]*)              export OSMO_PMOS_RES="$1"; shift ;;
 esac
+# the face asked for: « bureau » is the XFCE desktop, the rest the smartphone
+# (OSMO_PMOS_UI set beforehand wins: the kiosk gives a size, not a word)
+if [ -z "${OSMO_PMOS_UI:-}" ]; then
+    case "${OSMO_PMOS_RES:-}" in 1920x1080) OSMO_PMOS_UI=xfce4 ;; *) OSMO_PMOS_UI=phosh ;; esac
+fi
+case "$OSMO_PMOS_UI" in xfce|bureau|desktop) OSMO_PMOS_UI=xfce4 ;; smartphone|telephone|phone) OSMO_PMOS_UI=phosh ;; esac
+export OSMO_PMOS_UI
+VSUF=""; [ "$OSMO_PMOS_UI" = phosh ] || VSUF="-$OSMO_PMOS_UI"
+PMB_CFG="$HOME/.config/pmbootstrap_v3$VSUF.cfg"
+# READ-ONLY BY DEFAULT: nothing done in the phone is kept (QEMU -snapshot,
+# pmbootstrap patch) - the modem, the voice, the icons are put again at every
+# start by osmo-pmos-setup. OSMO_PMOS_RO=0 to keep what is done in it.
+export OSMO_PMOS_RO="${OSMO_PMOS_RO:-1}"
+# WHERE THE READ-ONLY PHONE WRITES. With -snapshot QEMU keeps what the guest
+# writes in a temporary file of $TMPDIR - /var/tmp by default, i.e. the ROOT:
+# on a bench whose root is in RAM (overlayroot, a few GB, already holding the
+# image) a long session would fill it and take the whole machine down. It
+# goes to /dev/shm instead (its own tmpfs, its own limit), unless TMPDIR says
+# otherwise (OSMO_PMOS_TMP=/a/real/disk for a session that writes a lot).
+if [ "$OSMO_PMOS_RO" = 1 ]; then
+    _t="${OSMO_PMOS_TMP:-}"
+    [ -n "$_t" ] || { [ -d /dev/shm ] && [ -w /dev/shm ] && _t=/dev/shm/osmo-pmos-tmp; }
+    [ -n "$_t" ] && mkdir -p "$_t" 2>/dev/null && chmod 700 "$_t" && export TMPDIR="$_t"
+fi
+# the only power of the phone over the host: the 2G bench's ON/OFF switch
+# (osmo-banc-bouton.service, 127.0.0.1:8095 -> http://10.0.2.100/ in the guest)
+export OSMO_PMOS_BOUTON="${OSMO_PMOS_BOUTON-8095}"
 export OSMO_PMOS_RES="${OSMO_PMOS_RES:-720x1440}"
 case "$OSMO_PMOS_RES" in
     720x1440)  PMOS_FMT=smartphone ;;
@@ -169,7 +196,7 @@ case "$OSMO_PMOS_RES" in
     1920x1080) PMOS_FMT=bureau ;;
     *)         PMOS_FMT=$OSMO_PMOS_RES ;;
 esac
-echo "osmo-pmos-qemu: format ${OSMO_PMOS_RES} (${PMOS_FMT})"
+echo "osmo-pmos-qemu: format ${OSMO_PMOS_RES} (${PMOS_FMT}), interface ${OSMO_PMOS_UI}$([ "$OSMO_PMOS_RO" = 1 ] && echo ", lecture seule")"
 if [ -n "$(pmos_qemu_pids)" ]; then
     pmos_status
     echo "osmo-pmos-qemu: une seule VM a la fois - « osmo-pmos-qemu stop » pour l arreter, puis relancer"
@@ -188,6 +215,8 @@ fi
 # --as-root is passed: it is passed when root, and the work directory is
 # then root's.
 PMB_OPTS=(); [ "$(id -u)" -eq 0 ] && PMB_OPTS=(--as-root)
+# this face's own pmbootstrap config (osmo-pmos-build writes it the first time)
+[ -f "$PMB_CFG" ] && PMB_OPTS+=(-c "$PMB_CFG")
 # THE PHONE DATA REALLY GETS OUT, AT EVERY LAUNCH. docker sets the FORWARD
 # policy to DROP on the host, which would silently drop the UE packets
 # (ogstun, after NAT). osmo-epc.sh (setup_forward) sets the rule when the 4G
@@ -212,9 +241,9 @@ pmos_forward
 # THE WORK DIRECTORY IS THE CONFIG'S: on the ISO it is
 # ~/.local/var/pmbootstrap (template installed by 88-lte-pmos.sh in /root and
 # /home/osmocom, instantiated by osmo-pmos-build). ~/test is still accepted.
-PMB_WORK="${OSMO_PMB_WORK:-$(sed -n 's/^work *= *//p' "$HOME/.config/pmbootstrap_v3.cfg" 2>/dev/null | head -1)}"
-[ -n "$PMB_WORK" ] || PMB_WORK="$HOME/.local/var/pmbootstrap"
-[ -d "$PMB_WORK/chroot_native" ] || [ ! -d "$HOME/test/chroot_native" ] || PMB_WORK="$HOME/test"
+PMB_WORK="${OSMO_PMB_WORK:-$(sed -n 's/^work *= *//p' "$PMB_CFG" 2>/dev/null | head -1)}"
+[ -n "$PMB_WORK" ] || PMB_WORK="$HOME/.local/var/pmbootstrap$VSUF"
+[ -n "$VSUF" ] || [ -d "$PMB_WORK/chroot_native" ] || [ ! -d "$HOME/test/chroot_native" ] || PMB_WORK="$HOME/test"
 IMG_PMB="$(ls -1 "$PMB_WORK"/chroot_native/home/pmos/rootfs/*.img 2>/dev/null | head -1)"
 # NO IMAGE: BUILD IT, HERE. On the first click on the ISO icon there is no
 # config, no work directory, and the reference image is still a .zst in
@@ -369,7 +398,11 @@ if _mort_tot "$rc" && [ "$OSMO_PMOS_HOST_QEMU" = 1 ]; then
     echo "osmo-pmos-qemu: le QEMU de l hote est mort aussitot ($rc) - relance avec celui du chroot (OSMO_PMOS_HOST_QEMU=0)"
     OSMO_PMOS_HOST_QEMU=0; HOST_QEMU_OPT=(); t0=$(date +%s); _lance "$@"; rc=$?
 fi
-if _mort_tot "$rc" && [ "${OSMO_PMOS_DISPLAY:-sdl}" = sdl ]; then
+# NOT IN THE KIOSK (OSMO_PMOS_KIOSQUE=1, user mode): the GTK window has a menu
+# bar - Machine > Quit, Reset, and View > the QEMU monitor - which is exactly
+# what that mode must not hand over. There, SDL or nothing (the unit starts
+# it again).
+if _mort_tot "$rc" && [ "${OSMO_PMOS_DISPLAY:-sdl}" = sdl ] && [ "${OSMO_PMOS_KIOSQUE:-0}" != 1 ]; then
     echo "osmo-pmos-qemu: QEMU est mort aussitot ($rc) - relance en fenetre GTK, OpenGL garde (OSMO_PMOS_DISPLAY=gtk)"
     export OSMO_PMOS_DISPLAY=gtk; t0=$(date +%s); _lance "$@"; rc=$?
 fi

@@ -154,16 +154,30 @@ else
     echo -e "  ${YELLOW}!${NC} plymouth ou son greffon script absent du rootfs - pas de theme de demarrage"
 fi
 
-# ── PLYMOUTH: CHROME FOR THE BENCH, pmOS FOR THE USER MODE ──────────────────
+# ── PLYMOUTH: THE TRAVELLING FOR THE BENCH, pmOS FOR THE USER MODE ──────────
 # Two marks, chosen at boot from the kernel command line:
-#   normal boot      -> "chrome": a metallic ring opened by a gap, a dot in the
+#   normal boot      -> "travelling": one continuous shot from the solar system
+#                       down to the Moon over the sea, under a starry sky with
+#                       a shooting star (configs/plymouth/travelling/*.gif, its
+#                       frames written by tools/plymouth-render-gif.py). The
+#                       SAME theme plays the neuralyser - the stick and its red
+#                       light, then the white flash - when osmo-racine-live
+#                       ends a session that is not written to the disk.
+#                       LIVE KEY AND INSTALLED SYSTEM ALIKE: Calamares copies
+#                       this rootfs, hooks included.
+#   (alternative)    -> "chrome": a metallic ring opened by a gap, a dot in the
 #                       opening and a reflection (tools/plymouth-render-chrome.py)
 #   osmo.mode=user    -> "pmos-spin": the official postmarketOS logo
 #                       (configs/plymouth/pmos-spin, GPL-3.0)
 # The initramfs hook copies BOTH themes (the stock hook only copies the
 # default one); the init-premount script then picks one from /proc/cmdline
-# before plymouthd starts. osmo-bts stays an alternative (priority 200), the
-# chrome theme is the default.
+# before plymouthd starts. osmo-bts (200) and chrome (220) stay alternatives,
+# the travelling is the default. Plymouth only draws a theme when the kernel
+# line says « splash »: the live entries carry it (90-iso.sh), the installed
+# GRUB has it by default.
+_TRV_SRC="$DIR/configs/plymouth/travelling"
+_TRV_DST="$ROOTFS/usr/share/plymouth/themes/travelling"
+_TRV_OK=0
 _CHR_SRC="$DIR/configs/plymouth/chrome"
 _CHR_DST="$ROOTFS/usr/share/plymouth/themes/chrome"
 _PMOS_SRC="$DIR/configs/plymouth/pmos-spin"
@@ -177,6 +191,27 @@ if [ -d "$_CHR_SRC" ] && [ -d "$_PMOS_SRC" ] \
     else
         echo -e "  ${YELLOW}!${NC} plymouth : rendu chrome echoue (python3-pil ?)"
     fi
+    # the travelling: 86 frames of the film (one every 100 ms), 69 of the
+    # neuralyser (one every 50 ms) - the numbers travelling.script has
+    # written in; anything else and the theme is left out (chrome stays)
+    if [ -f "$_TRV_SRC/travelling.gif" ] && [ -f "$_TRV_SRC/neuralyser.gif" ]; then
+        install -d "$_TRV_DST"
+        _trv_n="$(python3 "$DIR/tools/plymouth-render-gif.py" --gif "$_TRV_SRC/travelling.gif" \
+                    --out "$_TRV_DST" --nom frame --pas 100 --ciel 1,3,6 2>/dev/null || true)"
+        _trv_m="$(python3 "$DIR/tools/plymouth-render-gif.py" --gif "$_TRV_SRC/neuralyser.gif" \
+                    --out "$_TRV_DST" --nom neuralyser --pas 50 \
+                    --uni blanc=255,255,255 --uni noir=0,0,0 2>/dev/null || true)"
+        if [ "$_trv_n" = 86 ] && [ "$_trv_m" = 69 ]; then
+            install -m644 "$_TRV_SRC/travelling.plymouth" "$_TRV_SRC/travelling.script" "$_TRV_DST/"
+            chmod 644 "$_TRV_DST"/*.png
+            _TRV_OK=1
+        else
+            rm -rf "$_TRV_DST"
+            echo -e "  ${YELLOW}!${NC} plymouth : images du travelling non ecrites (film ${_trv_n:-?}/86, neuralyseur ${_trv_m:-?}/69 ; python3-pil ?) - chrome reste le theme"
+        fi
+        unset _trv_n _trv_m
+    fi
+    _PLY_DEF=chrome; [ "$_TRV_OK" = 1 ] && _PLY_DEF=travelling
     install -m644 "$_PMOS_SRC"/*.png "$_PMOS_SRC"/pmos-spin.plymouth \
         "$_PMOS_SRC"/pmos-spin.script "$_PMOS_DST/"
     [ -f "$_PMOS_SRC/LICENSE" ] && install -m644 "$_PMOS_SRC/LICENSE" "$_PMOS_DST/LICENSE"
@@ -187,16 +222,19 @@ if [ -d "$_CHR_SRC" ] && [ -d "$_PMOS_SRC" ] \
     chroot "$ROOTFS" update-alternatives --install \
         /usr/share/plymouth/themes/default.plymouth default.plymouth \
         /usr/share/plymouth/themes/pmos-spin/pmos-spin.plymouth 230 >/dev/null 2>&1 || true
+    [ "$_TRV_OK" = 1 ] && { chroot "$ROOTFS" update-alternatives --install \
+        /usr/share/plymouth/themes/default.plymouth default.plymouth \
+        /usr/share/plymouth/themes/travelling/travelling.plymouth 240 >/dev/null 2>&1 || true; }
     chroot "$ROOTFS" update-alternatives --set default.plymouth \
-        /usr/share/plymouth/themes/chrome/chrome.plymouth >/dev/null 2>&1 \
-        || ln -sfn /usr/share/plymouth/themes/chrome/chrome.plymouth \
+        "/usr/share/plymouth/themes/$_PLY_DEF/$_PLY_DEF.plymouth" >/dev/null 2>&1 \
+        || ln -sfn "/usr/share/plymouth/themes/$_PLY_DEF/$_PLY_DEF.plymouth" \
                    "$ROOTFS/usr/share/plymouth/themes/default.plymouth"
 
     # Default theme of the real root (shutdown prompt, late plymouthd).
     install -d "$ROOTFS/etc/plymouth"
-    cat > "$ROOTFS/etc/plymouth/plymouthd.conf" <<'PLYCONF'
+    cat > "$ROOTFS/etc/plymouth/plymouthd.conf" <<PLYCONF
 [Daemon]
-Theme=chrome
+Theme=$_PLY_DEF
 PLYCONF
 
     # Both themes must be in the initrd: the stock plymouth hook only embeds
@@ -211,7 +249,7 @@ case "$1" in
     prereqs) prereqs; exit 0 ;;
 esac
 . /usr/share/initramfs-tools/hook-functions
-for t in chrome pmos-spin; do
+for t in travelling chrome pmos-spin; do
     if [ -d "/usr/share/plymouth/themes/$t" ]; then
         mkdir -p "$DESTDIR/usr/share/plymouth/themes"
         cp -a "/usr/share/plymouth/themes/$t" "$DESTDIR/usr/share/plymouth/themes/"
@@ -222,8 +260,10 @@ PLYHOOK
     chmod 0755 "$ROOTFS/etc/initramfs-tools/hooks/osmo-mode-themes"
     cat > "$ROOTFS/etc/initramfs-tools/scripts/init-premount/00-osmo-mode-theme" <<'PLYSEL'
 #!/bin/sh
-# osmo.mode=user -> postmarketOS logo ; every other boot -> chrome ring.
+# osmo.mode=user -> postmarketOS logo ; every other boot -> the travelling
+# (the chrome ring on an image built without it).
 theme=chrome
+[ -f /usr/share/plymouth/themes/travelling/travelling.plymouth ] && theme=travelling
 case " $(cat /proc/cmdline) " in
     *" osmo.mode=user "*) theme=pmos-spin ;;
 esac
@@ -245,7 +285,8 @@ PLYSEL
     install -d "$ROOTFS/etc/initramfs-tools/conf.d"
     echo "FRAMEBUFFER=y" > "$ROOTFS/etc/initramfs-tools/conf.d/splash"
     chroot "$ROOTFS" update-initramfs -u >/dev/null 2>&1 || true
-    echo -e "  ${GREEN}✓${NC} plymouth : ${CYAN}chrome${NC} par defaut, ${CYAN}pmos-spin${NC} en mode utilisateur (osmo-bts en alternative)"
+    echo -e "  ${GREEN}✓${NC} plymouth : ${CYAN}${_PLY_DEF}${NC} par defaut (ciel etoile, etoile filante, neuralyseur a l extinction), ${CYAN}pmos-spin${NC} en mode utilisateur (chrome, osmo-bts en alternatives)"
+    unset _PLY_DEF
 fi
 
 # ── GRUB: "osmo" THEME ON THE INSTALLED SYSTEM ──────────────────────────────

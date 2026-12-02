@@ -11,7 +11,7 @@
 # a « wg » in /usr/local/bin would shadow /usr/bin/wg for scripts.
 wg() {
     case "${1:-}" in
-        10.99.0.*|peer|up|down|status|pub|[1-9]|[1-9][0-9]|[12][0-9][0-9]) /opt/GSM/osmo-operator/tools/osmo-wg.sh "$@" ;;
+        10.99.0.*|peer|inviter|importer|role|regler|lire|up|down|status|pub|[1-9]|[1-9][0-9]|[12][0-9][0-9]) /opt/GSM/osmo-operator/tools/osmo-wg.sh "$@" ;;
         *) command wg "$@" ;;
     esac
 }

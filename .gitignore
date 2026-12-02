@@ -57,3 +57,4 @@ freecalypso-tools/
 /kconfig/start/generated/
 /.start.config
 /.kconfig/
+doc/env-dependances.sqlite

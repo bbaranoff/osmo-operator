@@ -108,9 +108,15 @@ fi
 #    what a daily rotation would never see.
 #    copytruncate: daemons keep their descriptor open; otherwise rotation
 #    leaves them a deleted file and the space is not released.
+#    su root root: on a secured bench /var/log/osmocom is a link to /opt/log
+#    (unlock-home), which is 1777 - the session account writes there too.
+#    logrotate refuses a world-writable directory without it, and the unit
+#    failed every 15 minutes. ONE path only: /opt/log is reached through the
+#    link, and naming both would be a duplicate entry (logrotate stops on it).
 mkdir -p "$ROOTFS/etc/logrotate.d"
 cat > "$ROOTFS/etc/logrotate.d/osmocom" <<'EOF'
 /var/log/osmocom/*.log {
+    su root root
     size 32M
     rotate 3
     compress
@@ -291,16 +297,93 @@ WantedBy=multi-user.target
 EOF
 chroot "$ROOTFS" systemctl enable osmo-purge.service 2>/dev/null || true
 
-# SSH: allow root password login and enable the service at boot.
+# SSH: INSTALLED, NOT STARTED, KEYS ONLY - on the live key as on the installed
+# system. It used to be enabled with « PermitRootLogin yes » and
+# « PasswordAuthentication yes »: with the live password (osmo) known to
+# everybody, and on an installed bench outside the session gate of
+# unlock-home (60-osmo-session.conf), root was one password away from the
+# whole network - the /home passphrase and the session in RAM protected
+# nothing against it. Now:
+#   - sshd is in the image but neither ssh.service nor ssh.socket is enabled;
+#   - « osmo-ssh on » starts it for this boot, and only once a public key is
+#     in place (authorized_keys); passwords are never accepted;
+#   - never in user mode (osmo.mode=user): the kiosk and its VM must not be
+#     able to reach root on the host (drop-ins below).
+# The bench itself opens no inbound ssh (the pmOS VM is reached FROM the
+# host, port 2222 of QEMU; osmo-diffs copies outwards).
 if [ -f "$ROOTFS/etc/ssh/sshd_config" ]; then
     sed -i \
-        -e 's/^#\?PermitRootLogin.*/PermitRootLogin yes/' \
-        -e 's/^#\?PasswordAuthentication.*/PasswordAuthentication yes/' \
+        -e 's/^#\?PermitRootLogin.*/PermitRootLogin prohibit-password/' \
+        -e 's/^#\?PasswordAuthentication.*/PasswordAuthentication no/' \
         "$ROOTFS/etc/ssh/sshd_config"
-    grep -q '^PermitRootLogin yes' "$ROOTFS/etc/ssh/sshd_config" || \
-        echo 'PermitRootLogin yes' >> "$ROOTFS/etc/ssh/sshd_config"
+    # sshd keeps the FIRST value it reads, and sshd_config.d is included at the
+    # top of sshd_config: 10- comes before anything a package drops there.
+    install -d "$ROOTFS/etc/ssh/sshd_config.d"
+    cat > "$ROOTFS/etc/ssh/sshd_config.d/10-osmo.conf" <<'SSHCONF'
+# osmo-operator (iso_modules/83-espace-ram.sh): keys only, never a password.
+PermitRootLogin prohibit-password
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitEmptyPasswords no
+SSHCONF
+    chmod 0644 "$ROOTFS/etc/ssh/sshd_config.d/10-osmo.conf"
 fi
-chroot "$ROOTFS" systemctl enable ssh 2>/dev/null || true
+chroot "$ROOTFS" systemctl disable ssh.service ssh.socket 2>/dev/null || true
+rm -f "$ROOTFS/etc/systemd/system/multi-user.target.wants/ssh.service" \
+      "$ROOTFS/etc/systemd/system/sockets.target.wants/ssh.socket" \
+      "$ROOTFS/etc/systemd/system/sshd.service"
+for _u in ssh.service ssh.socket; do
+    install -d "$ROOTFS/etc/systemd/system/$_u.d"
+    cat > "$ROOTFS/etc/systemd/system/$_u.d/20-osmo-mode-user.conf" <<'SSHMODE'
+[Unit]
+# user mode (kiosk): no ssh at all, even asked for
+ConditionKernelCommandLine=!osmo.mode=user
+SSHMODE
+done
+install -Dm755 /dev/stdin "$ROOTFS/usr/local/sbin/osmo-ssh" <<'OSMOSSH'
+#!/bin/bash
+# osmo-ssh - ssh on demand, keys only (iso_modules/83-espace-ram.sh).
+#   osmo-ssh on        start sshd for THIS boot (needs a key in authorized_keys)
+#   osmo-ssh off       stop it
+#   osmo-ssh etat      what is running, which accounts have a key
+set -u
+[ "$(id -u)" -eq 0 ] || { echo "osmo-ssh : root requis" >&2; exit 1; }
+comptes_avec_cle() {
+    local u h
+    while IFS=: read -r u _ _ _ _ h _; do
+        [ -s "$h/.ssh/authorized_keys" ] && echo "$u"
+    done < /etc/passwd
+}
+case "${1:-etat}" in
+    on)
+        if grep -qw 'osmo.mode=user' /proc/cmdline; then
+            echo "osmo-ssh : mode utilisateur - ssh reste ferme" >&2; exit 1
+        fi
+        c="$(comptes_avec_cle | xargs)"
+        if [ -z "$c" ]; then
+            echo "osmo-ssh : aucune cle publique posee - ssh n accepte pas de mot de passe." >&2
+            echo "  posez la cle de votre poste, puis relancez :" >&2
+            echo "    install -d -m 700 /root/.ssh && cat cle.pub >> /root/.ssh/authorized_keys" >&2
+            exit 1
+        fi
+        systemctl start ssh.service || exit 1
+        echo "osmo-ssh : ouvert pour ce demarrage, par cle seulement (comptes : $c)"
+        ;;
+    off)
+        systemctl stop ssh.socket ssh.service 2>/dev/null
+        echo "osmo-ssh : ferme"
+        ;;
+    etat)
+        if systemctl is-active --quiet ssh.service || systemctl is-active --quiet ssh.socket; then
+            echo "ssh : OUVERT (cles seulement)"
+        else
+            echo "ssh : ferme (osmo-ssh on)"
+        fi
+        c="$(comptes_avec_cle | xargs)"; echo "comptes avec une cle : ${c:-aucun}"
+        ;;
+    *) sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac
+OSMOSSH
 
 # SSH host keys: NONE in the image (90-iso.sh removes them right before the
 # squashfs). Baked in, they would be the same on every machine installed

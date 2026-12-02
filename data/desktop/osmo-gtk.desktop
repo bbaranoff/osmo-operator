@@ -1,7 +1,7 @@
 # osmo-gtk.desktop - Constellation (tools/osmo-ms-pont.py, also "constellation",
 # "iq-visual", "osmo-gtk"): the bench in one GTK window - full start, air
 # (constellation, eye, I/Q, TDMA grid), core network, mobile L23, Kconfig menu,
-# tests, notebooks, wiki, infos, installation. Pinned in the dock.
+# tests, one firmware alone, notebooks, wiki, infos, installation. Pinned in the dock.
 # Right-click: open the window on a given tab (--onglet).
 [Desktop Entry]
 Type=Application
@@ -17,7 +17,7 @@ StartupWMClass=osmo-ms-pont.py
 Categories=System;Network;
 Keywords=constellation;iq;gmsk;dsp;calypso;kconfig;menuconfig;tests;notebook;wiki;l23;mobile;core;
 
-Actions=Journaux;Kconfig;Tests;Telephones;Notebooks;Wiki;Infos;Installation;
+Actions=Journaux;Kconfig;Tests;Firmware;Mobile;Reseau;Telephones;Notebooks;Wiki;Infos;Installation;
 
 [Desktop Action Journaux]
 Name=Journaux (dsp, qemu, osmocon, mailbox, Osmocom)
@@ -30,6 +30,18 @@ Exec=/usr/local/bin/osmo-gtk --onglet Kconfig
 [Desktop Action Tests]
 Name=Tests
 Exec=/usr/local/bin/osmo-gtk --onglet Tests
+
+[Desktop Action Firmware]
+Name=Firmware (un firmware seul, Magnetite)
+Exec=/usr/local/bin/osmo-gtk --onglet Firmware
+
+[Desktop Action Mobile]
+Name=Mobile (le telephone et osmocon, un telephone de plus)
+Exec=/usr/local/bin/osmo-gtk --onglet Mobile
+
+[Desktop Action Reseau]
+Name=Reseau (WAN WireGuard, LoRa)
+Exec=/usr/local/bin/osmo-gtk --onglet Reseau
 
 [Desktop Action Telephones]
 Name=Telephones (invitation par QR code, comptes, proxy, Bluetooth)

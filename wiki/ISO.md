@@ -126,12 +126,25 @@ available directly.
 
 | Entry | Kernel line | Use |
 |---|---|---|
-| Run from medium (default) | `boot=live quiet` | the stick stays plugged in, root on a tmpfs overlay |
+| Run from medium (default) | `boot=live quiet splash` | the stick stays plugged in, root on a tmpfs overlay |
 | In RAM | `boot=live toram=filesystem.squashfs` | copies only the squashfs to RAM (about 9 GB), the stick can be removed |
-| Persistence | `boot=live persistence persistence-encryption=none quiet` | `persistence` partition on the stick to keep changes |
+| Persistence | `boot=live persistence persistence-encryption=none quiet splash` | `persistence` partition on the stick to keep changes |
 
-The live stick boots **without** `splash`: Plymouth does not show there. The `osmo-bts` theme
-(mast, handset and waves) appears on an installed disk, where GRUB boots with `quiet splash`.
+The live stick boots **with** `splash` on its quiet entries (default, persistence, user
+mode), like an installed disk (`quiet splash`): the same Plymouth theme shows on both.
+
+**Plymouth themes** (`86-finitions.sh`, chosen in the initramfs from the kernel line):
+
+- normal boot: **`travelling`** - one continuous shot from the solar system down to the first
+  quarter of the Moon over the sea (`configs/plymouth/travelling/travelling.gif`, the owner's film, trajectories
+  included), under a starry sky crossed now and then by a shooting star. Plymouth plays
+  no GIF: `tools/plymouth-render-gif.py` writes its frames at build time.
+- `osmo.mode=user`: `pmos-spin`, the postmarketOS logo.
+- `chrome` (the metallic ring) and `osmo-bts` (mast, handset and waves) stay installed as
+  alternatives.
+
+The `travelling` theme also plays **the neuralyser** (`neuralyser.gif`, rendered from the
+drawing of `osmo-flash` by `tools/neuralyser-gif.py`): see « Fin de session » below.
 
 ### 3.5 Secure Boot (`iso_modules/91-secure-boot.sh`)
 
@@ -162,8 +175,66 @@ Without these packages on the build host, the ISO comes out unsigned and the bui
 | `osmocom` | `osmo` | unprivileged, sudoer (sudo, adm, dialout, audio, video, pulse-access, docker); session selectable after logout |
 | `linphone_A` | none | pre-provisioned SIP account: extension **100**, UDP to 127.0.0.1:5060 |
 | pmOS `user` | `147147` | Phosh screen, account and ssh of the postmarketOS VM |
+| `user` | none (locked) | the kiosk of the **user mode, smartphone** entry (`84-mode-user.sh`): no sudo, home `/var/lib/osmo-user` read-only, opened only by GDM's autologin |
+| `bureau` | `osmo` | the kiosk of the **user mode, XFCE desktop** entry: no sudo, home `/var/lib/osmo-bureau` read-only, logged in by GDM without asking |
 
 The bench runs as root. Icons elevate via `pkexec`, the command line via `sudo`.
+
+**SSH is installed but not started, and takes keys only** (`83-espace-ram.sh`):
+`PermitRootLogin prohibit-password`, `PasswordAuthentication no`, neither
+`ssh.service` nor `ssh.socket` enabled - on the live key as on an installed
+system. `sudo osmo-ssh on` starts it for the current boot once a public key is in
+an `authorized_keys`; `osmo-ssh off` stops it, `osmo-ssh etat` says where it is.
+The passwords above are console and `sudo` passwords, never ssh ones.
+
+### 3.7.1 User mode (`84-mode-user.sh`, GRUB entry « mode utilisateur »)
+
+Two more GRUB entries (live key and installed disk) boot the same system with
+`osmo.mode=user` on the kernel line - **smartphone** (`osmo.pmos=phosh`, account `user`,
+the phone upright in the middle of the screen) and **XFCE desktop** (`osmo.pmos=xfce4`,
+account `bureau`, the whole screen): a kiosk for somebody who knows nothing of the bench. The screen shows only
+the postmarketOS VM, at the real size of the screen; a waiting screen says what
+is going on until it is there (first start: the image is being prepared). The
+2G and 4G stacks are started by systemd and stay root's.
+
+In that mode, and in that mode only:
+
+- nothing is asked: no `/home` passphrase (`/home` stays closed), no « rw / ro »,
+  no PIN of the measured boot, no « OUI » at an integrity warning, no black-box
+  passphrase at a first boot, no question at shutdown - the session is dropped,
+  and the black box records it like any session ended without the passphrase;
+- an integrity warning is recorded but does not stop the kiosk; it is said, in
+  red, at the next normal boot;
+- there is no login prompt on any console or serial line, no console switch
+  (`Ctrl+Alt+Fn`), no ssh, and the QEMU monitor is not on the screen;
+- `/etc/gdm3/custom.conf` is set for that boot by `unlock-home`
+  (`session_kiosque`) and restored at the next boot, like the guest root session.
+
+**The two faces of the phone** (`OSMO_PMOS_UI`, `tools/osmo-pmos-qemu.sh`,
+`tools/osmo-pmos-build.sh`): `phosh`, the smartphone - the reference image of the release -
+and `xfce4`, the desktop (`osmo-pmos-qemu bureau`). Each has its own pmbootstrap config,
+work directory and image (`…/image/qemu-amd64[-xfce4].img.zst`); one VM at a time. Both run
+under KVM and **read-only** (QEMU `-snapshot`: nothing done in the phone is kept;
+`OSMO_PMOS_RO=0` to keep it) - the modem (2G voice and SMS, 4G data), the voice and Network
+Monitor are put again at every start by `osmo-pmos-setup`. The XFCE image has to be made
+once (`OSMO_PMOS_UI=xfce4 osmo-pmos-build --no-launch`) and published next to the other.
+
+**What the phone can do to the host: switch the 2G bench on and off, nothing else.**
+`osmo-banc-bouton.service` (127.0.0.1:8095, `tools/osmo-banc-bouton.py`) only starts and
+stops `osmo-banc.service`; QEMU gives it to the guest as `http://10.0.2.100/`, and the phone
+gets two icons, « Banc 2G : allumer » and « Banc 2G : eteindre ». In user mode the guest's
+network card reaches nothing else (`restrict=on`: neither the host's local services nor the
+Internet - its data is the modem's), the settings page (`osmo-reglages`) is not started, and
+QEMU never falls back to its GTK window (menu bar, monitor).
+
+**A comfort, not a barrier, as long as GRUB is open**: anybody at the keyboard can pick the
+normal entry, or edit the kernel line, and get the guest root session. Locking the menu
+(GRUB password) is the owner's decision and is not done by the image.
+
+The module is `iso|mode-user` in `tools/features.conf` (needs `comptes`,
+`services`, `lte-pmos`); `--skip=mode-user` leaves it out. When it is selected
+and the host has no VM image, the reference image is downloaded from the release
+at build time so that the kiosk never has to (`OSMO_PMOS_IMAGE_URL=` to refuse).
 
 ---
 
@@ -657,10 +728,16 @@ At build time: `--banc`, `--multi`, `OSMO_ISO_LTE=1`. On disk for multi:
   drawing), the screen **stays white** and the machine shuts down underneath - the session is
   wiped, no question, no banner. **No**: the machine shuts down and the console asks the
   `/home` passphrase at the moment of the write (no passphrase window on the desktop; the
-  console shows a blue digital rain (`unimatrix`) during the write). The neuralyzer is a
-  slim stick whose **red light blinks faster and faster, then the white flash**. The console asks the same at
-  shutdown when nothing was chosen, its own stick drawn in the centre of the screen
-  (`yes/no`; no answer: wiped, red banner).
+  console shows a blue digital rain during the write: `unimatrix` at speed 96, half-width
+  katakana, all the digits and, for letters, only those of « osmo operator » - the console
+  font that has the katakana, `configs/console/osmo-matrix.psf.gz`, is loaded for that screen
+  by `osmo-rec` and the console's own put back after). The neuralyzer is a
+  slim stick whose **red light blinks faster and faster, then the white flash**. At shutdown,
+  whenever a session is **not written** (Enter at the passphrase question, « Tout oublier »),
+  that neuralyser is played **as a film by Plymouth** (`osmo-racine-live`, function
+  `neuralyser`: plymouthd is started again, status `osmo-neuralyser`), always in **red**; the
+  red banner follows. The ASCII stick of the console is only the fallback of a boot without
+  `splash` or with `nomodeset`.
 - **Nothing is accepted without the `/home` passphrase.** Root can always force a write to a disk
   in clear; what it cannot do is have it accepted. The disk's fingerprint is **signed** (Ed25519):
   the private key is on the box, encrypted with the `/home` passphrase, and only exists in memory
@@ -905,8 +982,9 @@ via `return` (that is how `--arm` skips a step).
 | `81-cloture-systeme.sh` | `ldd` closure from the image, no-wait network, DNS, `osmo-ip-plan`, `osmo-qemu-link`, `osmo-update`, SMS animation |
 | `82-arm-natif.sh` | legacy `--arm` path (native compilation in an arm64 chroot); not reached: `00-options.sh` hands `--arm` over to `armbian/build-armbian.sh` |
 | `82-services.sh` | role marker, os-release, Asterisk, audio (system-wide PulseAudio, `asound.conf`), units installed not enabled, Open5GS WebUI |
-| `83-espace-ram.sh` | fstab, `/tmp` and `/dev/shm` as % of RAM, journal, logrotate, ring-buffer tcpdump, ssh, purge |
+| `83-espace-ram.sh` | fstab, `/tmp` and `/dev/shm` as % of RAM, journal, logrotate, ring-buffer tcpdump, ssh (keys only, not started: `osmo-ssh`), purge |
 | `84-comptes.sh` | root and osmocom, console and GDM autologin, Linphone account |
+| `84-mode-user.sh` | user mode (`osmo.mode=user`): kiosk account, waiting screen, pmOS VM full screen at the screen's size, no console / ssh / question in that mode, GRUB entry |
 | `85-installeur-bureau.sh` | Calamares (`/etc/calamares`), `osmo-install`, icons, GTK launchers (`osmo-*-anim`), Info page |
 | `85-extensions-gnome.sh` | GNOME Shell extensions |
 | `86-finitions.sh` | fixed live-boot `toram`, sssd masked, Chromium removed, Firefox microphone, terminal banner (`tools/osmo-banner.sh`: one of six telecom figlets at random, a sentence under it), Plymouth `osmo-bts` |

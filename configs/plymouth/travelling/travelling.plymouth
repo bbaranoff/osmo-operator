@@ -1,0 +1,9 @@
+[Plymouth Theme]
+Name=osmo-operator travelling
+Description=From the solar system down to the Moon over the sea, one continuous shot
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/travelling
+ScriptFile=/usr/share/plymouth/themes/travelling/travelling.script
+UseFirmwareBackground=false

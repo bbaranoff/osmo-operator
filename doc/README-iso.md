@@ -70,6 +70,17 @@ sudo dd if=osmo-operator-desktop.iso of=/dev/sdX bs=4M status=progress conv=fsyn
 On Windows, use Rufus in *DD Image* mode. On real hardware KVM is available
 directly, which is the most comfortable setup.
 
+**Remote access.** SSH is in the image but is not started and accepts keys
+only: put your public key in `/root/.ssh/authorized_keys`, then
+`sudo osmo-ssh on` (for the current boot; `osmo-ssh off` to close it). The
+settings page (`:8090`) listens on 127.0.0.1 only: reach it through
+`ssh -L 8090:127.0.0.1:8090`.
+
+**User mode.** The GRUB entry « mode utilisateur » (`osmo.mode=user`) boots a
+kiosk: only the postmarketOS VM, full screen, for somebody who knows nothing
+of the bench. Nothing is asked, no console, no ssh; the 2G and 4G stacks run
+underneath, out of reach. See [the wiki](../wiki/ISO.md) (§ 3.7.1).
+
 ## Getting started
 
 Three launchers are pinned in the dock. 2G and 4G are independent and can start

@@ -6,7 +6,7 @@
 #   osmo-gtk / constellation / iq-visual / osmo-ms-pont   the same window (links;
 #                                data/desktop/osmo-gtk.desktop, pinned in the dock)
 #   osmo-gtk --onglet Kconfig    opens on a tab (Air, Core, L23, Kconfig, Tests,
-#                                Telephones, Notebooks, Wiki, Infos, Installation)
+#                                Firmware, Telephones, Notebooks, Wiki, Infos, Installation)
 #   osmo-ms-pont                 the window; "Demarrage complet" starts the bench
 #   osmo-ms-pont --demo          the window fed with random bursts (no chain)
 #   OSMO_MS_PONT_PORT=6790       UDP port of the air (copy of the bridge)
@@ -60,6 +60,11 @@
 # scripts/ttcn.sh; checks/*), Notebooks (wiki/*.ipynb, runnable cell by cell), Wiki (README,
 # wiki/*.md, c54x_exe docs), Infos (machine, isolation, DSP budget, chain,
 # services, ports, radio plan, versions), Installation.
+# "Firmware": ONE firmware alone on one more emulated C123 (instance 4, on the
+# air of the running bench, as banc-rssi): the phone model and the firmware are
+# picked in two lists read from $GSM_ROOT/firmware/board (tools/osmo-firmware-seul.sh),
+# buttons start / stop / screen; below, FreeCalypso Magnetite
+# (scripts/magnetite-c139.sh): install it (addition.sh --magnetite), start, stop, screen.
 # "Installation" (last): the steps of install.sh (--list), their
 # state (--check), and buttons: check, install the selected step (--only),
 # reinstall it (--only --reinstall), simulate everything (--dry-run), install
@@ -74,6 +79,7 @@
 # (the bind port of $MOBILE_CFG, default 4247).
 import argparse
 import collections
+import glob
 import json
 import math
 import os
@@ -103,6 +109,25 @@ PORT = int(os.environ.get("OSMO_MS_PONT_PORT", "6790"))
 ETAPES = ("dsp", "qemu", "osmocon", "mobile", "pont")
 REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 INSTALL_SH = os.path.join(REPO, "install.sh")
+# the Firmware tab: one firmware alone in instance 4 (as banc-rssi), and Magnetite
+FW_SEUL = os.path.join(REPO, "tools", "osmo-firmware-seul.sh")
+FW_INSTANCE = 4
+MS_AJOUTER = os.path.join(REPO, "tools", "osmo-ms-ajouter.sh")   # tab "Mobile": one more phone on the air
+WG_SH = os.path.join(REPO, "tools", "osmo-wg.sh")                # tab "Reseau": the WAN tunnel
+BANC_ARGS = os.path.join(REPO, "tools", "osmo-banc-args.sh")     # ... and the WAN / LoRa start options of the bench
+C123_GTK = os.path.join(REPO, "tools", "osmo-c123-gtk.py")
+# display names of the osmocom-bb boards (the LIST of boards is read from the disk; a board
+# missing here is shown under its directory name)
+FW_MODELES = {"compal_e88": "Motorola C115/C117/C118/C121/C123", "compal_e86": "Motorola C139/C140",
+              "compal_e99": "Motorola C155", "gta0x": "Openmoko GTA01/GTA02", "pirelli_dpl10": "Pirelli DP-L10",
+              "se_j100": "Sony Ericsson J100i", "fcdev3b": "FreeCalypso FCDEV3B", "gtm900b": "Huawei GTM900-B",
+              "mt62xx": "MediaTek MT62xx"}
+MG_SH = os.path.join(REPO, "scripts", "magnetite-c139.sh")
+MG_IMG = os.path.join(GSM_ROOT, "firmware", "magnetite", "c139-flash.img")
+MG_PID = "/dev/shm/magnetite/qemu.pid"
+# its OWN screen and keypad: the defaults of magnetite-c139.sh (/dev/shm/calypso_lcd,
+# /tmp/calypso_keys.sock) are those of instance 1 of the bench, which may be running
+MG_ENV = {"CALYPSO_LCD_SHM": "/dev/shm/calypso_lcd_magnetite", "CALYPSO_KEYS_SOCK": "/tmp/calypso_keys_magnetite.sock"}
 CORE_LOGS = os.environ.get("OSMO_CORE_LOGS", "/var/log/osmocom")
 # name, process (comm, 15 characters at most for pgrep -x), VTY port (0: none)
 CORE = (("HLR", "osmo-hlr", 4258), ("MSC", "osmo-msc", 4254), ("BSC", "osmo-bsc", 4242),
@@ -1850,15 +1875,27 @@ class Fenetre(Gtk.Window):
         self.b_go.set_tooltip_text("launch.sh --service : tout le banc (coeur, chaine, mobile, pont)")
         self.b_go.connect("clicked", lambda *_: self.lancer([], brut=["bash", os.path.join(REPO, "launch.sh"), "--service"]))
         self.b_stop = Gtk.Button(label="Arreter")
-        self.b_stop.set_tooltip_text("systemctl stop osmo-banc, puis run.sh --stop (la chaine seule)")
+        # [2026-12-02] THE MAIN STOP STOPS EVERYTHING THIS WINDOW CAN START: the
+        # bench (core, radio, mobile), a chain started alone, the phones added
+        # (tab Mobile), the lone firmware (instance 4, which the bench's own
+        # stop spares on purpose) and Magnetite. The 4G has its own icon.
+        self.b_stop.set_tooltip_text("TOUT : le banc (coeur, radio, mobile), la chaine seule, les telephones ajoutes, le firmware seul, Magnetite")
         self.b_stop.connect("clicked", lambda *_: self.lancer([], brut=["bash", "-c",
-                            "systemctl stop osmo-banc; bash '%s' --stop" % RUN_SH.replace("'", "")]))
+                            "systemctl stop osmo-banc; bash '%s' --stop; bash '%s' retirer tous; bash '%s' stop; bash '%s' stop; true"
+                            % tuple(x.replace("'", "") for x in (RUN_SH, MS_AJOUTER, FW_SEUL, MG_SH))]))
+        # THE CHAIN ALONE STOPS ALONE: run.sh --stop takes the Calypso chain of
+        # instance 1 down (DSP, ARM, osmocon, bridge - and what hangs on it);
+        # the core network, a systemd matter, is not touched.
+        self.b_stop_chaine = Gtk.Button(label="Arreter la chaine")
+        self.b_stop_chaine.set_tooltip_text("run.sh --stop : la chaine Calypso seulement ; le coeur de reseau continue")
+        self.b_stop_chaine.connect("clicked", lambda *_: self.lancer(["--stop"]))
         self.b_chaine = Gtk.Button(label="Chaine seule")
         self.b_chaine.set_tooltip_text("run.sh etapes 1, b, 2, 3, 5 : DSP, ARM, osmocon, pont, sans coeur ni mobile")
         self.b_chaine.connect("clicked", lambda *_: self.lancer([]))
         haut.pack_start(self.b_go, False, False, 0)
         haut.pack_start(self.b_stop, False, False, 0)
         haut.pack_start(self.b_chaine, False, False, 0)
+        haut.pack_start(self.b_stop_chaine, False, False, 0)
         self.etats = {}
         for n in ETAPES:
             l = Gtk.Label()
@@ -1866,7 +1903,7 @@ class Fenetre(Gtk.Window):
             haut.pack_start(l, False, False, 6)
             self.etats[n] = l
         if demo:
-            for b in (self.b_go, self.b_stop, self.b_chaine):
+            for b in (self.b_go, self.b_stop, self.b_chaine, self.b_stop_chaine):
                 b.set_sensitive(False)
         self.racine = Racine()
         self.b_root = Gtk.Button(label="Mot de passe root")
@@ -1892,6 +1929,7 @@ class Fenetre(Gtk.Window):
         self.jx_page = self._onglet_journaux()
         self.onglets.append_page(self.jx_page, Gtk.Label(label="Journaux"))
         for f, t in ((self._onglet_kconfig, "Kconfig"), (self._onglet_tests, "Tests"),
+                     (self._onglet_firmware, "Firmware"), (self._onglet_mobile, "Mobile"), (self._onglet_reseau, "Reseau"),
                      (self._onglet_telephones, "Telephones"), (self._onglet_trunk, "Trunk SIP"),
                      (self._onglet_notebooks, "Notebooks"), (self._onglet_wiki, "Wiki"), (self._onglet_infos, "Infos"),
                      (self._onglet_install, "Installation")):
@@ -2237,6 +2275,680 @@ class Fenetre(Gtk.Window):
         self._remplir(self.install_log, "$ %s%s\n" % (" ".join(argv), "   [root]" if root else ""))
         self.lancer([], argv=argv, cwd=REPO, ecrire=self._ecrire_install, root=root, env={"GSM_ROOT": GSM_ROOT},
                     apres=lambda rc: self.install_verifier())
+
+    # ══ FIRMWARE: one firmware alone (instance 4), and Magnetite ═══════════
+    # tools/osmo-firmware-seul.sh does the work (liste, start, stop, status): the two lists are
+    # what it finds on the disk when the tab opens ("Relire" reads them again), "Lancer" is greyed
+    # for a file the bench cannot load, with the reason below. Root actions go through the
+    # window's helper, their output into the tab; the screens open as the desktop user.
+    def _onglet_firmware(self):
+        b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        b.set_border_width(6)
+        self.fw_page = b
+        self.fw_elfs = {}           # model -> [(file, app, variant, launchable, note)]
+        self.fw_marche = False
+        self.fw_occupe = False
+        self.mg_occupe = False
+        titre = Gtk.Label(xalign=0)
+        titre.set_markup("<b>Un firmware seul</b> : un telephone emule de plus, a cote du banc (il ecoute l air du banc s il tourne)")
+        b.pack_start(titre, False, False, 0)
+        choix = Gtk.Box(spacing=6)
+        b.pack_start(choix, False, False, 0)
+        choix.pack_start(Gtk.Label(label="Telephone"), False, False, 0)
+        self.fw_modele = Gtk.ComboBoxText()
+        self.fw_modele.set_tooltip_text("les dossiers de %s" % os.path.join(GSM_ROOT, "firmware", "board"))
+        self.fw_modele.connect("changed", lambda *_: self._fw_modele_choisi())
+        choix.pack_start(self.fw_modele, False, False, 0)
+        choix.pack_start(Gtk.Label(label="Firmware"), False, False, 6)
+        self.fw_fichier = Gtk.ComboBoxText()
+        self.fw_fichier.set_tooltip_text("les .elf du telephone choisi : application (variante)")
+        self.fw_fichier.connect("changed", lambda *_: self._fw_fichier_choisi())
+        choix.pack_start(self.fw_fichier, False, False, 0)
+        bt = Gtk.Button(label="Relire")
+        bt.set_tooltip_text("relit les firmwares presents sur le disque")
+        bt.connect("clicked", lambda *_: self.fw_lister())
+        choix.pack_end(bt, False, False, 0)
+        actions = Gtk.Box(spacing=6)
+        b.pack_start(actions, False, False, 0)
+        self.fw_b_lancer = Gtk.Button(label="Lancer")
+        self.fw_b_lancer.set_tooltip_text("lance ce firmware seul (instance %d) ; celui qui tournait la est arrete d abord" % FW_INSTANCE)
+        self.fw_b_lancer.connect("clicked", lambda *_: self.fw_lancer())
+        self.fw_b_arreter = Gtk.Button(label="Arreter")
+        self.fw_b_arreter.set_tooltip_text("arrete le firmware seul ; le banc n est pas touche")
+        self.fw_b_arreter.connect("clicked", lambda *_: self._fw_commande(["stop"]))
+        self.fw_b_ecran = Gtk.Button(label="Ecran")
+        self.fw_b_ecran.set_tooltip_text("l ecran et le clavier du telephone (osmo-c123-gtk.py --instance %d)" % FW_INSTANCE)
+        self.fw_b_ecran.connect("clicked", lambda *_: self.fw_ecran())
+        for bt in (self.fw_b_lancer, self.fw_b_arreter, self.fw_b_ecran):
+            actions.pack_start(bt, False, False, 0)
+        self.fw_etat = Gtk.Label(xalign=0)
+        actions.pack_start(self.fw_etat, False, False, 6)
+        self.fw_note = Gtk.Label(xalign=0, wrap=True)
+        b.pack_start(self.fw_note, False, False, 0)
+
+        b.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 4)
+        titre = Gtk.Label(xalign=0)
+        titre.set_markup("<b>FreeCalypso Magnetite</b> : le vrai firmware du Motorola C139, seul")
+        b.pack_start(titre, False, False, 0)
+        mg = Gtk.Box(spacing=6)
+        b.pack_start(mg, False, False, 0)
+        self.mg_b_installer = Gtk.Button(label="Installer Magnetite")
+        self.mg_b_installer.set_tooltip_text("addition.sh --magnetite : Wine, compilateur TI, compilation ; long, une seule fois")
+        self.mg_b_installer.connect("clicked", lambda *_: self.mg_installer())
+        self.mg_b_demarrer = Gtk.Button(label="Demarrer")
+        self.mg_b_demarrer.set_tooltip_text("magnetite-c139.sh start")
+        self.mg_b_demarrer.connect("clicked", lambda *_: self._mg_commande("start"))
+        self.mg_b_arreter = Gtk.Button(label="Arreter")
+        self.mg_b_arreter.set_tooltip_text("magnetite-c139.sh stop")
+        self.mg_b_arreter.connect("clicked", lambda *_: self._mg_commande("stop"))
+        self.mg_b_ecran = Gtk.Button(label="Ecran")
+        self.mg_b_ecran.set_tooltip_text("l ecran et le clavier du C139 (magnetite-c139.sh gtk)")
+        self.mg_b_ecran.connect("clicked", lambda *_: self.mg_ecran())
+        for bt in (self.mg_b_installer, self.mg_b_demarrer, self.mg_b_arreter, self.mg_b_ecran):
+            mg.pack_start(bt, False, False, 0)
+        self.mg_etat = Gtk.Label(xalign=0)
+        mg.pack_start(self.mg_etat, False, False, 6)
+
+        self.fw_log, sw = self._texte(200, sombre=True)
+        b.pack_start(sw, True, True, 0)
+        self._fw_boutons()
+        GLib.timeout_add(3000, self._fw_tic)
+        return b
+
+    def fw_lister(self):
+        """The models and their firmwares, read from the disk (osmo-firmware-seul.sh liste)."""
+        try:
+            r = subprocess.run(["bash", FW_SEUL, "liste"], capture_output=True, text=True, timeout=20,
+                               env=dict(os.environ, GSM_ROOT=GSM_ROOT), cwd=REPO)
+            out, err = r.stdout, r.stderr
+        except (OSError, subprocess.TimeoutExpired) as e:
+            out, err = "", "%s liste : %s\n" % (FW_SEUL, e)
+        elfs = {}
+        for l in out.splitlines():
+            c = l.split("\t")
+            if len(c) >= 5:
+                elfs.setdefault(c[0], []).append((os.path.basename(c[3]), c[1], c[2], c[4] == "oui", c[5] if len(c) > 5 else ""))
+        avant = self.fw_modele.get_active_id()
+        self.fw_elfs = elfs
+        self.fw_modele.remove_all()
+        for m in sorted(elfs):
+            self.fw_modele.append(m, "%s  -  %s" % (FW_MODELES[m], m) if m in FW_MODELES else m)
+        if elfs:
+            self.fw_modele.set_active_id(avant if avant in elfs else "compal_e88" if "compal_e88" in elfs else sorted(elfs)[0])
+        else:
+            self.fw_fichier.remove_all()
+            self.fw_note.set_text((err.strip() + "\n" if err.strip() else "") +
+                                  "Aucun firmware dans %s : les installer d abord (onglet Installation)."
+                                  % os.path.join(GSM_ROOT, "firmware", "board"))
+            self._fw_boutons()
+        self.fw_etat_lire()
+        return False
+
+    def _fw_modele_choisi(self):
+        liste = self.fw_elfs.get(self.fw_modele.get_active_id() or "", [])
+        self.fw_fichier.remove_all()
+        for fichier, app, variante, ok, _note in liste:
+            self.fw_fichier.append(fichier, "%s (%s)%s" % (app, variante or "?", "" if ok else "  -  non lancable ici"))
+        noms = [f[0] for f in liste]
+        lancables = [f[0] for f in liste if f[3]]
+        # the application "that works" first, else the first one the bench can load
+        defaut = "rssi.highram.elf" if "rssi.highram.elf" in lancables else (lancables or noms or [None])[0]
+        if defaut:
+            self.fw_fichier.set_active_id(defaut)
+        else:
+            self._fw_fichier_choisi()
+
+    def _fw_choisi(self):
+        """(model, file, launchable, note) of the two lists, or None."""
+        m, f = self.fw_modele.get_active_id(), self.fw_fichier.get_active_id()
+        for fichier, _app, _variante, ok, note in self.fw_elfs.get(m or "", []):
+            if fichier == f:
+                return m, fichier, ok, note
+        return None
+
+    def _fw_fichier_choisi(self):
+        c = self._fw_choisi()
+        if c is None:
+            self.fw_note.set_text("")
+        elif not c[2]:
+            self.fw_note.set_markup('<span foreground="#FF5555">Non lancable ici</span> : %s. Choisir une variante highram.'
+                                    % GLib.markup_escape_text(c[3]))
+        elif c[3]:
+            self.fw_note.set_markup('<span foreground="#F1FA8C">Attention</span> : %s.' % GLib.markup_escape_text(c[3]))
+        else:
+            self.fw_note.set_text("Pret : « Lancer », puis « Ecran » pour voir le telephone.")
+        self._fw_boutons()
+
+    def _fw_boutons(self):
+        c = self._fw_choisi()
+        self.fw_b_lancer.set_sensitive(bool(c and c[2]) and not self.fw_occupe)
+        self.fw_b_arreter.set_sensitive(self.fw_marche and not self.fw_occupe)
+        self.fw_b_ecran.set_sensitive(self.fw_marche)
+        image, marche = os.path.isfile(MG_IMG), self._mg_pid() is not None
+        self.mg_b_installer.set_sensitive(not image and not self.mg_occupe)
+        self.mg_b_installer.set_visible(not image)
+        self.mg_b_installer.set_no_show_all(image)
+        self.mg_b_demarrer.set_sensitive(image and not marche and not self.mg_occupe)
+        self.mg_b_arreter.set_sensitive(marche and not self.mg_occupe)
+        self.mg_b_ecran.set_sensitive(marche)
+        if self.mg_occupe:
+            pass                            # the running action wrote its own state
+        elif not image:
+            self.mg_etat.set_markup('<span foreground="#F1FA8C">●</span> pas installe : « Installer Magnetite » d abord')
+        else:
+            self.mg_etat.set_markup('<span foreground="%s">●</span> %s' % (
+                ("#50FA7B", "en marche (pid %d)" % self._mg_pid()) if marche else ("#FF5555", "arrete")))
+
+    @staticmethod
+    def _mg_pid():
+        """Pid of the Magnetite QEMU if it lives (root process seen from the desktop user: EPERM = alive)."""
+        try:
+            with open(MG_PID) as f:
+                p = int(f.read().strip())
+            os.kill(p, 0)
+        except PermissionError:
+            return p
+        except (OSError, ValueError):
+            return None
+        return p
+
+    def _fw_ecrire(self, txt):
+        self._ajouter_couleur(self.fw_log, txt)
+        return False
+
+    def _fw_tic(self):
+        if self.onglets.get_nth_page(self.onglets.get_current_page()) is self.fw_page or \
+                self.fw_page.get_parent() is self.onglets.get_nth_page(self.onglets.get_current_page()):
+            self.fw_etat_lire()
+        return True
+
+    def fw_etat_lire(self):
+        """State of instance 4 (osmo-firmware-seul.sh status, no root), read in a thread."""
+        if getattr(self, "_fw_lecture", False):
+            return
+        self._fw_lecture = True
+
+        def faire():
+            GLib.idle_add(self._fw_etat_montrer, _cmd(["bash", FW_SEUL, "status"], timeout=10))
+        threading.Thread(target=faire, daemon=True).start()
+
+    def _fw_etat_montrer(self, out):
+        self._fw_lecture = False
+        premiere = (out.splitlines() or [""])[0].replace("[firmware seul] ", "")
+        self.fw_marche = premiere.startswith("en marche")
+        air = "sur l air du banc" in out
+        self.fw_etat.set_markup('<span foreground="%s">●</span> %s%s' % (
+            "#50FA7B" if self.fw_marche else "#FF5555", GLib.markup_escape_text(premiere or "etat inconnu"),
+            " - sur l air du banc" if air else ""))
+        self.fw_etat.set_tooltip_text(out)
+        self._fw_boutons()
+        return False
+
+    def _fw_commande(self, args):
+        if self.fw_occupe:
+            return
+        self.fw_occupe = True
+        self._fw_boutons()
+        argv = ["bash", FW_SEUL] + args
+        self._remplir(self.fw_log, "$ %s   [root]\n" % " ".join(argv))
+
+        def apres(_rc):
+            self.fw_occupe = False
+            self.fw_etat_lire()
+            self._fw_boutons()
+        self.lancer([], argv=argv, cwd=REPO, ecrire=self._fw_ecrire, root=True, env={"GSM_ROOT": GSM_ROOT}, apres=apres)
+
+    def fw_lancer(self):
+        c = self._fw_choisi()
+        if c is None or not c[2]:
+            return
+        self._fw_commande(["start", c[0], c[1]])
+
+    def _fw_fenetre(self, argv, env=None):
+        """A screen window, as the desktop user (not through the root helper)."""
+        try:
+            subprocess.Popen(argv, env=dict(os.environ, **(env or {})), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError as e:
+            self._fw_ecrire("ecran : %s\n" % e)
+
+    def fw_ecran(self):
+        self._fw_fenetre(["/usr/bin/python3", C123_GTK, "--instance", str(FW_INSTANCE)])
+
+    # Magnetite: scripts/magnetite-c139.sh, with its own screen and keypad (MG_ENV)
+    def _mg_commande(self, cmd):
+        if self.mg_occupe:
+            return
+        if cmd == "start" and not os.path.isfile(MG_IMG):
+            self._fw_boutons()
+            return
+        self.mg_occupe = True
+        self.mg_etat.set_markup('<span foreground="#F1FA8C">●</span> %s...' % ("demarrage" if cmd == "start" else "arret"))
+        self._fw_boutons()
+        argv = ["bash", MG_SH, cmd]
+        self._remplir(self.fw_log, "$ %s   [root]\n" % " ".join(argv))
+
+        def apres(_rc):
+            self.mg_occupe = False
+            self._fw_boutons()
+        self.lancer([], argv=argv, cwd=REPO, ecrire=self._fw_ecrire, root=True, env=dict(MG_ENV), apres=apres)
+
+    def mg_ecran(self):
+        self._fw_fenetre(["bash", MG_SH, "gtk"], env=MG_ENV)
+
+    def mg_installer(self):
+        if self.mg_occupe:
+            return
+        self.mg_occupe = True
+        self.mg_etat.set_markup('<span foreground="#F1FA8C">●</span> installation en cours (long : la sortie est ci-dessous)...')
+        self._fw_boutons()
+        argv = ["bash", os.path.join(REPO, "addition.sh"), "--magnetite"]
+        self._remplir(self.fw_log, "$ %s   [root]\n" % " ".join(argv))
+
+        def apres(_rc):
+            self.mg_occupe = False
+            self._fw_ecrire("Magnetite installe : « Demarrer », puis « Ecran ».\n" if os.path.isfile(MG_IMG) else
+                            "Installation non aboutie : l image %s n existe pas (voir la sortie ci-dessus).\n" % MG_IMG)
+            self._fw_boutons()
+        self.lancer([], argv=argv, cwd=REPO, ecrire=self._fw_ecrire, root=True, env={"GSM_ROOT": GSM_ROOT}, apres=apres)
+
+    # ══ MOBILE: one phone and its osmocon side by side, and one more phone ══
+    # The photo of the phone (C123, or the C139 skin) with its live screen is
+    # tools/osmo-c123-gtk.py --plug, embedded here (Gtk.Socket); next to it,
+    # the end of the osmocon log of the same instance. « Ajouter un telephone »
+    # is tools/osmo-ms-ajouter.sh: one more C123 on the air of the bench, with
+    # its own SIM (instances 5 and up).
+    def _onglet_mobile(self):
+        b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        b.set_border_width(6)
+        self.mo_page = b
+        self.mo_proc = None
+        self.mo_occupe = False
+        titre = Gtk.Label(xalign=0)
+        titre.set_markup("<b>Un telephone de plus sur le reseau</b> : comme en allumer un - sa carte SIM, son numero, il s inscrit sur la cellule du banc")
+        b.pack_start(titre, False, False, 0)
+        l = Gtk.Box(spacing=6)
+        b.pack_start(l, False, False, 0)
+        self.mo_b_ajouter = Gtk.Button(label="Ajouter un telephone")
+        self.mo_b_ajouter.set_tooltip_text("osmo-ms-ajouter.sh ajouter : le banc doit tourner (la cellule est sa radio)")
+        self.mo_b_ajouter.connect("clicked", lambda *_: self._mo_commande(["ajouter", "--sans-ecran"]))
+        l.pack_start(self.mo_b_ajouter, False, False, 0)
+        self.mo_b_retirer = Gtk.Button(label="Eteindre celui affiche")
+        self.mo_b_retirer.connect("clicked", lambda *_: self.mo_retirer())
+        l.pack_start(self.mo_b_retirer, False, False, 0)
+        self.mo_b_tous = Gtk.Button(label="Eteindre les telephones ajoutes")
+        self.mo_b_tous.connect("clicked", lambda *_: self._mo_commande(["retirer", "tous"]))
+        l.pack_start(self.mo_b_tous, False, False, 0)
+        self.mo_etat = Gtk.Label(xalign=0)
+        l.pack_start(self.mo_etat, False, False, 6)
+
+        b.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 4)
+        l = Gtk.Box(spacing=6)
+        b.pack_start(l, False, False, 0)
+        l.pack_start(Gtk.Label(label="Telephone"), False, False, 0)
+        self.mo_qui = Gtk.ComboBoxText()
+        self.mo_qui.connect("changed", lambda *_: self.mo_afficher())
+        l.pack_start(self.mo_qui, False, False, 0)
+        l.pack_start(Gtk.Label(label="Habillage"), False, False, 6)
+        self.mo_skin = Gtk.ComboBoxText()
+        for i, t in (("auto", "selon le firmware"), ("c123", "Motorola C123"), ("c139", "Motorola C139")):
+            self.mo_skin.append(i, t)
+        self.mo_skin.set_active_id("auto")
+        self.mo_skin.connect("changed", lambda *_: self.mo_afficher())
+        l.pack_start(self.mo_skin, False, False, 0)
+        bt = Gtk.Button(label="Relire")
+        bt.set_tooltip_text("relit les telephones en marche")
+        bt.connect("clicked", lambda *_: self.mo_lister())
+        l.pack_end(bt, False, False, 0)
+
+        deux = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+        b.pack_start(deux, True, True, 0)
+        self.mo_cadre = Gtk.ScrolledWindow()
+        self.mo_cadre.set_size_request(380, 300)
+        deux.pack1(self.mo_cadre, False, False)
+        droite = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.mo_log_titre = Gtk.Label(xalign=0)
+        droite.pack_start(self.mo_log_titre, False, False, 0)
+        self.mo_log, sw = self._texte(200, sombre=True)
+        droite.pack_start(sw, True, True, 0)
+        deux.pack2(droite, True, True)
+        self.mo_log_vu = None
+        b.connect("destroy", lambda *_: self._mo_fermer())
+        GLib.timeout_add(1000, self._mo_tic)
+        return b
+
+    @staticmethod
+    def _mo_vivant(n):
+        """Instance n runs (pid of its DSP; a root process seen from the desktop user: EPERM = alive)."""
+        try:
+            with open("/tmp/c54x-pont%s/dsp.pid" % ("" if n == 1 else n)) as f:
+                os.kill(int(f.read().strip()), 0)
+        except PermissionError:
+            return True
+        except (OSError, ValueError):
+            return False
+        return True
+
+    def mo_lister(self):
+        roles = {1: "la radio du banc (ou son mobile)", 2: "le mobile du banc", 3: "la 2e radio", 4: "le firmware seul"}
+        avant = self.mo_qui.get_active_id()
+        self._mo_gel = True
+        self.mo_qui.remove_all()
+        vivants = [n for n in range(1, 13) if self._mo_vivant(n)]
+        for n in vivants:
+            self.mo_qui.append(str(n), "%d - %s" % (n, roles.get(n, "telephone ajoute")))
+        if self._mg_pid() is not None:
+            self.mo_qui.append("mg", "Magnetite C139")
+        self._mo_gel = False
+        ids = [str(n) for n in vivants] + (["mg"] if self._mg_pid() is not None else [])
+        ajoutes = [n for n in vivants if n >= 5]
+        self.mo_etat.set_markup('<span foreground="%s">●</span> %s' % (
+            ("#50FA7B", "%d telephone(s) ajoute(s) : %s" % (len(ajoutes), ", ".join(map(str, ajoutes)))) if ajoutes
+            else ("#888888", "aucun telephone ajoute")))
+        if ids:
+            # the newest added phone first, else the bench's mobile, else what runs
+            self.mo_qui.set_active_id(avant if avant in ids else str(ajoutes[-1]) if ajoutes else "2" if "2" in ids else ids[0])
+        else:
+            self._mo_fermer()
+            self.mo_log_titre.set_text("Aucun telephone en marche : demarrer le banc, puis « Ajouter un telephone ».")
+        self._mo_boutons()
+        return False
+
+    def _mo_boutons(self):
+        q = self.mo_qui.get_active_id() or ""
+        self.mo_b_ajouter.set_sensitive(not self.mo_occupe)
+        self.mo_b_retirer.set_sensitive(not self.mo_occupe and q.isdigit() and int(q) >= 5)
+        self.mo_b_tous.set_sensitive(not self.mo_occupe)
+
+    def _mo_fermer(self):
+        p, self.mo_proc = self.mo_proc, None
+        if p is not None and p.poll() is None:
+            p.terminate()
+        c = self.mo_cadre.get_child()
+        if c is not None:
+            self.mo_cadre.remove(c)
+
+    def mo_afficher(self):
+        """The chosen phone in the left frame, its osmocon log on the right."""
+        if getattr(self, "_mo_gel", False):
+            return
+        q = self.mo_qui.get_active_id()
+        self._mo_fermer()
+        self._mo_boutons()
+        self.mo_log_vu = None
+        if not q:
+            return
+        prise = Gtk.Socket()
+        self.mo_cadre.add(prise)
+        self.mo_cadre.show_all()
+        if not prise.get_realized():
+            prise.realize()
+        argv = ["/usr/bin/python3", C123_GTK, "--plug", str(prise.get_id()), "--scale", "0.62"]
+        env = dict(os.environ)
+        if q == "mg":
+            argv += ["--modele", "c139"]
+            env.update(MG_ENV)
+            self.mo_log_chemin = "/dev/shm/magnetite/rvinterf.log"
+        else:
+            argv += ["--instance", q, "--modele", self.mo_skin.get_active_id() or "auto"]
+            self.mo_log_chemin = "/tmp/c54x-pont%s/osmocon.log" % ("" if q == "1" else q)
+        self.mo_log_titre.set_text(("traces du firmware (rvinterf) : %s" if q == "mg" else "osmocon : %s") % self.mo_log_chemin)
+        try:
+            self.mo_proc = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                            stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError as e:
+            self.mo_log_titre.set_text("ecran du telephone : %s" % e)
+        self._mo_log_lire()
+
+    def _mo_log_lire(self):
+        ch = getattr(self, "mo_log_chemin", None)
+        if not ch:
+            return
+        try:
+            st = os.stat(ch)
+            if (st.st_size, st.st_mtime_ns) == self.mo_log_vu:
+                return
+            self.mo_log_vu = (st.st_size, st.st_mtime_ns)
+            with open(ch, "rb") as f:
+                f.seek(max(0, st.st_size - 24000))
+                txt = f.read().decode("utf-8", "replace")
+        except OSError as e:
+            if self.mo_log_vu != "x":
+                self.mo_log_vu = "x"
+                self._remplir(self.mo_log, "(journal pas encore la : %s)\n" % e)
+            return
+        self._remplir(self.mo_log, re.sub(r"\x1b\[[0-9;]*m", "", txt))
+
+    def _mo_tic(self):
+        if self.onglets.get_tab_label_text(self.onglets.get_nth_page(self.onglets.get_current_page())) == "Mobile":
+            self._mo_log_lire()
+        return True
+
+    def _mo_commande(self, args):
+        if self.mo_occupe:
+            return
+        self.mo_occupe = True
+        self._mo_boutons()
+        self._mo_fermer()
+        argv = ["bash", MS_AJOUTER] + args
+        self.mo_log_chemin = None
+        self.mo_log_titre.set_text("$ %s   [root]" % " ".join(argv))
+        self._remplir(self.mo_log, "")
+
+        def apres(_rc):
+            self.mo_occupe = False
+            self.mo_lister()
+        self.lancer([], argv=argv, cwd=REPO, ecrire=lambda t: self._ajouter_couleur(self.mo_log, t) and False,
+                    root=True, env={"GSM_ROOT": GSM_ROOT}, apres=apres)
+
+    def mo_retirer(self):
+        q = self.mo_qui.get_active_id() or ""
+        if q.isdigit() and int(q) >= 5:
+            self._mo_commande(["retirer", q])
+
+    # ══ RESEAU: the WAN (WireGuard) and the LoRa link ═══════════════════════
+    # WAN: tools/osmo-wg.sh - this node's address (10.99.0.1, the hub, by
+    # default), its UDP port, its keys; an INVITATION file made here and opened
+    # in the osmo-gtk of the other node replaces every exchange of keys.
+    # LoRa: the voice of the inter-node call on a RNode (start.sh --lora N).
+    # Both also say how the BENCH starts (tools/osmo-banc-args.sh).
+    def _onglet_reseau(self):
+        b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        b.set_border_width(6)
+        self.rs_occupe = False
+        cadre = Gtk.Frame(label=" WAN - le tunnel WireGuard entre les noeuds ")
+        b.pack_start(cadre, False, False, 0)
+        g = Gtk.Grid(column_spacing=8, row_spacing=6)
+        g.set_border_width(8)
+        cadre.add(g)
+
+        def ligne(r, texte, w, aide=None):
+            lab = Gtk.Label(label=texte, xalign=0)
+            g.attach(lab, 0, r, 1, 1)
+            g.attach(w, 1, r, 1, 1)
+            if aide:
+                h = Gtk.Label(xalign=0)
+                h.set_markup('<span foreground="#888888">%s</span>' % aide)
+                g.attach(h, 2, r, 1, 1)
+        self.rs_etat = Gtk.Label(xalign=0)
+        g.attach(self.rs_etat, 0, 0, 3, 1)
+        self.rs_adresse = Gtk.Entry(text="10.99.0.1", width_chars=16)
+        ligne(1, "Adresse de ce noeud", self.rs_adresse, "10.99.0.1 = le hub (par defaut) ; 10.99.0.N pour un autre noeud")
+        self.rs_port = Gtk.Entry(text="51820", width_chars=8)
+        ligne(2, "Port d ecoute (UDP)", self.rs_port, "WireGuard ecoute sur ce port, sur toutes les adresses de la machine")
+        self.rs_privee = Gtk.Entry(width_chars=46, visibility=False,
+                                   placeholder_text="vide = garder celle de la machine (creee ici si absente)")
+        ligne(3, "Cle privee", self.rs_privee, "ne quitte jamais cette machine")
+        self.rs_publique = Gtk.Entry(width_chars=46, editable=False)
+        ligne(4, "Cle publique", self.rs_publique, "celle que les autres noeuds connaissent")
+        l = Gtk.Box(spacing=6)
+        g.attach(l, 0, 5, 3, 1)
+        self.rs_boutons = []
+        for lab, tip, f in (("Appliquer", "wg regler : ecrit l adresse, le port (et la cle si elle est donnee), monte le tunnel", self.rs_appliquer),
+                            ("Monter", "wg up", lambda: self._rs_wg(["up"])),
+                            ("Arreter", "wg down", lambda: self._rs_wg(["down"]))):
+            bt = Gtk.Button(label=lab)
+            bt.set_tooltip_text(tip)
+            bt.connect("clicked", lambda _b, f=f: f())
+            l.pack_start(bt, False, False, 0)
+            self.rs_boutons.append(bt)
+        l = Gtk.Box(spacing=6)
+        g.attach(l, 0, 6, 3, 1)
+        self.rs_public_ip = Gtk.Entry(width_chars=22, placeholder_text="adresse publique de ce hub")
+        self.rs_public_ip.set_tooltip_text("l adresse (ou le nom) par laquelle l autre noeud joint cette machine ; vide = son adresse locale")
+        for lab, tip, f in (("Inviter un noeud...", "sur le hub : accepte un noeud de plus et ecrit SON fichier de configuration", self.rs_inviter),
+                            ("Ouvrir une invitation...", "sur l autre noeud : prend le fichier recu du hub, le tunnel est monte", self.rs_importer)):
+            bt = Gtk.Button(label=lab)
+            bt.set_tooltip_text(tip)
+            bt.connect("clicked", lambda _b, f=f: f())
+            l.pack_start(bt, False, False, 0)
+            self.rs_boutons.append(bt)
+        l.pack_start(self.rs_public_ip, False, False, 0)
+        l = Gtk.Box(spacing=6)
+        g.attach(l, 0, 7, 3, 1)
+        self.rs_wan = Gtk.CheckButton(label="Le banc demarre en WAN, noeud")
+        self.rs_wan.set_tooltip_text("start.sh --wan --node N --hub-ip <hub> a chaque demarrage du banc")
+        l.pack_start(self.rs_wan, False, False, 0)
+        self.rs_noeud = Gtk.SpinButton.new_with_range(1, 254, 1)
+        l.pack_start(self.rs_noeud, False, False, 0)
+        l.pack_start(Gtk.Label(label="hub"), False, False, 0)
+        self.rs_hub = Gtk.Entry(text="10.99.0.1", width_chars=14)
+        l.pack_start(self.rs_hub, False, False, 0)
+        bt = Gtk.Button(label="Enregistrer")
+        bt.connect("clicked", lambda *_: self._rs_args(["wan", str(self.rs_noeud.get_value_as_int()), self.rs_hub.get_text().strip()]
+                                                       if self.rs_wan.get_active() else ["wan", "non"]))
+        l.pack_start(bt, False, False, 0)
+        self.rs_boutons.append(bt)
+
+        cadre = Gtk.Frame(label=" LoRa - la voix de l appel entre deux noeuds, par radio (RNode) ")
+        b.pack_start(cadre, False, False, 0)
+        l = Gtk.Box(spacing=6)
+        l.set_border_width(8)
+        cadre.add(l)
+        self.rs_lora = Gtk.ComboBoxText()
+        for i, t in (("non", "pas de LoRa"), ("1", "ce noeud est le noeud LoRa 1"), ("2", "ce noeud est le noeud LoRa 2")):
+            self.rs_lora.append(i, t)
+        self.rs_lora.set_active_id("non")
+        l.pack_start(self.rs_lora, False, False, 0)
+        l.pack_start(Gtk.Label(label="Radio"), False, False, 6)
+        self.rs_lora_port = Gtk.ComboBoxText()
+        self.rs_lora_port.set_tooltip_text("le port serie du RNode (Heltec V3) ; automatique = le premier trouve")
+        l.pack_start(self.rs_lora_port, False, False, 0)
+        bt = Gtk.Button(label="Enregistrer")
+        bt.set_tooltip_text("start.sh --lora N [--lora-port=...] a chaque demarrage du banc")
+        bt.connect("clicked", lambda *_: self.rs_lora_enregistrer())
+        l.pack_start(bt, False, False, 0)
+        self.rs_boutons.append(bt)
+        self.rs_lora_etat = Gtk.Label(xalign=0)
+        l.pack_start(self.rs_lora_etat, False, False, 6)
+
+        self.rs_log, sw = self._texte(160, sombre=True)
+        b.pack_start(sw, True, True, 0)
+        return b
+
+    def _rs_ecrire(self, txt):
+        self._ajouter_couleur(self.rs_log, txt)
+        return False
+
+    def _rs_occupe(self, oui):
+        self.rs_occupe = oui
+        for bt in self.rs_boutons:
+            bt.set_sensitive(not oui)
+
+    def rs_actualiser(self):
+        """What is in place: the tunnel (root: /etc/wireguard is closed), the bench options, the serial ports."""
+        ports = sorted(glob.glob("/dev/serial/by-id/*") + glob.glob("/dev/ttyUSB*") + glob.glob("/dev/ttyACM*"))
+        avant = self.rs_lora_port.get_active_id()
+        self.rs_lora_port.remove_all()
+        self.rs_lora_port.append("auto", "automatique")
+        for p in ports:
+            self.rs_lora_port.append(p, os.path.basename(p))
+        self.rs_lora_etat.set_markup('<span foreground="%s">●</span> %s' % (
+            ("#50FA7B", "%d port(s) serie" % len(ports)) if ports else ("#F1FA8C", "aucune radio branchee")))
+        a = dict(x.split("=", 1) for x in _cmd(["bash", BANC_ARGS, "lire"], timeout=5).split() if "=" in x)
+        self.rs_wan.set_active(a.get("wan", "non") != "non")
+        if a.get("wan", "non").isdigit():
+            self.rs_noeud.set_value(int(a["wan"]))
+        self.rs_hub.set_text(a.get("hub", "10.99.0.1"))
+        self.rs_lora.set_active_id(a.get("lora", "non") if a.get("lora") in ("1", "2") else "non")
+        port = a.get("port", "auto")
+        self.rs_lora_port.set_active_id(port if port in ports else avant if avant in ports else "auto")
+        if self.rs_occupe:
+            return False
+        self._rs_occupe(True)
+        recu = []
+
+        def apres(_rc):
+            self._rs_occupe(False)
+            d = dict(l.split("=", 1) for l in "".join(recu).splitlines() if "=" in l)
+            role = next((l for l in "".join(recu).splitlines() if l.split(" ")[0] in ("hub", "noeud", "aucun")), "aucun arrete")
+            if d.get("adresse"):
+                self.rs_adresse.set_text(d["adresse"])
+            if d.get("port"):
+                self.rs_port.set_text(d["port"])
+            self.rs_publique.set_text(d.get("publique", ""))
+            monte = role.endswith("monte")
+            self.rs_etat.set_markup('<span foreground="%s">●</span> %s' % (
+                "#50FA7B" if monte else "#FF5555" if not role.startswith("aucun") else "#888888",
+                "ce noeud est le hub, tunnel monte" if role == "hub monte" else
+                "ce noeud est le hub, tunnel arrete" if role.startswith("hub") else
+                "pas encore de tunnel : « Appliquer » fait de ce noeud le hub 10.99.0.1, ou « Ouvrir une invitation »" if role.startswith("aucun") else
+                GLib.markup_escape_text(role.replace("monte", "- tunnel monte").replace("arrete", "- tunnel arrete"))))
+        self.lancer([], argv=["bash", "-c", 'bash "$0" lire; bash "$0" role', WG_SH], cwd=REPO,
+                    ecrire=lambda t: recu.append(t) and False, root=True, apres=apres)
+        return False
+
+    def _rs_wg(self, args, env=None):
+        if self.rs_occupe:
+            return
+        self._rs_occupe(True)
+        self._remplir(self.rs_log, "$ wg %s   [root]\n" % " ".join(args))
+
+        def apres(_rc):
+            self._rs_occupe(False)
+            self.rs_privee.set_text("")
+            self.rs_actualiser()
+        self.lancer([], argv=["bash", WG_SH] + args, cwd=REPO, ecrire=self._rs_ecrire, root=True, env=env, apres=apres)
+
+    def rs_appliquer(self):
+        cle = self.rs_privee.get_text().strip()
+        self._rs_wg(["regler", self.rs_adresse.get_text().strip(), self.rs_port.get_text().strip() or "51820"],
+                    env={"OSMO_WG_CLE": cle} if cle else None)
+
+    def _rs_fichier(self, titre, action, nom=None):
+        d = Gtk.FileChooserDialog(title=titre, transient_for=self, action=action)
+        d.add_buttons("Annuler", Gtk.ResponseType.CANCEL, "Choisir", Gtk.ResponseType.OK)
+        if nom:
+            d.set_current_name(nom)
+            d.set_do_overwrite_confirmation(True)
+        f = d.get_filename() if d.run() == Gtk.ResponseType.OK else None
+        d.destroy()
+        return f
+
+    def rs_inviter(self):
+        f = self._rs_fichier("Enregistrer l invitation du nouveau noeud", Gtk.FileChooserAction.SAVE, "osmo-wg-noeud.conf")
+        if f:
+            ep = self.rs_public_ip.get_text().strip()
+            self._rs_wg(["inviter"] + ([ep] if ep else []) + [f if f.endswith(".conf") else f + ".conf"])
+
+    def rs_importer(self):
+        f = self._rs_fichier("Ouvrir l invitation recue du hub", Gtk.FileChooserAction.OPEN)
+        if f:
+            self._rs_wg(["importer", f])
+
+    def _rs_args(self, args):
+        if self.rs_occupe:
+            return
+        self._rs_occupe(True)
+        self._remplir(self.rs_log, "$ osmo-banc-args.sh %s   [root]\n" % " ".join(args))
+
+        def apres(_rc):
+            self._rs_occupe(False)
+        self.lancer([], argv=["bash", BANC_ARGS] + args, cwd=REPO, ecrire=self._rs_ecrire, root=True, apres=apres)
+
+    def rs_lora_enregistrer(self):
+        n, p = self.rs_lora.get_active_id() or "non", self.rs_lora_port.get_active_id() or "auto"
+        self._rs_args(["lora", "non"] if n == "non" else ["lora", n] + ([p] if p != "auto" else []))
 
     # ══ KCONFIG: the kernel-style menu, in GTK ═════════════════════════════
     # The same Kconfig files as "start.sh --configure" (mconf, TUI) and
@@ -3631,7 +4343,8 @@ class Fenetre(Gtk.Window):
             return
         self._vus.add(t)
         f = {"Kconfig": self.kc_charger, "Installation": self.install_lister, "Infos": self.infos_actualiser,
-             "Telephones": self.tel_actualiser}.get(t)
+             "Telephones": self.tel_actualiser, "Firmware": self.fw_lister, "Mobile": self.mo_lister,
+             "Reseau": self.rs_actualiser}.get(t)
         if f:
             GLib.idle_add(f)
 
@@ -3938,7 +4651,7 @@ class Fenetre(Gtk.Window):
 def main():
     ap = argparse.ArgumentParser(description="constellation : le banc (demarrage, air I/Q, coeur, mobile L23, installation)")
     ap.add_argument("--demo", action="store_true", help="rafales aleatoires, sans la chaine")
-    ap.add_argument("--onglet", help="onglet ouvert : Air, Core, L23, Journaux, Kconfig, Tests, Telephones, Trunk SIP, Notebooks, Wiki, Infos, Installation")
+    ap.add_argument("--onglet", help="onglet ouvert : Air, Core, L23, Journaux, Kconfig, Tests, Firmware, Mobile, Reseau, Telephones, Trunk SIP, Notebooks, Wiki, Infos, Installation")
     a = ap.parse_args()
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     GLib.set_prgname("osmo-ms-pont.py")

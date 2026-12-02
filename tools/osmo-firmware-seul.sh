@@ -1,0 +1,193 @@
+#!/usr/bin/env bash
+# osmo-firmware-seul.sh - ONE osmocom-bb firmware ALONE on one more emulated Calypso,
+# next to the running bench (the "Firmware" tab of osmo-gtk, tools/osmo-ms-pont.py).
+#
+# It does what `banc-rssi` does (scripts/osmo-banc-aliases.sh), for any firmware on
+# the disk: INSTANCE 4 of /opt/GSM/c54x_exe/run.sh (its own /dev/shm/calypso4, RUNDIR
+# /tmp/c54x-pont4, BSP udp 6762), steps 1-3 only (c54x_exe, qosmo, osmocon: neither
+# mobile nor bridge), and the AIR (pont/air.py) towards instance 1 on the ARFCN of
+# the radio plan, unless a classic BTS runs (pont_dsp.py alive: the downlink then
+# comes through the bridge copy). Instances 1-3 of the bench are never touched, and
+# banc-stop / start-native.sh --stop spare instance 4.
+#
+#   osmo-firmware-seul.sh liste                 one line per ELF of $BOARDS/<model>/:
+#                                               model<TAB>app<TAB>variant<TAB>path<TAB>oui|non<TAB>note
+#                                               (oui: start can run it; note: why not, or a warning)
+#   osmo-firmware-seul.sh start MODEL FILE.elf  (root) stops what runs in instance 4, then starts it
+#   osmo-firmware-seul.sh stop                  (root) = banc-rssi --stop
+#   osmo-firmware-seul.sh status                state of instance 4, without root
+#   the screen: /usr/bin/python3 tools/osmo-c123-gtk.py --instance 4   (alias c123-3)
+#
+# WHAT run.sh CAN RUN, unmodified:
+#   - FIRMWARE_APP=<app> only takes board/compal_e88/<app>.highram.elf (run.sh:
+#     FIRMWARE_ELF="$_FW/$FIRMWARE_APP.highram.elf"): one call, steps 4 and 5 skip
+#     the mobile and the bridge by themselves. Used for those files.
+#   - any other *.highram*.elf (another board, layer1.highram.gprs.elf): FIRMWARE_ELF=<path>
+#     alone would start the mobile (step 4 only stands down for FIRMWARE_APP), so the
+#     steps are called one by one: --step 1, 2, 3, then --step a (the air) if AIR=1.
+#     qosmo emulates the C123 hardware (compal_e88): the screen and the keypad of
+#     another board are not emulated, the firmware runs blind.
+#   - compalram, e88loader, e88flash, mtkram: NOT runnable. Step 3 always loads
+#     the .bin with `osmocon -m romload` (the Calypso ROM loader, high RAM); these
+#     variants are linked for the Compal loader (osmocon -m c123xor / c155...) or for
+#     the flash, and run.sh has no variable for the osmocon mode nor for an osmocom-bb
+#     flash image (FIRMWARE_FLASH is the Magnetite setup: ti925t, C139 screen, rvinterf).
+#
+# Variables: GSM_ROOT, FIRMWARE_BOARDS (the board/ directory), RUN_SH, OSMO_FW_INSTANCE (4),
+#   AIR (forced 0|1), CALYPSO_AIR_NIVEAUX (1), CALYPSO_FAUX_AIR (ARFCN of the radio plan).
+set -u
+GSM_ROOT="${GSM_ROOT:-/opt/GSM}"
+BOARDS="${FIRMWARE_BOARDS:-$GSM_ROOT/firmware/board}"
+RUN_SH="${RUN_SH:-$GSM_ROOT/c54x_exe/run.sh}"
+INST="${OSMO_FW_INSTANCE:-4}"
+RUNDIR_I="/tmp/c54x-pont$INST"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+APP_BOARD=compal_e88          # the only board FIRMWARE_APP knows (run.sh _FW)
+
+dire()  { printf '[firmware seul] %s\n' "$*"; }
+rater() { printf '[firmware seul] ECHEC : %s\n' "$*" >&2; exit 1; }
+
+# decouper FILE.elf -> APP (up to the first dot) and VARIANTE (the rest, without .elf)
+decouper() {
+    local n="${1%.elf}"
+    APP="${n%%.*}"
+    VARIANTE="${n#*.}"
+    [ "$VARIANTE" = "$n" ] && VARIANTE=""
+}
+
+# classer MODEL FILE.elf -> MODE (app | elf | non) and NOTE (shown to the user)
+classer() {
+    local modele="$1" fichier="$2" chemin="$BOARDS/$1/$2"
+    decouper "$fichier"
+    MODE=non; NOTE=""
+    case "$VARIANTE" in
+        highram|highram.*)
+            if [ ! -r "${chemin%.elf}.bin" ]; then
+                NOTE="image ${fichier%.elf}.bin absente a cote du .elf (osmocon charge le .bin)"
+            elif [ "$modele" = "$APP_BOARD" ] && [ "$VARIANTE" = highram ]; then
+                MODE=app
+            else
+                MODE=elf
+                [ "$modele" != "$APP_BOARD" ] && NOTE="le banc emule le materiel du C123 ($APP_BOARD) : ecran et clavier de ce modele non garantis"
+            fi ;;
+        compalram)
+            NOTE="variante compalram : faite pour le chargeur Compal du telephone, le banc ne charge qu en romload (highram)" ;;
+        e88loader|e88flash)
+            NOTE="variante $VARIANTE : image pour la flash du telephone, le banc ne charge qu en RAM (highram)" ;;
+        *)
+            NOTE="variante ${VARIANTE:-inconnue} : le banc ne charge que les .highram (romload du Calypso)" ;;
+    esac
+}
+
+lister() {
+    local d f modele
+    [ -d "$BOARDS" ] || rater "dossier des firmwares absent : $BOARDS"
+    for d in "$BOARDS"/*/; do
+        modele="$(basename "$d")"
+        for f in "$d"*.elf; do
+            [ -f "$f" ] || continue
+            classer "$modele" "$(basename "$f")"
+            printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$modele" "$APP" "$VARIANTE" "$f" \
+                "$([ "$MODE" = non ] && echo non || echo oui)" "$NOTE"
+        done
+    done
+}
+
+# pid of step $1 of the instance if it lives (root or not: /proc, not kill -0)
+pid_vivant() {
+    local p
+    p="$(cat "$RUNDIR_I/$1.pid" 2>/dev/null)" || return 1
+    case "$p" in ''|*[!0-9]*) return 1 ;; esac
+    [ -d "/proc/$p" ] && echo "$p"
+}
+
+en_marche() { pid_vivant dsp >/dev/null || pid_vivant qemu >/dev/null || pid_vivant osmocon >/dev/null; }
+
+# the ELF the running QEMU was given (-kernel), read from its command line
+elf_en_cours() {
+    local p; p="$(pid_vivant qemu)" || return 1
+    tr '\0' '\n' < "/proc/$p/cmdline" 2>/dev/null | grep -A1 -x -e -kernel | tail -n 1
+}
+
+etat() {
+    local n p elf
+    if en_marche; then
+        elf="$(elf_en_cours)"
+        if [ -n "$elf" ]; then
+            elf="$(readlink -f "$elf" 2>/dev/null || echo "$elf")"
+            dire "en marche : $(basename "$(dirname "$elf")") $(basename "$elf") (instance $INST)"
+        else
+            dire "en marche (instance $INST)"
+        fi
+    else
+        dire "arrete (instance $INST)"
+    fi
+    for n in dsp qemu osmocon air; do
+        if p="$(pid_vivant "$n")"; then printf '  %-8s pid %s\n' "$n" "$p"
+        else printf '  %-8s arrete\n' "$n"; fi
+    done
+    if pid_vivant air >/dev/null; then echo "  sur l air du banc (pont/air.py, vers l instance 1)"
+    elif en_marche; then echo "  sans air.py (BTS classique : copie du pont ; ou AIR=0)"; fi
+    en_marche && echo "  journaux : $RUNDIR_I/*.log ; ecran : /usr/bin/python3 $HERE/osmo-c123-gtk.py --instance $INST"
+    return 0
+}
+
+racine() { [ "$(id -u)" = 0 ] || rater "$1 demande root (sudo $0 $1 ...) : run.sh isole l instance dans son /dev/shm"; }
+
+# run.sh in the environment of banc-rssi (instance 4, MODE=dsp, air, realistic levels),
+# without what a caller's environment could leave from another setup
+run_sh() {   # run_sh VAR=value... -- run.sh arguments
+    local vars=()
+    while [ "$#" -gt 0 ] && [ "$1" != -- ]; do vars+=("$1"); shift; done
+    [ "$#" -gt 0 ] && shift
+    env -u FIRMWARE_APP -u FIRMWARE_ELF -u FIRMWARE_BIN -u FIRMWARE_FLASH \
+        INSTANCE="$INST" MODE=dsp OSMO_TRX=0 ${vars[@]+"${vars[@]}"} bash "$RUN_SH" "$@"
+}
+
+arreter() {
+    [ -r "$RUN_SH" ] || rater "run.sh absent : $RUN_SH"
+    run_sh -- --stop
+}
+
+demarrer() {
+    local modele="${1:-}" fichier="${2:-}" chemin air arfcn e
+    [ -n "$modele" ] && [ -n "$fichier" ] || rater "usage : $0 start MODELE FICHIER.elf (voir : $0 liste)"
+    case "$modele$fichier" in */*) rater "MODELE et FICHIER sont des noms, sans chemin (voir : $0 liste)" ;; esac
+    chemin="$BOARDS/$modele/$fichier"
+    [ -f "$chemin" ] || rater "firmware absent : $chemin"
+    [ -r "$RUN_SH" ] || rater "run.sh absent : $RUN_SH"
+    classer "$modele" "$fichier"
+    [ "$MODE" = non ] && { printf '[firmware seul] NON LANCABLE : %s %s : %s\n' "$modele" "$fichier" "$NOTE" >&2; exit 3; }
+    if en_marche; then
+        dire "un firmware tourne deja dans l instance $INST : arret d abord"
+        arreter
+    fi
+    # as banc-rssi: the air, unless a classic BTS runs (pont_dsp.py); the ARFCN of the radio plan
+    air=1; pgrep -f 'pont/pont_dsp\.py' >/dev/null && air=0
+    air="${AIR:-$air}"
+    arfcn="$( . /etc/osmocom/radio-plan.env 2>/dev/null; echo "${PLAN_ARFCN:-}")"
+    local commun=("AIR=$air" "CALYPSO_AIR_NIVEAUX=${CALYPSO_AIR_NIVEAUX:-1}" "CALYPSO_FAUX_AIR=${CALYPSO_FAUX_AIR:-$arfcn}")
+    dire "$modele $fichier : instance $INST, $([ "$air" = 1 ] && echo "sur l air du banc" || echo "sans air.py (BTS classique ou AIR=0)"), ARFCN ${CALYPSO_FAUX_AIR:-${arfcn:-?}}"
+    [ -n "$NOTE" ] && dire "attention : $NOTE"
+    if [ "$MODE" = app ]; then
+        # exactly banc-rssi, with the chosen application
+        run_sh "FIRMWARE_APP=$APP" "${commun[@]}" -- \
+            || { dire "le lancement a echoue : nettoyage de l instance $INST"; arreter; exit 1; }
+    else
+        # FIRMWARE_ELF, step by step: without FIRMWARE_APP the full run would start the mobile
+        for e in 1 2 3 $([ "$air" = 1 ] && echo a); do
+            run_sh "FIRMWARE_ELF=$chemin" "${commun[@]}" -- --step "$e" \
+                || { dire "l etape $e a echoue : nettoyage de l instance $INST"; arreter; exit 1; }
+        done
+    fi
+    dire "lance. Ecran : /usr/bin/python3 $HERE/osmo-c123-gtk.py --instance $INST ; arret : $0 stop"
+}
+
+case "${1:-}" in
+    liste|list)   lister ;;
+    start)        racine start; demarrer "${2:-}" "${3:-}" ;;
+    stop)         racine stop; arreter; dire "arrete (instance $INST)" ;;
+    status|etat)  etat ;;
+    -h|--help|"") sed -n '2,19p' "$0" ;;
+    *)            rater "commande inconnue : $1 (liste | start MODELE FICHIER.elf | stop | status)" ;;
+esac

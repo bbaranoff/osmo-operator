@@ -248,6 +248,17 @@ done
 if [ "$BOOT" = "1" ]; then
     exec >>/opt/log/osmo-update.log 2>&1
     echo "===== osmo-update (boot) $(date '+%F %T') ====="
+    # The unit starts with network.target: on Wi-Fi the default route comes
+    # 10 to 60 s later, and every fetch said « fetch impossible » at every
+    # boot. Wait for a default route (3 minutes at most; the unit is
+    # Type=exec, nothing waits for it), then go on either way.
+    _w=0
+    while [ "$_w" -lt 180 ] && ! ip route show default 2>/dev/null | grep -q . \
+          && ! ip -6 route show default 2>/dev/null | grep -q .; do
+        sleep 3; _w=$((_w + 3))
+    done
+    if [ "$_w" -ge 180 ]; then echo "  pas de route par defaut apres 180 s - essai quand meme"
+    elif [ "$_w" -gt 0 ]; then echo "  route par defaut apres ${_w} s"; fi
 fi
 
 [ "$(id -u)" -eq 0 ] || { echo "Root requis." >&2; exit 1; }
@@ -371,17 +382,19 @@ exit $rc
 OSMOUPD
 chmod +x "$ROOTFS/usr/local/bin/osmo-update"
 
-# At boot: after the network, without blocking it. Type=oneshot and an
-# ExecStart that always exits 0 in --boot mode, so an offline machine boots
-# the same.
+# At boot: after the network, without blocking it. Type=exec (NOT oneshot):
+# osmo-update --boot waits up to 3 minutes for a default route, and a oneshot
+# would hold multi-user.target for that long on a machine without network.
+# It always exits 0 in --boot mode, so an offline machine boots the same.
 cat > "$ROOTFS/etc/systemd/system/osmo-update.service" <<'EOF'
 [Unit]
 Description=osmo-operator - mise a jour des depots embarques (git, en place)
-# network.target is enough: the default route may come later, which
-# osmo-update --boot tolerates. No network-online.target (boot delay).
+# network.target only: network-online.target is immediate here (the
+# wait-online units are masked, 80-chroot.d/63-session.sh). The default route
+# comes later: osmo-update --boot waits for it itself.
 After=network.target
 [Service]
-Type=oneshot
+Type=exec
 RemainAfterExit=yes
 ExecStart=/usr/local/bin/osmo-update --boot
 [Install]

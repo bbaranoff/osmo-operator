@@ -11,6 +11,7 @@
 #   osmo_qr.png(m, "/tmp/invitation.png")                  # a PNG file
 #
 #   python3 osmo_qr.py "some text" [file.png]
+#   printf '%s\n' "a secret" | python3 osmo_qr.py - [file.png]
 #
 # What it does: byte mode (UTF-8), error correction level M, versions 1 to 10
 # (213 bytes at most - an invitation link is about 80), the eight masks with
@@ -305,7 +306,8 @@ def png(m, fichier, module=10, marge=4):
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         sys.exit("usage : osmo_qr.py TEXTE [fichier.png]")
-    _m = matrice(sys.argv[1])
+    # « - » : the text comes on stdin (a secret must not sit in /proc/<pid>/cmdline)
+    _m = matrice(sys.stdin.readline().rstrip("\r\n") if sys.argv[1] == "-" else sys.argv[1])
     print(texte(_m))
     if len(sys.argv) > 2:
         png(_m, sys.argv[2])

@@ -189,6 +189,34 @@ installer_network_monitor() {
         echo "  ATTENTION : network-monitor non installe (reseau de la VM ?) - nouvel essai au prochain demarrage"
     fi
 }
+# THE BENCH'S ON/OFF SWITCH, IN THE PHONE. Two icons, « Banc 2G : allumer »
+# and « Banc 2G : eteindre »: each one asks the host's switch
+# (osmo-banc-bouton, given to the guest as http://10.0.2.100/ by QEMU) and
+# says what it answered. That is all the phone can do to the host. Put at
+# every start: the phone's disk is read-only (nothing done in it is kept).
+bouton_banc() {
+    ssh_vm "echo $PASS | sudo -S -p '' sh -c '
+        cat > /usr/local/bin/osmo-banc-2g <<\"EOS\"
+#!/bin/sh
+# osmo-banc-2g on|off : the 2G bench of the host, through its switch
+u=http://10.0.2.100
+case \"\$1\" in
+    on)  t=\"Le reseau 2G demarre (une minute).\" ;;
+    off) t=\"Le reseau 2G s arrete.\" ;;
+    *)   exit 2 ;;
+esac
+if wget -q -T 8 -O /dev/null --post-data= \"\$u/\$1\" 2>/dev/null; then :; else t=\"Le banc ne repond pas.\"; fi
+command -v notify-send >/dev/null 2>&1 && notify-send \"Banc 2G\" \"\$t\" || echo \"\$t\"
+EOS
+        chmod 755 /usr/local/bin/osmo-banc-2g
+        mkdir -p /usr/local/share/applications
+        printf \"[Desktop Entry]\\nType=Application\\nName=Banc 2G : allumer\\nComment=Demarre le reseau 2G du banc\\nExec=/usr/local/bin/osmo-banc-2g on\\nIcon=network-cellular-signal-excellent\\nTerminal=false\\nCategories=Network;\\n\" > /usr/local/share/applications/osmo-banc-2g-on.desktop
+        printf \"[Desktop Entry]\\nType=Application\\nName=Banc 2G : eteindre\\nComment=Arrete le reseau 2G du banc\\nExec=/usr/local/bin/osmo-banc-2g off\\nIcon=network-cellular-offline\\nTerminal=false\\nCategories=Network;\\n\" > /usr/local/share/applications/osmo-banc-2g-off.desktop
+        '" >/dev/null 2>&1 \
+        && echo "  banc 2G : icones « allumer » et « eteindre » posees dans la VM" \
+        || echo "  ATTENTION : icones du banc 2G non posees dans la VM"
+}
+bouton_banc
 installer_network_monitor
 if [ "${1:-}" = "--voix" ] || [ "${1:-}" = "voix" ]; then voix; exit 0; fi
 

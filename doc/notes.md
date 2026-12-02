@@ -1,0 +1,182 @@
+# Notes de travail — v0.2-2
+
+État au 2 décembre 2026. **Rien de ce qui suit n'a tourné sur une ISO reconstruite.**
+Ce qui a été réellement essayé est marqué « essayé » ; tout le reste est écrit et
+vérifié en syntaxe seulement (`bash -n`, `py_compile`, YAML).
+
+## 1. Schémas
+
+### 1.1 Le démarrage du banc, en trois phases
+
+```
+ start.sh  (= telephone rouge du dock, osmo-banc.service)
+ ├── PHASE 1  COEUR     start_core.sh   HLR MSC BSC STP MGW SGSN GGSN Asterisk
+ │                                      (run.sh de qosmo, sans la chaine Calypso)
+ ├── PHASE 2  RADIO     start_ran.sh    le Calypso emule qui EST la radio de la BTS
+ │                                      (c54x_exe/run.sh, instance 1, --bts)
+ ├── PHASE 3  MOBILE    start_ms.sh     le telephone emule (instance 2, par l air)
+ └── en plus            add_ms.sh       un telephone de plus (instances 5..12)
+
+ arret : chacun le sien, ce qui est EN DESSOUS continue
+   add_ms.sh --stop     les telephones ajoutes        -> mobile, radio, coeur restent
+   start_ms.sh --stop   le mobile                     -> radio, coeur restent
+   start_ran.sh --stop  la radio (et le mobile qui en depend : c54x_exe/run.sh
+                        --stop de l instance 1 emporte les instances 2 et 3)
+                                                      -> coeur reste
+   start_core.sh --stop le coeur                      -> la chaine n est pas touchee
+   start.sh --stop      tout
+```
+
+BTS classique (osmo-bts-trx + pont, sans `--bts`) : la radio fait partie du cœur ;
+`start_ran.sh` n'a rien à lancer et le dit, `start_ms.sh` lance le mobile et son pont
+(instance 1).
+
+### 1.2 Qui est qui sur l'air
+
+```
+ instance 1   la radio de la BTS (--bts)      /tmp/c54x-pont      ecran : c123
+ instance 2   le mobile du banc               /tmp/c54x-pont2     c123-1
+ instance 3   la 2e radio (TS1)               /tmp/c54x-pont3     c123-2
+ instance 4   le firmware seul (rssi...)      /tmp/c54x-pont4     c123-3   osmo-firmware-seul.sh
+ instances 5..12  les telephones ajoutes      /tmp/c54x-pontN              osmo-ms-ajouter.sh
+ Magnetite C139   /dev/shm/magnetite                                       magnetite-c139.sh
+
+            anneau TX (bursts emis)                 UDP vers le BSP (bursts recus)
+ radio (1) ───────────────► air.py du telephone N ───────────────► telephone N
+ radio (1) ◄─────────────── air.py du telephone N ◄─────────────── telephone N
+ un air.py PAR telephone ; tous lisent l anneau de la radio, tous lui ecrivent.
+
+ telephone N (N >= 5) : IMSI 001 01 0001 00000N · Ki ...dd <N> 01
+                        numero = noeud*100000 + 100 + N · abonne cree dans le HLR
+```
+
+### 1.3 Le téléphone postmarketOS (VM)
+
+```
+ osmo-pmos-qemu [smartphone|tablette|bureau]
+   OSMO_PMOS_UI=phosh  -> ~/.config/pmbootstrap_v3.cfg        image qemu-amd64.img.zst
+   OSMO_PMOS_UI=xfce4  -> ~/.config/pmbootstrap_v3-xfce4.cfg  image qemu-amd64-xfce4.img.zst
+        │
+        ▼  pmbootstrap qemu --host-qemu   (patch du banc, re-applique si sa somme change)
+   QEMU hote + OVMF DE L HOTE (/usr/share/OVMF/OVMF_CODE_4M.fd) + NVRAM neuve
+        ├─ -snapshot (OSMO_PMOS_RO=1) : rien n est garde ; ecritures dans /dev/shm
+        ├─ virtio-vga-gl + SDL gl
+        ├─ reseau slirp : ssh 2222 ; 10.0.2.100:80 -> bouton du banc 2G (si le service ecoute)
+        │                 kiosque : restrict=on (rien d autre de l hote)
+        └─ modem du banc (ttyS1) + carte son
+   osmo-pmos-setup : modem, voix, Network Monitor, icones « Banc 2G : allumer / eteindre »
+```
+
+Cause de « Display output is not active. » sur Radeon (**essayé**, image copiée, rien gardé) :
+
+| firmware | variables | résultat |
+|---|---|---|
+| OVMF du chroot Alpine | celles de la machine | aucun démarrage en 56 s |
+| OVMF du chroot Alpine | neuves | aucun démarrage en 56 s |
+| **OVMF de l'hôte** | neuves | invite de connexion en 6 s |
+
+Lancé ensuite pour de vrai avec le lanceur du dépôt et un pmbootstrap corrigé : SSH en
+12 s, KVM, écran actif, Phosh.
+
+### 1.4 Mode utilisateur
+
+```
+ GRUB ── osmo.mode=user osmo.pmos=phosh  -> compte « user »   (verrouille)   smartphone, droit, centre
+      └─ osmo.mode=user osmo.pmos=xfce4  -> compte « bureau » (mdp osmo)     bureau XFCE, plein ecran
+ GDM (autologin) -> osmo-user-session -> ecran d attente -> osmo-mode-user-vm -> VM plein ecran
+ home des deux comptes : a root, lecture seule ; /home chiffre : ferme ; pas de console, pas de ssh,
+ pas de page de reglages ; reseau de la VM : rien de l hote sauf le bouton du banc 2G
+```
+
+Un confort, pas une barrière, tant que GRUB n'est pas verrouillé.
+
+### 1.5 WAN (WireGuard) par invitation
+
+```
+ HUB 10.99.0.1 (par defaut)                         AUTRE NOEUD
+ osmo-gtk > Reseau > « Inviter un noeud... »        osmo-gtk > Reseau > « Ouvrir une invitation... »
+   wg inviter [N] [adresse publique] FICHIER  ───►    wg importer FICHIER
+   (accepte 10.99.0.N, ecrit SA configuration)       (tunnel monte, rien a taper)
+        fichier = configuration wg-quick complete, AVEC la cle privee du noeud :
+        un fichier par noeud, a remettre comme un mot de passe
+ reglage a la main : wg regler ADRESSE [PORT]  (cle privee par OSMO_WG_CLE ou stdin)
+ demarrage du banc : osmo-banc-args.sh wan N [HUB] | lora 1|2 [PORT]  -> OSMO_BANC_ARGS
+```
+
+### 1.6 osmo-gtk
+
+```
+ barre du haut : [Demarrage complet] [Arreter = TOUT] [Chaine seule] [Arreter la chaine]
+ onglets : Air · Core · L23 · Journaux · Kconfig · Tests · Firmware · Mobile · Reseau · Telephones · ...
+   Firmware : modele + firmware (lus dans /opt/GSM/firmware/board), instance 4 ; Magnetite (installer si absent)
+   Mobile   : « Ajouter un telephone » ; a gauche le C123 / C139 avec son ecran, a droite osmocon
+   Reseau   : encart WAN (adresse, port, cles, invitation), encart LoRa (noeud, port serie)
+```
+
+## 2. Fait
+
+| Sujet | Fichiers | Essayé ? |
+|---|---|---|
+| pmOS Radeon : patch re-appliqué par somme de contrôle | `tools/osmo-pmos-install.sh`, `tools/osmo-pmos-build.sh` | cause et correctif essayés hors installation |
+| pmOS : lecture seule, bouton 2G, réseau du kiosque | `patches/pmbootstrap-osmo-bench-qemu.patch`, `tools/osmo-pmos-qemu.sh`, `tools/osmo-banc-bouton.py` | lancement essayé ; bouton et kiosque non |
+| pmOS : deux interfaces (Phosh, XFCE) | `tools/osmo-pmos-*.sh`, `iso_modules/88-lte-pmos.sh` | non (pas d'image XFCE) |
+| Mode utilisateur à deux entrées, deux comptes | `iso_modules/84-mode-user.sh`, `iso_modules/90-iso.sh`, `configs/crypthome/unlock-home` | non |
+| Plymouth « travelling » (film système solaire), neuralyseur | `configs/plymouth/travelling/`, `iso_modules/86-finitions.sh`, `tools/plymouth-installer.sh` | rendu des images seulement |
+| Clé de la boîte dans l'empreinte, TOTP, PAM | `configs/crypthome/*`, `iso_modules/84-comptes.sh` | TOTP : vecteur RFC |
+| WireGuard par invitation, réglage à la main | `tools/osmo-wg.sh`, `scripts/osmo-wg-profile.sh` | non |
+| Options WAN / LoRa du banc | `tools/osmo-banc-args.sh` | lecture / écriture sur un fichier d'essai |
+| Firmware seul, Magnetite | `tools/osmo-firmware-seul.sh`, `tools/osmo-ms-pont.py` | `liste`, `status` |
+| Un téléphone de plus | `tools/osmo-ms-ajouter.sh`, `add_ms.sh` | `liste` |
+| Téléphone intégrable dans une autre fenêtre | `tools/osmo-c123-gtk.py --plug` | non |
+| Onglets Mobile et Reseau, arrêt général, arrêt de la chaîne | `tools/osmo-ms-pont.py` | compile ; fenêtre jamais ouverte |
+| Démarrage en trois phases | `start_core.sh`, `start_ran.sh`, `start_ms.sh`, `scripts/start-phase.sh`, `startup_scripts/1[034]-*.sh` | non |
+| Workflows : image pmOS, option XFCE, v0.2-2, release | `.github/workflows/` | YAML valide |
+
+## 3. À faire
+
+Dans l'ordre.
+
+1. **Sur le banc** : `sudo tools/osmo-pmos-install.sh --layout --launchers` (le pmbootstrap
+   installé porte encore l'ancien patch : c'est pour cela que le lanceur du bureau affiche
+   « Display output is not active. »).
+2. **Image XFCE** : workflow « Build image postmarketOS » (`ui=xfce4`), ou « Release v0.2-2 »
+   qui l'enchaîne avec les ISO. Premier passage = premier essai du workflow.
+3. **Essayer l'ISO**, live puis installée : les deux entrées du mode utilisateur, le bouton
+   2G depuis le téléphone, Plymouth, le neuralyseur, `osmo-ssh`.
+4. **Essayer les trois phases** : `start_core.sh`, `start_ran.sh`, `start_ms.sh`, puis chaque
+   `--stop` en vérifiant que ce qui est en dessous tourne encore. À surveiller :
+   `startup_scripts/13-adresses.sh` fait d'autres préparatifs (socket PCU, NAT, tableau de
+   bord) à chaque phase ; ils sont censés être rejouables, ce n'est pas vérifié.
+5. **Essayer un téléphone ajouté** (`add_ms.sh`) : inscription, puis un appel pendant que le
+   mobile du banc est lui aussi en appel. Chaque `air.py` lit les ASSIGNMENT COMMAND de la
+   cellule : deux téléphones en TCH en même temps peuvent se gêner.
+6. **Essayer l'onglet Mobile** : le téléphone intégré (Gtk.Socket / `--plug`) n'a jamais été
+   affiché ; l'échelle (`--scale 0.62`) est une estimation.
+7. **Plymouth sur le système installé** : `sudo tools/plymouth-installer.sh`, quand la racine
+   en RAM a de la place (l'initramfs change : resceller ensuite, `osmo-tpm sceller`).
+8. **GRUB** : décider s'il est verrouillé (sans cela le mode utilisateur se contourne au menu).
+
+### Demandé, pas fait : hors de ce dépôt
+
+Ces trois points touchent `/opt/GSM/qosmo` et `/opt/GSM/c54x_exe`, deux autres dépôts.
+
+- **Le `run.sh` de qosmo ne lance que qosmo, celui du DSP que le DSP.** Aujourd'hui
+  `c54x_exe/run.sh` enchaîne DSP, QEMU, osmocon, mobile, pont ou air, et son `--stop` de
+  l'instance 1 emporte les instances 2 et 3 (lignes ~995-1001) ; le `run.sh` de qosmo monte
+  le cœur. Ici, seul l'appelant a été découpé (`OSMO_PHASE`). Il resterait à sortir de
+  `c54x_exe/run.sh` les étapes 2 à 5 (QEMU → qosmo, osmocon/mobile/pont → osmo-operator).
+- **Variables d'environnement séparées par dépôt** (osmo-operator, qosmo, c54x_exe) : elles
+  sont mêlées dans `startup_scripts/14-demarrage.sh` (`CALYPSO_*`, `PONT_*`, `INSNS`,
+  `LOCKSTEP`, `BANC_*`, `OSMO_*`) et exportées en bloc. Proposition : trois fichiers
+  (`/etc/default/osmo-banc`, `qosmo.env`, `c54x.env`), chacun lu par son seul `run.sh`, et
+  un préfixe par dépôt.
+- **Firmwares non highram** (compalram, e88loader, mtkram) : `c54x_exe/run.sh` ligne ~553 a
+  le mode d'osmocon en dur (`-m romload`) ; ligne ~124 `FIRMWARE_APP` ne connaît que
+  `compal_e88/<app>.highram.elf`.
+
+### Choix faits, à confirmer
+
+- « Démarrage complet » et « Arrêter » d'osmo-gtk ne touchent pas la 4G (elle a son icône).
+- Les trois scripts de phase prennent `--bts` par défaut quand ni la ligne de commande ni
+  `/etc/default/osmo-banc` ne donnent d'options.
+- La zone d'écoute de WireGuard est un port : WireGuard n'écoute pas sur une adresse choisie.

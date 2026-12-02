@@ -1,7 +1,18 @@
 # 13-adresses.sh - part of start.sh (pre-start stop, PCU socket, APN NAT,
 # private addresses, dashboard, node sheet, oFono modem, SAP)
 # Sourced by start.sh in the main shell: same order, same variables.
-if [ "$DRY" -eq 0 ] && [ "${CALYPSO_NO_AUTOSTOP:-0}" != 1 ]; then
+# [2026-12-02] OSMO_PHASE (start_core.sh / start_ran.sh / start_ms.sh): a
+# phase only clears ITS OWN perimeter before starting - the radio and the
+# mobile leave the core alone, and the core restarted alone leaves the chain
+# to its owner. Without a phase (start.sh): everything, as before.
+if [ "$DRY" -eq 0 ] && [ "${CALYPSO_NO_AUTOSTOP:-0}" != 1 ] && [ "${OSMO_PHASE:-tout}" != tout ]; then
+    if [ "$OSMO_PHASE" = core ]; then
+        say_begin "Arret du coeur avant demarrage"
+        bash "$RUN_SH" --stop --profile "$CALYPSO_PROFILE" >/dev/null 2>&1 || true
+        say_end " OK " "$C_OK" "Arret du coeur avant demarrage" "la radio et le mobile ne sont pas touches"
+    fi
+fi
+if [ "$DRY" -eq 0 ] && [ "${CALYPSO_NO_AUTOSTOP:-0}" != 1 ] && [ "${OSMO_PHASE:-tout}" = tout ]; then
     say_begin "Arret de la pile avant demarrage"
     banc_dsp_arreter >/dev/null 2>&1 || true
     banc_dsp_arreter_instances

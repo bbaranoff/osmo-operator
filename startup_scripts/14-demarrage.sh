@@ -127,6 +127,68 @@ if [ "$DSP_BANC" = 1 ]; then
         done
     fi
     unset _cfg_pont _arfcn_pont _sim_src _k _l
+    # ── [2026-12-02] THE THREE PHASES, SAID. The full start (the red phone of
+    # the dock, osmo-banc.service) is the same three steps as start_core.sh,
+    # start_ran.sh and start_ms.sh, one after the other: each is announced by
+    # a banner in the launch window and in the journal. « sur », not a slash:
+    # the progress bar of the window reads the [n/m] markers of run.sh.
+    phase_dire() {   # phase_dire N "TITLE" "what it brings up"
+        printf '\n%s══════ PHASE %s sur 3 : %s ══════%s\n       %s\n' "${C_OK:-}" "$1" "$2" "${C_Z:-}" "$3"
+    }
+    # ── [2026-12-02] ONE PHASE ONLY (OSMO_PHASE=core|ran|ms: start_core.sh,
+    # start_ran.sh, start_ms.sh). The same environment as the full start, set
+    # above; then only that perimeter is launched, and nothing below it is
+    # touched: the radio needs the core, the mobile needs the radio.
+    #   core  the network (run.sh of the fork, without the Calypso chain)
+    #   ran   --bts: the Calypso that IS the radio of the BTS (instance 1).
+    #         Classic BTS (osmo-bts-trx + bridge): the radio belongs to the
+    #         core, there is nothing to start here.
+    #   ms    --bts: the mobile over the air (instance 2). Classic BTS: the
+    #         mobile and its bridge (instance 1).
+    if [ "${OSMO_PHASE:-tout}" != tout ]; then
+        case "$OSMO_PHASE" in
+            core)
+                phase_dire 1 "COEUR DE RESEAU" "HLR, MSC, BSC, STP, MGW, SGSN, GGSN, Asterisk (start_core.sh)"
+                audio_start
+                say_begin "Coeur de reseau (sans $DSP_MODULES_RETIRES)"
+                if ! env CALYPSO_PROFILE="$CALYPSO_PROFILE" bash "$RUN_SH" "${RUN_ARGS[@]}"; then
+                    say_end " KO " "$C_KO" "Coeur de reseau" "le plan du fork a echoue"
+                    exit 1
+                fi
+                banc_apres_lancement
+                say_end " OK " "$C_OK" "Coeur de reseau" "profil=$CALYPSO_PROFILE ; ensuite : start_ran.sh puis start_ms.sh"
+                exit 0 ;;
+            ran)
+                if [ "${OSMO_TRX:-0}" != 1 ]; then
+                    say_begin "Radio"
+                    say_end " -- " "$C_DIM" "Radio" "BTS classique : la radio (osmo-bts-trx) fait partie du coeur, rien a lancer ici (--bts pour le Calypso radio)"
+                    exit 0
+                fi
+                phase_dire 2 "RADIO" "le Calypso emule qui est la radio de la BTS (start_ran.sh)"
+                say_begin "Radio (Calypso TRX, instance 1)"
+                bash "$BANC_DSP" || { say_end " KO " "$C_KO" "Radio (Calypso TRX, instance 1)" "voir /tmp/c54x-pont"; exit 1; }
+                say_end " OK " "$C_OK" "Radio (Calypso TRX, instance 1)" "$(trx_ts_desc) ; ensuite : start_ms.sh"
+                exit 0 ;;
+            ms)
+                phase_dire 3 "MOBILE" "le telephone emule : DSP, layer1, mobile (start_ms.sh)"
+                if [ "${OSMO_TRX:-0}" = 1 ]; then
+                    say_begin "Mobile par l'air (instance 2)"
+                    _ok=0
+                    for _i in $(seq 1 "${OSMO_TRX_BTS_ATTENTE:-150}"); do
+                        grep -aq 'BTS MODE: [0-9]* [1-9]' /tmp/c54x-pont/osmocon.log 2>/dev/null && { _ok=1; break; }
+                        sleep 1
+                    done
+                    [ "$_ok" = 1 ] && say_end " OK " "$C_OK" "Mobile par l'air (instance 2)" "radio en mode BTS apres ${_i}s" \
+                        || say_end " !! " "$C_KO" "Mobile par l'air (instance 2)" "la radio n'est pas en mode BTS (start_ran.sh lance ?) ; on lance quand meme"
+                    exec env -u FIRMWARE_ELF -u FIRMWARE_BIN ${FIRMWARE_SRC:+FIRMWARE_ELF="$FIRMWARE_ELF"} \
+                        ${MS_MAGNETITE:+FIRMWARE_FLASH="$MAGNETITE_FLASH"} \
+                        INSTANCE=2 AIR=1 OSMO_TRX=0 ${SAP_DSP_MOBILE_CFG:+MOBILE_CFG="$SAP_DSP_MOBILE_CFG"} bash "$BANC_DSP"
+                fi
+                exec env ${MS_MAGNETITE:+FIRMWARE_FLASH="$MAGNETITE_FLASH"} ${SAP_DSP_MOBILE_CFG:+MOBILE_CFG="$SAP_DSP_MOBILE_CFG"} bash "$BANC_DSP" ;;
+            *)  echo "[start.sh] OSMO_PHASE inconnu : $OSMO_PHASE (core | ran | ms)" >&2; exit 2 ;;
+        esac
+    fi
+    phase_dire 1 "COEUR DE RESEAU" "HLR, MSC, BSC, STP, MGW, SGSN, GGSN, Asterisk (seul : start_core.sh)"
     audio_start
     say_begin "Transmission a run.sh (sans $DSP_MODULES_RETIRES)"
     if ! env CALYPSO_PROFILE="$CALYPSO_PROFILE" bash "$RUN_SH" "${RUN_ARGS[@]}"; then
@@ -147,7 +209,9 @@ if [ "$DSP_BANC" = 1 ]; then
     # "BTS MODE: 7 514" in osmocon.log), instance 2 (the mobile + the air),
     # which takes over.
     if [ "${OSMO_TRX:-0}" = 1 ] && [ "${MS_AIR:-0}" = 1 ]; then
+        phase_dire 2 "RADIO" "le Calypso emule qui est la radio de la BTS (seule : start_ran.sh)"
         bash "$BANC_DSP" || exit 1
+        phase_dire 3 "MOBILE" "le telephone emule, par l air (seul : start_ms.sh ; un de plus : add_ms.sh)"
         say_begin "Mobile par l'air (instance 2)"
         _ok=0
         for _i in $(seq 1 "${OSMO_TRX_BTS_ATTENTE:-150}"); do
@@ -170,6 +234,11 @@ if [ "$DSP_BANC" = 1 ]; then
         exec env -u FIRMWARE_ELF -u FIRMWARE_BIN ${FIRMWARE_SRC:+FIRMWARE_ELF="$FIRMWARE_ELF"} \
             ${MS_MAGNETITE:+FIRMWARE_FLASH="$MAGNETITE_FLASH"} \
             INSTANCE=2 AIR=1 OSMO_TRX=0 ${SAP_DSP_MOBILE_CFG:+MOBILE_CFG="$SAP_DSP_MOBILE_CFG"} bash "$BANC_DSP"
+    fi
+    if [ "${OSMO_TRX:-0}" = 1 ]; then
+        phase_dire 2 "RADIO" "le Calypso emule qui est la radio de la BTS (seule : start_ran.sh) - pas de mobile demande (--ms)"
+    else
+        phase_dire "2 et 3" "RADIO ET MOBILE" "BTS classique : la radio est dans le coeur ; le telephone emule et son pont (seul : start_ms.sh)"
     fi
     exec env ${MS_MAGNETITE:+FIRMWARE_FLASH="$MAGNETITE_FLASH"} ${SAP_DSP_MOBILE_CFG:+MOBILE_CFG="$SAP_DSP_MOBILE_CFG"} bash "$BANC_DSP"
 fi

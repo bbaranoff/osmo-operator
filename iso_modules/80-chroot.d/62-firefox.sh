@@ -30,8 +30,15 @@
     if [ "$COMPOSANT_RC" = 0 ]; then
         _ff_ok=1
         # The UI language follows the keyboard chosen at build time (--kb).
-        composant firefox-l10n net_retry apt-fast install -y $APT_OPTS "firefox-l10n-${OSMO_ISO_KB:-fr}"
-        [ "$COMPOSANT_RC" = 0 ] || echo "  [desktop] firefox-l10n-${OSMO_ISO_KB:-fr} indisponible - interface en anglais"
+        # A keyboard is not a language: us and gb have no language pack (the
+        # interface is English already), and firefox-l10n-us does not exist.
+        case "${OSMO_ISO_KB:-fr}" in
+            us|gb|en*) echo "  [desktop] clavier ${OSMO_ISO_KB} : interface de Firefox en anglais, pas de paquet de langue" ;;
+            *)
+                composant firefox-l10n net_retry apt-fast install -y $APT_OPTS "firefox-l10n-${OSMO_ISO_KB:-fr}"
+                [ "$COMPOSANT_RC" = 0 ] || echo "  [desktop] firefox-l10n-${OSMO_ISO_KB:-fr} indisponible - interface en anglais"
+                ;;
+        esac
     fi
     # ── Start page ──────────────────────────────────────────────────────────
     # Set as a DEFAULT preference (defaults/pref/), not a policy: policies.json

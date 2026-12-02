@@ -15,7 +15,7 @@ index b49aaf7f..a3e307b8 100644
  
  
 diff --git a/pmb/commands/qemu.py b/pmb/commands/qemu.py
-index 72b46c60..d41f8a49 100644
+index 72b46c60..f5a21e8c 100644
 --- a/pmb/commands/qemu.py
 +++ b/pmb/commands/qemu.py
 @@ -61,6 +61,34 @@ def which_qemu(arch: Arch) -> str:
@@ -53,7 +53,7 @@ index 72b46c60..d41f8a49 100644
  def command_qemu(
      config: Config,
      arch: Arch,
-@@ -160,7 +188,12 @@ def command_qemu(
+@@ -160,7 +188,21 @@ def command_qemu(
      else:
          command += ["stdio"]
  
@@ -64,10 +64,19 @@ index 72b46c60..d41f8a49 100644
 +    # fw_cfg boot order, which OVMF honours, puts the disk first.
 +    command += ["-drive", f"file={img_path},format=raw,if=none,id=osmo-root"]
 +    command += ["-device", "virtio-blk-pci,drive=osmo-root,bootindex=0"]
++    # [2026-12-02] READ-ONLY PHONE (OSMO_PMOS_RO=1). -snapshot: every write of
++    # the guest goes to a temporary file that QEMU deletes when it stops; the
++    # image stays the one that was installed, like the bench's own root in
++    # RAM. A phone that was broken, or filled, is whole again at the next
++    # start. OSMO_PMOS_RO=0 (the default here, set to 1 by osmo-pmos-qemu) to
++    # keep what is done in it.
++    if os.environ.get("OSMO_PMOS_RO", "0") == "1":
++        command += ["-snapshot"]
++        logging.info("osmo: read-only phone - nothing done in it is kept (OSMO_PMOS_RO=0 to keep)")
      if img_path_2nd:
          command += ["-drive", f"file={img_path_2nd}" + ",format=raw,if=virtio"]
  
-@@ -169,8 +202,23 @@ def command_qemu(
+@@ -169,8 +211,23 @@ def command_qemu(
      else:
          command += ["-device", "virtio-mouse-pci"]
      command += ["-device", "virtio-keyboard-pci"]
@@ -84,7 +93,7 @@ index 72b46c60..d41f8a49 100644
 +        #   dhcpstart= la premiere IP distribuee -> l'invite est toujours .15
 +        #   dns=       le resolveur interne de QEMU, qui relaie vers l'hote
 +        f"user,id=net,net=10.0.2.0/24,host=10.0.2.2,dhcpstart=10.0.2.15,"
-+        f"dns=10.0.2.3,hostfwd=tcp:127.0.0.1:{port_ssh}-:22",
++        f"dns=10.0.2.3,hostfwd=tcp:127.0.0.1:{port_ssh}-:22" + osmo_net_extra(),
 +    ]
 +    # romfile= drops the card's PXE option ROM. With it, a freshly created
 +    # NVRAM ranks "UEFI PXEv4" ahead of the disk: the firmware runs iPXE,
@@ -93,7 +102,7 @@ index 72b46c60..d41f8a49 100644
  
      # Check that arch is supported by pmb qemu
      if arch not in [
-@@ -200,13 +248,48 @@ def command_qemu(
+@@ -200,13 +257,48 @@ def command_qemu(
          case _:
              pass
  
@@ -144,7 +153,7 @@ index 72b46c60..d41f8a49 100644
              case Arch.riscv64 | Arch.ppc64le | Arch.loongarch64:
                  command += ["-device", "virtio-gpu-pci"]
              case _:
-@@ -221,10 +304,45 @@ def command_qemu(
+@@ -221,10 +313,45 @@ def command_qemu(
                  f"if=pflash,format=raw,readonly=on,file={edk2_chroot}/usr/share/AAVMF/AAVMF_CODE.fd",
              ]
          case Arch.x86_64:
@@ -191,7 +200,7 @@ index 72b46c60..d41f8a49 100644
          case Arch.loongarch64:
              command += [
                  "-drive",
-@@ -243,11 +361,29 @@ def command_qemu(
+@@ -243,11 +370,29 @@ def command_qemu(
  
      # Kernel Virtual Machine (KVM) support
      native = pmb.parse.deviceinfo().arch.is_native()
@@ -222,7 +231,7 @@ index 72b46c60..d41f8a49 100644
  
      if qemu_cpu:
          command += ["-cpu", qemu_cpu]
-@@ -255,6 +391,19 @@ def command_qemu(
+@@ -255,6 +400,19 @@ def command_qemu(
      display = qemu_display
      if display != "none":
          display += ",show-cursor=on,gl=" + ("on" if use_qemu_gl else "off")
@@ -242,7 +251,7 @@ index 72b46c60..d41f8a49 100644
  
      # Separate -show-cursor option is deprecated. If your host qemu fails here,
      # it's old (#1995).
-@@ -264,9 +413,119 @@ def command_qemu(
+@@ -264,9 +422,153 @@ def command_qemu(
      if qemu_audio:
          command += ["-audio", f"{qemu_audio},model=hda"]
  
@@ -251,6 +260,40 @@ index 72b46c60..d41f8a49 100644
      return (command, env)
  
  
++def osmo_net_extra() -> str:
++    """[2026-12-02] What the phone may reach on the HOST, said here.
++
++    QEMU's user network hands the guest every service the host listens to on
++    127.0.0.1 (as 10.0.2.2): the settings page, the databases, anything. Two
++    environment variables decide:
++
++    OSMO_PMOS_BOUTON=<port>   the bench's ON/OFF switch (osmo-banc-bouton, a
++        page that can only start and stop the 2G bench) is given to the guest
++        as http://10.0.2.100/ - one fixed address, whatever the rest.
++    OSMO_PMOS_NET_RESTRICT=1  the kiosk (user mode): « restrict=on » - the
++        guest reaches NOTHING through this card, neither the host nor the
++        Internet (the phone's data goes through its modem, the bench's 4G),
++        except the forwards declared: its ssh from the host, and the switch.
++    """
++    extra = ""
++    bouton = os.environ.get("OSMO_PMOS_BOUTON", "")
++    if bouton.isdigit():
++        # QEMU CONNECTS to the target when it starts and REFUSES TO START if
++        # nobody listens there ("Could not open guest forwarding device"): the
++        # switch is given only when its service answers - a bench without it
++        # still gets its phone.
++        import socket
++        try:
++            socket.create_connection(("127.0.0.1", int(bouton)), timeout=1).close()
++            extra += f",guestfwd=tcp:10.0.2.100:80-tcp:127.0.0.1:{bouton}"
++        except OSError:
++            logging.info(f"osmo: no ON/OFF switch on 127.0.0.1:{bouton} (osmo-banc-bouton.service) - the phone starts without it")
++    if os.environ.get("OSMO_PMOS_NET_RESTRICT", "0") == "1":
++        extra += ",restrict=on"
++        logging.info("osmo: kiosk network - the guest reaches only what is forwarded to it")
++    return extra
++
++
 +def osmo_bench_args(qemu_audio: str | None) -> list[str]:
 +    """Extra devices that put the VM on the osmocom bench: the modem, and the
 +    voice bridge.

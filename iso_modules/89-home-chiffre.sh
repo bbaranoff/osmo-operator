@@ -207,6 +207,10 @@ BIENVENUE
 # the REC screen of a write at shutdown: unimatrix (blue rain), and its red
 # progress bar
 install -m 0755 "$DIR/tools/unimatrix.py"          "$ROOTFS/usr/local/bin/unimatrix"
+# the console font of that rain: the bench's 8x16 with the half-width katakana
+# in it (no font of console-setup has them) - osmo-rec loads it, then puts the
+# console's own font back
+install -D -m 0644 "$DIR/configs/console/osmo-matrix.psf.gz" "$ROOTFS/usr/local/share/osmo-operator/osmo-matrix.psf.gz"
 install -m 0755 "$_CH_SRC/osmo-rec"               "$ROOTFS/usr/local/sbin/osmo-rec"
 install -m 0755 "$_CH_SRC/osmo-valider-session"   "$ROOTFS/usr/local/bin/osmo-valider-session"
 # the « Tout oublier ? » pseudo-neuralyzer (Yes: flash, wiped; No: passphrase).
@@ -296,6 +300,11 @@ if [ -t 1 ] && [ -s /run/osmo-alerte ]; then
 fi
 if [ -t 1 ] && [ -s /run/osmo-alerte-copie ]; then
     printf '\033[1;31m%s\033[0m\n' "!!! BOITE NOIRE NON COPIEE AILLEURS : $(cat /run/osmo-alerte-copie) (sudo osmo-diffs envoyer) !!!"
+fi
+# the checkpoint of the session (osmo-point.timer) could not be kept: the box
+# holds an OLD state of this session (osmo-racine-live, point_alerte)
+if [ -t 1 ] && [ -s /run/osmo-alerte-point ]; then
+    printf '\033[1;31m%s\033[0m\n' "!!! POINT DE CONTROLE EN ECHEC : $(cat /run/osmo-alerte-point) (valider la session, ou OSMO_ATTENTE_MAX_MO) !!!"
 fi
 PROFIL
 chmod 0644 "$ROOTFS/etc/profile.d/98-osmo-session.sh"

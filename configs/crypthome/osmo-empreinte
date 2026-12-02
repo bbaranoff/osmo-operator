@@ -163,6 +163,34 @@ TEST = os.environ.get("OSMO_DIFFS_SANS_MONTAGE") == "1"
 EXCLUS = {".osmo-valider", ".osmo-retour", "lost+found", "var/log/osmo-session.log", "var/log/osmo-session.log.nouv"}
 TOUJOURS_RELUS = {"boot/grub/grubenv"}
 CONSOLE = "/dev/console"
+# What the alert of the boot saw of each volume (its total), for the control
+# at shutdown: see alerter() and extinction().
+ALERTE_TOTAUX = os.environ.get("OSMO_EMPREINTE_ALERTE_TOTAUX", "/run/osmo-alerte-totaux")
+# THE PUBLIC KEY OF THE BLACK BOX (cle.pub) IS PART OF WHAT IS SIGNED. Every
+# record and every checkpoint is encrypted to it, with no passphrase - and it
+# sat on the box, in clear, covered by nothing: replaced (from a live key, or
+# by a guest root), everything recorded afterwards was encrypted for somebody
+# else, and the owner only saw « unreadable » when reading it back. Its
+# SHA-256 is now the key « cle_boite » of empreinte.json, the file the /home
+# passphrase signs: osmo-diffs asks « osmo-empreinte cle-boite » before each
+# encryption and refuses a key that is no longer that one.
+# LIMIT: empreinte.json rewritten too (the key AND its hash) is not seen here
+# but by the signature, i.e. by the warning of the next boot.
+CLE_BOITE = os.path.join(BOITE, "cle.pub")
+ALERTE_CLE = os.environ.get("OSMO_EMPREINTE_ALERTE_CLE", "/run/osmo-alerte-cle")
+
+
+def mode_user():
+    """« mode utilisateur » (osmo.mode=user on the kernel line, GRUB entry): a
+    kiosk for somebody who knows nothing of this machine. NO QUESTION and no
+    screen that waits for a key: /home is never opened in that mode
+    (unlock-home), so no passphrase can be given to a modified system. What is
+    found is still recorded (flag, black box) and said at the next normal boot."""
+    try:
+        with open("/proc/cmdline") as f:
+            return "osmo.mode=user" in f.read().split()
+    except OSError:
+        return False
 ROUGE, FIN = "\033[1;31m", "\033[0m"
 
 
@@ -1486,8 +1514,8 @@ def _date_enregistrement(nom):
 
 def ecran_bleu(lignes, secondes=90):
     """The warning screen: blue, held until Enter (or the time is up)."""
-    if TEST:
-        return
+    if TEST or mode_user():
+        return                                # user mode: nothing waits for a key
     for cmd in (["plymouth", "quit"], ["chvt", "1"]):
         try:
             subprocess.run(cmd, capture_output=True, timeout=10)
@@ -1823,7 +1851,7 @@ def copie_demarrage():
         pass
 
 
-def prendre(phrase=None, premiere=False):
+def prendre(phrase=None, premiere=False, accepter_cle=False):
     """The fingerprint of every volume, after a commit: its two totals in
     empreinte.json (what the boot compares), its detail next to it (what
     explains a difference). Only what changed is read again.
@@ -1896,6 +1924,15 @@ def prendre(phrase=None, premiere=False):
                 for p in sorted(etat):
                     f.write(json.dumps([p] + etat[p], ensure_ascii=True) + "\n")
             os.replace(tmp, manifeste(nom))
+        # the box's public key, under the same signature (see CLE_BOITE). One
+        # already held and DIFFERENT is not taken over by a mere validation:
+        # that would bless a replaced key - « cle-boite accepter » says it is
+        # the owner's doing.
+        h, tenue = cle_boite_sha(), tot.get("cle_boite")
+        if h and (not tenue or tenue == h or accepter_cle):
+            tot["cle_boite"] = h
+        elif h:
+            dire("cle.pub de la boite noire DIFFERENTE de celle de l empreinte : PAS reprise (sudo osmo-empreinte cle-boite accepter)")
         with open(TOTAUX + ".nouv", "w") as f:
             json.dump(tot, f, indent=1, sort_keys=True)
             f.write("\n")
@@ -1988,9 +2025,70 @@ def texte_alerte(titre, diffs, tete):
     return "\n".join(l) + "\n"
 
 
+def cle_boite_sha():
+    try:
+        with open(CLE_BOITE, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return None
+
+
+def cle_boite():
+    """osmo-diffs, before each encryption. 0: cle.pub is the one the
+    fingerprint holds (or the fingerprint does not hold one yet: taken at the
+    next validated write). 1: it CHANGED - nothing must be encrypted to it."""
+    cur, ref = cle_boite_sha(), totaux().get("cle_boite")
+    if cur is None or not ref or cur == ref:
+        return 0
+    txt = ("LA CLE PUBLIQUE DE LA BOITE NOIRE A ETE REMPLACEE (cle.pub : sha256 %s, l empreinte signee attend %s) - "
+           "plus rien n est enregistre vers cette cle. Remettre la bonne, ou, si c est toi : sudo osmo-empreinte cle-boite accepter"
+           % (cur[:16], ref[:16]))
+    dire(txt)
+    if not os.path.exists(ALERTE_CLE):
+        # the flags only: alerter() records in the box, i.e. encrypts to this very key
+        for f in (ALERTE_CLE, ALERTE):
+            try:
+                with open(os.open(f, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644), "a") as g:
+                    g.write(txt + "\n")
+            except OSError:
+                pass
+        if not TEST:
+            alerte_totaux_noter()
+    return 1
+
+
+def alerte_totaux_noter():
+    """The total of every volume as the FIRST alert of this boot saw it (never
+    rewritten afterwards): the shutdown compares with it, so that an alert
+    acknowledged at boot does not switch the shutdown control off."""
+    if os.path.exists(ALERTE_TOTAUX):
+        return
+    vus = {}
+    for nom, racine in couches().items():
+        t = total_meta(racine)
+        if t:
+            vus[nom] = t
+    try:
+        with open(os.open(ALERTE_TOTAUX, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+            json.dump(vus, f)
+    except OSError:
+        pass
+
+
+def alerte_totaux():
+    try:
+        with open(ALERTE_TOTAUX) as f:
+            v = json.load(f)
+        return v if isinstance(v, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def alerter(titre, diffs, tete):
     """The flag every warning reads, and the record in the black box."""
     txt = texte_alerte(titre, diffs, tete)
+    if not TEST:
+        alerte_totaux_noter()
     try:
         with open(os.open(ALERTE, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644), "a") as f:
             f.write(txt + "\n")
@@ -2008,6 +2106,11 @@ def console_alerte(titre, diffs):
     """The red screen, and the one question. True: the /home passphrase may be asked."""
     if TEST:
         return False                          # a sandbox never takes the real console
+    if mode_user():
+        # no question to a kiosk: the answer is « no » (no /home), which is
+        # what that mode does anyway. The alert is in the flag and in the box.
+        dire("mode utilisateur : alerte notee, aucune question posee - /home reste ferme")
+        return False
     for cmd in (["plymouth", "quit"], ["chvt", "1"]):
         try:
             subprocess.run(cmd, capture_output=True, timeout=10)
@@ -2132,10 +2235,29 @@ def demarrage():
                      if f.endswith(".age") and "_installation." not in f])
         except OSError:
             n = 0
-        if n == 0:
+        # ... and a box EMPTIED of its records too. « No fingerprint, no
+        # record » used to mean a fresh installation, taken quietly - so
+        # deleting empreinte.json and journal/ on this partition (in clear)
+        # was enough to get the passphrase question with no warning at all.
+        # It is an installation only when NOTHING shows that a fingerprint was
+        # ever signed or anchored here: no signature key or signature on the
+        # box, no salt of the anchor, no head of the chain, no alarm, no
+        # measured boot posed - and no anchor in the TPM, the one trace that
+        # cannot be deleted from a live key.
+        traces = [os.path.basename(x) for x in (SIG_PUB, SIG, SIG_CLE, ANCRE_SEL, FIN_SIG, TETE_DEPUIS, ALARME)
+                  if os.path.exists(x)]
+        if os.path.exists("/etc/osmo-tpm/actif"):
+            traces.append("demarrage mesure pose")
+        if ancre_lue() is not None:
+            traces.append("ancre dans le TPM")
+        if n == 0 and not traces:
             return prendre(premiere=True)
         titre, tete = "L EMPREINTE DU SYSTEME A DISPARU DE LA BOITE NOIRE", {}
         diffs = [("SUPPRIME", TOTAUX.lstrip("/"), "plus rien ne prouve l etat du disque")]
+        if n == 0:
+            diffs.append(("SUPPRIME", JOURNAL_BOITE.lstrip("/"),
+                          "boite sans enregistrement, alors qu une empreinte a deja ete signee ou ancree ici (%s)" % ", ".join(traces)))
+            diffs.append(("TPM", "", "machine reinstallee sur une puce deja ancree ? alors OUI, la phrase, puis l icone « Reenroler » (osmo-empreinte ancrer)"))
     elif not diffs:
         sig, anc = signature_ok(), ancre_lue()
         if anc is not None and pub_empreinte() != anc:
@@ -2709,14 +2831,33 @@ def extinction():
     nothing here). Red on the console, a record in the box, the beep."""
     if not TEST and not os.path.ismount(BOITE):
         return 0
-    if os.path.exists(ALERTE):
-        return 0                              # already said at boot: not twice
+    # AN ALERT ALREADY SAID AT BOOT IS NOT SAID TWICE - BUT THE CONTROL STAYS.
+    # It used to stop here: after « OUI » at the boot's warning, anything
+    # written to the disk during the session went unseen. The disk no longer
+    # matches its fingerprint, so it is compared with what the alert SAW
+    # (alerte_totaux_noter): the same total, nothing more to say; another
+    # one, and not the one a validated write has just signed, the alarm.
+    deja = os.path.exists(ALERTE)
+    vus = alerte_totaux() if deja else {}
+    if deja and not vus:
+        return 0                              # an alert without its totals: as before
     trouve = []
     for nom, racine in couches().items():
+        if deja:
+            if nom not in vus:
+                continue                      # not open when the alert was raised
+            t = total_meta(racine)
+            if t and t != vus[nom] and t != (totaux().get(nom) or {}).get("meta"):
+                trouve.append((racine, totaux().get(nom) or {},
+                               [("MODIFIE", "", "encore change depuis l alerte du demarrage, sans validation")]))
+            continue
         tete, diffs = comparer(nom, racine)
         if diffs:
             trouve.append((racine, tete, diffs))
-    if not trouve and signature_ok() is False:
+    if deja and not trouve:
+        dire("extinction : alerte deja dite au demarrage ; rien d autre n a change depuis")
+        return 0
+    if not deja and not trouve and signature_ok() is False:
         trouve.append((BOITE, {}, [("MODIFIE", TOTAUX.lstrip("/"), "l empreinte n est plus signee par la phrase de /home")]))
     if not trouve:
         dire("extinction : sommes de controle conformes, comme au demarrage")
@@ -2805,7 +2946,8 @@ def main():
     if os.geteuid() != 0 and not TEST:
         sys.exit("osmo-empreinte : root requis")
     temoin_monter()
-    if cmd in ("prendre", "ancrer", "phrase-changee", "resceller", "coffre-sceller") and not TEST:
+    if (cmd in ("prendre", "ancrer", "phrase-changee", "resceller", "coffre-sceller")
+            or (cmd == "cle-boite" and "accepter" in sys.argv[2:])) and not TEST:
         # what these leave in /home (signature key, pin, vault) must not come
         # back in time: the session can no longer be « remise a zero »
         try:
@@ -2816,6 +2958,17 @@ def main():
             pass
     if cmd == "prendre":
         return prendre(lire_phrase())
+    if cmd == "cle-boite":
+        if "accepter" in sys.argv[2:]:
+            rc = prendre(lire_phrase(), accepter_cle=True)
+            if rc == 0:
+                for f in (ALERTE_CLE,):
+                    try:
+                        os.unlink(f)
+                    except OSError:
+                        pass
+            return rc
+        return cle_boite()
     if cmd == "coffre-sceller":
         return coffre("sceller")
     if cmd == "coffre-desceller" and len(sys.argv) > 2:

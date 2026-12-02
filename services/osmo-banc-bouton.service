@@ -1,0 +1,17 @@
+[Unit]
+Description=Interrupteur marche/arret du banc 2G pour le telephone (http://127.0.0.1:8095/)
+After=network.target
+# The ONLY power the phone (the postmarketOS VM, user mode included) has over
+# the host: start and stop osmo-banc.service. Two fixed commands, no argument
+# read from the request (tools/osmo-banc-bouton.py). 127.0.0.1 only; QEMU
+# gives it to the guest as http://10.0.2.100/ (OSMO_PMOS_BOUTON=8095).
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/GSM/osmo-operator/tools/osmo-banc-bouton.py --port 8095 --bind 127.0.0.1
+Restart=on-failure
+RestartSec=3
+SyslogIdentifier=osmo-banc-bouton
+
+[Install]
+WantedBy=multi-user.target

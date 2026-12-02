@@ -92,6 +92,80 @@ session_normale() {
     log "GDM : configuration du compte de session retablie."
 }
 
+# THE ONLY TWO WRITERS OF custom.conf AT BOOT ARE HERE (session_root and
+# session_kiosque), behind ONE backup ($ETAT_GDM) that session_normale puts
+# back at the start of every boot. The user mode used to rewrite the file from
+# its own unit with its own backup, in no defined order with this one: an
+# Enter at the passphrase question could leave « AutomaticLogin=root » under
+# the kiosk, and each backup could save the other's version as « the original ».
+gdm_sauver() {
+    # Already done (two calls in the same boot): do not overwrite the saved
+    # originals with the already modified version.
+    [ ! -d "$ETAT_GDM" ] || return 0
+    install -d -m 0700 "$ETAT_GDM" || exit 1
+    if [ -f "$GDM_CONF" ]; then
+        cp -p "$GDM_CONF" "$ETAT_GDM/custom.conf" || exit 1
+    else
+        : > "$ETAT_GDM/custom.conf.absent"
+    fi
+    if [ -f "$GDM_PAM" ]; then cp -p "$GDM_PAM" "$ETAT_GDM/gdm-autologin" || exit 1; fi
+}
+gdm_autologin() {   # gdm_autologin ACCOUNT
+    # Only these two keys in [daemon]: the rest (WaylandEnable, a possible
+    # TimedLogin) is the machine's configuration.
+    install -d /etc/gdm3
+    [ -f "$GDM_CONF" ] || : > "$GDM_CONF"
+    awk -v qui="$1" '
+        /^[[:space:]]*AutomaticLogin(Enable)?[[:space:]]*=/ { next }
+        { print }
+        /^[[:space:]]*\[daemon\][[:space:]]*$/ && !fait {
+            print "AutomaticLoginEnable=true"; print "AutomaticLogin=" qui; fait = 1
+        }
+        END { if (!fait) { print "[daemon]"; print "AutomaticLoginEnable=true"; print "AutomaticLogin=" qui } }
+    ' "${GDM_CONF}" 2>/dev/null > "$GDM_CONF.crypthome" \
+        && mv "$GDM_CONF.crypthome" "$GDM_CONF" || exit 1
+}
+
+# ── USER MODE: THE KIOSK, WITHOUT A SINGLE QUESTION ─────────────────────────
+# GRUB entry « mode utilisateur » (osmo.mode=user, iso_modules/84-mode-user.sh):
+# the machine is in the hands of somebody who knows nothing of it. Nothing is
+# asked: no passphrase, no « rw / ro », no TPM line to confirm. /home STAYS
+# CLOSED (like osmo.home=ram answered by Enter): the kiosk account lives in
+# /var/lib/osmo-user, outside the volume. GDM opens that account for this
+# boot only, through the backup above; root's PAM rule is NOT touched (GDM
+# keeps refusing root in that mode).
+# A checksum that differs (/run/osmo-alerte, /run/osmo-sans-home) does not
+# stop the kiosk, unlike the guest root: no secret is typed in this mode and
+# the account has no privilege. It stays recorded and is said, in red, at the
+# next normal boot.
+KIOSQUE="${CRYPTHOME_KIOSQUE:-user}"
+# the XFCE desktop entry (osmo.pmos=xfce4) has its own account, « bureau »
+if [ -z "${CRYPTHOME_KIOSQUE:-}" ] && grep -qE '(^| )osmo\.pmos=(xfce4|xfce|bureau)( |$)' /proc/cmdline 2>/dev/null \
+   && id -u bureau >/dev/null 2>&1; then
+    KIOSQUE=bureau
+fi
+mode_user() { grep -qE '(^| )osmo\.mode=user( |$)' /proc/cmdline 2>/dev/null; }
+session_kiosque() {
+    [ "$BOOT" = 1 ] || return 1
+    [ -d /etc/gdm3 ] || { log "mode utilisateur : pas de GDM sur ce systeme - demarrage normal."; return 1; }
+    id -u "$KIOSQUE" >/dev/null 2>&1 || { log "mode utilisateur : compte « $KIOSQUE » absent - demarrage normal."; return 1; }
+    if [ -e "/dev/mapper/$MAPPER" ] || crypthome_monte; then refuser "mode utilisateur : volume chiffre deja ouvert"; fi
+    [ -e /run/osmo-alerte ] && log "mode utilisateur : une somme de controle differe (/run/osmo-alerte) - notee, dite au prochain demarrage normal."
+    gdm_sauver
+    gdm_autologin "$KIOSQUE"
+    log "mode utilisateur : GDM ouvre « $KIOSQUE » pour ce demarrage, sans question ($MOUNT reste ferme)."
+    # root's links to the closed volume (keyring): a real directory, in RAM or
+    # on a system that has no volume - root runs the VM of the kiosk
+    local lien
+    for lien in ${CRYPTHOME_ROOT_LINKS:-.local/share/keyrings}; do
+        if [ -L "/root/$lien" ] && [ ! -e "/root/$lien" ]; then
+            rm -f "/root/$lien"; install -d -m 0700 "/root/$lien"
+        fi
+    done
+    autoriser kiosque
+    return 0
+}
+
 session_root() {
     [ "$BOOT" = 1 ] || return 0
     # A CHECKSUM IS OFF (osmo-empreinte: the system disk, its signature, the
@@ -117,28 +191,8 @@ session_root() {
     fi
     [ ! -e "/dev/mapper/$MAPPER" ] && ! mountpoint -q "$MOUNT" || refuser "volume encore ouvert"
     if [ ! -d /etc/gdm3 ]; then root_dans_tmp; autoriser invite; return; fi
-    # Already done (two calls in the same boot): do not overwrite the saved
-    # originals with the already modified version.
-    if [ ! -d "$ETAT_GDM" ]; then
-        install -d -m 0700 "$ETAT_GDM" || exit 1
-        if [ -f "$GDM_CONF" ]; then
-            cp -p "$GDM_CONF" "$ETAT_GDM/custom.conf" || exit 1
-        else
-            : > "$ETAT_GDM/custom.conf.absent"
-        fi
-        if [ -f "$GDM_PAM" ]; then cp -p "$GDM_PAM" "$ETAT_GDM/gdm-autologin" || exit 1; fi
-    fi
-    # Only these two keys in [daemon]: the rest (WaylandEnable, a possible
-    # TimedLogin) is the machine's configuration.
-    awk '
-        /^[[:space:]]*AutomaticLogin(Enable)?[[:space:]]*=/ { next }
-        { print }
-        /^[[:space:]]*\[daemon\][[:space:]]*$/ && !fait {
-            print "AutomaticLoginEnable=true"; print "AutomaticLogin=root"; fait = 1
-        }
-        END { if (!fait) { print "[daemon]"; print "AutomaticLoginEnable=true"; print "AutomaticLogin=root" } }
-    ' "${GDM_CONF}" 2>/dev/null > "$GDM_CONF.crypthome" \
-        && mv "$GDM_CONF.crypthome" "$GDM_CONF" || exit 1
+    gdm_sauver
+    gdm_autologin root
     if [ -f "$GDM_PAM" ]; then
         sed -i '/^[[:space:]]*auth.*pam_succeed_if.so user != root quiet_success/s/^/#/' "$GDM_PAM" || exit 1
     fi
@@ -255,6 +309,14 @@ logs_centralises() {
 [ "$BOOT" = 1 ] && session_normale
 if [ "$BOOT" = 1 ] && [ -e /etc/systemd/system/gdm.service.d/60-osmo-session.conf ]; then
     racine_live && mountpoint -q /var/lib/osmo-diffs && systemctl is-active --quiet osmo-empreinte.service || refuser "racine RAM ou controle du disque indisponible"
+fi
+
+# USER MODE: decided HERE, before anything is asked, mounted or even looked at (a /home in
+# clear already mounted would end this script just below), and whether
+# an encrypted volume is configured or not (live key, plain install, secured
+# bench): unlock-home is the one that sets GDM for this boot.
+if [ "$BOOT" = 1 ] && mode_user && session_kiosque; then
+    exit 0
 fi
 
 # Already mounted (2nd call, or manual decryption after a "no"): nothing to do.

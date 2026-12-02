@@ -1,0 +1,98 @@
+name: Release v0.2-2
+# LA VERSION 0.2-2 EN UN LANCEMENT. Ce workflow ne construit rien lui-meme :
+# il LANCE les autres, dans l ordre, avec le meme tag, et attend celui dont
+# les suivants dependent.
+#   1. build-pmos-image.yml  l image du bureau XFCE de postmarketOS
+#                            (qemu-amd64-xfce4.img.zst, release pmos-image) -
+#                            ATTENDU : l ISO desktop l embarque ;
+#   2. build-iso.yml         les ISO (interstp, operator, lite, desktop avec
+#                            les deux images du telephone), release v0.2-2 ;
+#   3. build-secours.yml     la cle de secours, dans la meme release ;
+#   4. build-arm.yml         les images SD arm64, dans la meme release.
+# La release reste celle que build-iso.yml publie a la fin (brouillon tant
+# qu il n a pas fini). Chaque etape se decoche.
+#
+# Nouveautes de la 0.2-2 : mode utilisateur a deux entrees (smartphone Phosh,
+# bureau XFCE), telephone en lecture seule avec son bouton du banc 2G,
+# Plymouth « travelling » et neuralyseur, WireGuard par fichier d invitation,
+# firmware seul / Magnetite / telephones ajoutes depuis osmo-gtk.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag"
+        type: string
+        default: "v0.2-2"
+      image_xfce:
+        description: "1. Fabriquer et publier l image XFCE du telephone (sinon : celle deja publiee)"
+        type: boolean
+        default: true
+      iso:
+        description: "2. Les ISO (toutes ; desktop avec les images du telephone)"
+        type: boolean
+        default: true
+      embarquer_xfce:
+        description: "   ... avec l image XFCE dans l ISO desktop (+ ~1,7 Go)"
+        type: boolean
+        default: true
+      secours:
+        description: "3. La cle de secours"
+        type: boolean
+        default: true
+      arm:
+        description: "4. Les images SD arm64"
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-v0.2-2
+  cancel-in-progress: false
+
+jobs:
+  lancer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      actions: write
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      REF: ${{ github.ref_name }}
+      VERSION: ${{ github.event.inputs.version }}
+    steps:
+      - name: 1. Image XFCE du telephone (attendue)
+        if: github.event.inputs.image_xfce == 'true'
+        run: |
+          avant=$(gh run list --workflow build-pmos-image.yml --limit 1 --json databaseId -q '.[0].databaseId // 0')
+          gh workflow run build-pmos-image.yml --ref "$REF" -f ui=xfce4 -f publier=true
+          id=""
+          for i in $(seq 1 30); do
+            sleep 10
+            id=$(gh run list --workflow build-pmos-image.yml --limit 1 --json databaseId -q '.[0].databaseId // 0')
+            [ "$id" != "$avant" ] && [ "$id" != 0 ] && break
+            id=""
+          done
+          [ -n "$id" ] || { echo "::error::build-pmos-image.yml n a pas demarre"; exit 1; }
+          echo "::notice::image XFCE : run $id"
+          gh run watch "$id" --exit-status --interval 60 >/dev/null \
+            || { echo "::error::l image XFCE n a pas ete fabriquee (run $id) - les ISO ne sont pas lancees"; exit 1; }
+
+      - name: 2. ISO
+        if: github.event.inputs.iso == 'true'
+        run: |
+          gh workflow run build-iso.yml --ref "$REF" -f version="$VERSION" -f mode=all -f release=true \
+            -f pmos_image=true -f pmos_xfce=${{ github.event.inputs.embarquer_xfce }}
+          echo "::notice::build-iso.yml lance pour $VERSION"
+
+      - name: 3. Cle de secours
+        if: github.event.inputs.secours == 'true'
+        run: |
+          gh workflow run build-secours.yml --ref "$REF" -f version="$VERSION" -f release=true
+          echo "::notice::build-secours.yml lance pour $VERSION"
+
+      - name: 4. Images arm64
+        if: github.event.inputs.arm == 'true'
+        run: |
+          gh workflow run build-arm.yml --ref "$REF" -f version="$VERSION" -f release=true
+          echo "::notice::build-arm.yml lance pour $VERSION"

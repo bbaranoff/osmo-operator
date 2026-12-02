@@ -556,6 +556,8 @@ def main():
                          "apparaissent ensuite : guet toutes les 2 s), cote a cote")
     ap.add_argument("--scale", type=float, default=0, help="facteur d'agrandissement de la photo (defaut : hauteur 900 px max)")
     ap.add_argument("--calibrate", action="store_true", help="redefinir les zones a la souris")
+    ap.add_argument("--plug", type=int, default=0, metavar="XID",
+                    help="dans la fenetre d un autre programme (Gtk.Socket de osmo-gtk) au lieu d une fenetre a soi")
     ap.add_argument("--autotest", action="store_true", help="sans fenetre : lit l'image LCD une fois et sort")
     args = ap.parse_args()
     if args.toutes:
@@ -611,7 +613,21 @@ def main():
         return 0 if ok else 1
     f = Fenetre(args)
     FENETRES.append(f)
-    f.show_all()
+    if args.plug:
+        # EMBEDDED (osmo-gtk, tab « Mobile »): the content of the window - the
+        # photo, its screen, the status line - moves into a Gtk.Plug of the
+        # socket given; the window itself is never shown. The keyboard of the
+        # PC goes on working when the plug has the focus.
+        contenu = f.get_child()
+        f.remove(contenu)
+        plug = Gtk.Plug.new(args.plug)
+        plug.add(contenu)
+        plug.connect("key-press-event", f.touche_pc)
+        plug.connect("key-release-event", f.touche_pc)
+        plug.connect("destroy", lambda *_: Gtk.main_quit())
+        plug.show_all()
+    else:
+        f.show_all()
     Gtk.main()
     return 0
 

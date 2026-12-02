@@ -140,6 +140,18 @@ config du reseau` (TRUE: lai=… = the network config). It reads MCC/MNC from
 `/etc/osmocom/osmo-msc.cfg` and LAC/BSIC from `/etc/osmocom/osmo-bsc.cfg`:
 adapt if your configs are elsewhere.
 
+## One firmware alone (the "Firmware" tab of osmo-gtk)
+
+`osmo-gtk --onglet Firmware` (or `tools/osmo-firmware-seul.sh liste | start MODEL
+FILE.elf | stop | status`) runs ONE osmocom-bb firmware on one more emulated
+C123, in instance 4 of `run.sh`, exactly as `banc-rssi` does: on the air of the
+running bench, without touching instances 1-3. The phone model and the firmware
+are picked from what is in `/opt/GSM/firmware/board/`. Only the `highram`
+variants can be loaded (`osmocon -m romload`); the others are listed, greyed,
+with the reason. Other boards than `compal_e88` start, but the bench only
+emulates the C123 screen and keypad. The same tab installs (`addition.sh
+--magnetite`), starts and stops FreeCalypso Magnetite (`scripts/magnetite-c139.sh`).
+
 ## Known issues and untested cases
 
 - Compatibility with an osmo-bts-trx **other than 1.10.0** is untested (TRXD

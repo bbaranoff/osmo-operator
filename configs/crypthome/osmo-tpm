@@ -316,11 +316,18 @@ sceller_pour() {
 }
 
 # totp HEXSEED [EPOCH] : the 6 digits of that instant (RFC 6238, SHA-1, 30 s)
+# THE SEED NEVER ON A COMMAND LINE: « openssl ... -macopt hexkey:SEED » showed
+# it in /proc/<pid>/cmdline to every account of the machine for the time of
+# the call. It goes through stdin (printf is a shell builtin: no process, no
+# argv), and only the instant is an argument.
 totp() {
-    local mac off
-    mac="$(hexbin "$(printf '%016x' $(( ${2:-$(date +%s)} / 30 )))" | openssl dgst -sha1 -mac HMAC -macopt "hexkey:$1" -r | cut -d' ' -f1)"
-    off=$(( 0x${mac:39:1} * 2 ))
-    printf '%06d\n' $(( (0x${mac:$off:8} & 0x7fffffff) % 1000000 ))
+    printf '%s\n' "$1" | python3 -c '
+import hashlib, hmac, struct, sys
+k = bytes.fromhex(sys.stdin.readline().strip())
+m = hmac.new(k, struct.pack(">Q", int(sys.argv[1]) // 30), hashlib.sha1).digest()
+o = m[19] & 15
+print("%06d" % ((struct.unpack(">I", m[o:o + 4])[0] & 0x7fffffff) % 1000000))
+' "${2:-$(date +%s)}"
 }
 
 qr() {
@@ -328,8 +335,9 @@ qr() {
     graine="$C_GRAINE"
     [ -n "$graine" ] || { log "pas de graine" >&2; return 1; }
     uri="otpauth://totp/osmo-operator:$(hostname)?secret=$(hexbin "$graine" | base32 | tr -d '=')&issuer=osmo-operator&algorithm=SHA1&digits=6&period=30"
-    if [ -x /usr/local/sbin/osmo-qr ]; then /usr/local/sbin/osmo-qr "$uri"
-    elif command -v qrencode >/dev/null 2>&1; then qrencode -t ANSIUTF8 "$uri"; fi
+    # the URI carries the seed: through stdin, never as an argument (/proc)
+    if [ -x /usr/local/sbin/osmo-qr ]; then printf '%s\n' "$uri" | /usr/local/sbin/osmo-qr -
+    elif command -v qrencode >/dev/null 2>&1; then printf '%s' "$uri" | qrencode -t ANSIUTF8; fi
     echo "A scanner dans une appli TOTP (Aegis, FreeOTP+, 2FAS, Google Authenticator...) ; ou a la main :"
     echo "  cle : $(hexbin "$graine" | base32 | tr -d '=')   (TOTP, SHA-1, 6 chiffres, 30 s)"
     echo "  code maintenant : $(totp "$graine")"

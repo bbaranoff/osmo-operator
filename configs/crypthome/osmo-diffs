@@ -269,9 +269,25 @@ trace_overlay() {
 
 dernier() { find "$JOURNAL" -maxdepth 1 -name '*.age' 2>/dev/null | sort | tail -1; }
 
+# THE KEY EVERYTHING IS ENCRYPTED TO MUST STILL BE THE OWNER'S. cle.pub is on
+# this partition, in clear: replaced, the records and the checkpoints that
+# follow (the whole session) would be encrypted for somebody else. Its SHA-256
+# is part of the signed fingerprint (osmo-empreinte, « cle_boite »): asked
+# before EACH encryption. Changed: nothing is encrypted to it, it is said (the
+# flag every terminal reads, osmo-empreinte), and the caller fails - which
+# osmo-racine-live turns into its checkpoint alert. A fingerprint that does
+# not hold the key yet (first boots, older installs) lets it through.
+cle_verifiee() {
+    [ -x /usr/local/sbin/osmo-empreinte ] || return 0
+    /usr/local/sbin/osmo-empreinte cle-boite >&2 && return 0
+    log "cle.pub n est plus celle de l empreinte signee : RIEN n est chiffre vers elle" >&2
+    return 1
+}
+
 # sceller MODE < diff: one encrypted, chained record
 sceller() {
     local mode="$1" prec n nom h
+    cle_verifiee || return 1
     ouvrir || return 1
     prec="$(dernier)"
     if [ -n "$prec" ]; then h="$(sha256sum "$prec" | cut -d' ' -f1) $(basename "$prec")"; else h="origine"; fi
@@ -540,6 +556,7 @@ case "${1:-liste}" in
         # box's passphrase only. Its name on stdout.
         boite
         [ -f "$PUB" ] || { log "boite noire non initialisee" >&2; exit 0; }
+        cle_verifiee || exit 1
         ouvrir || exit 1
         mkdir -p "$BASE/attente"
         # a NAME given (a checkpoint, « point-<boot> ») replaces the one before

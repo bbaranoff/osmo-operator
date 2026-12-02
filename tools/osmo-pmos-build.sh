@@ -49,10 +49,27 @@ PMB="${PMB:-}"
 for _p in "$PMB" "$PM/pmbootstrap/pmbootstrap.py" "$(command -v pmbootstrap 2>/dev/null)" "$HOME/.local/bin/pmbootstrap"; do
     [ -n "$_p" ] && [ -x "$_p" ] && { PMB="$_p"; break; }
 done
-CFG="$HOME/.config/pmbootstrap_v3.cfg"
+# TWO PHONES, ONE BENCH (OSMO_PMOS_UI). The same postmarketOS, with two faces:
+#   phosh   the SMARTPHONE (the reference image of the release; the default,
+#           and what « smartphone » and « tablette » start)
+#   xfce4   the DESKTOP (what « bureau » starts)
+# pmbootstrap holds ONE interface per work directory, so each face has its
+# own: its config (~/.config/pmbootstrap_v3[-xfce4].cfg), its work directory
+# (~/.local/var/pmbootstrap[-xfce4]) and its reference image
+# (/opt/user_interface/pmos/image/qemu-amd64[-xfce4].img.zst). The smartphone
+# keeps the names that existed before (no suffix): nothing to migrate.
+# One VM at a time all the same: they share the modem, the sound and port 2222.
+if [ -z "${OSMO_PMOS_UI:-}" ]; then
+    OSMO_PMOS_UI=phosh
+    for a in "$@"; do case "$a" in bureau|desktop) OSMO_PMOS_UI=xfce4 ;; esac; done
+fi
+case "$OSMO_PMOS_UI" in xfce|bureau|desktop) OSMO_PMOS_UI=xfce4 ;; smartphone|telephone|phone) OSMO_PMOS_UI=phosh ;; esac
+export OSMO_PMOS_UI
+VSUF=""; [ "$OSMO_PMOS_UI" = phosh ] || VSUF="-$OSMO_PMOS_UI"
+CFG="$HOME/.config/pmbootstrap_v3$VSUF.cfg"
 WORK="${OSMO_PMB_WORK:-}"
 [ -z "$WORK" ] && [ -f "$CFG" ] && WORK="$(sed -n 's/^work *= *//p' "$CFG" | head -1)"
-[ -z "$WORK" ] && WORK="$HOME/.local/var/pmbootstrap"
+[ -z "$WORK" ] && WORK="$HOME/.local/var/pmbootstrap$VSUF"
 PMAPORTS="$(sed -n 's/^aports *= *//p' "$CFG" 2>/dev/null | head -1)"
 [ -n "$PMAPORTS" ] || PMAPORTS="$WORK/cache_git/pmaports"
 KCFG="$PMAPORTS/device/main/linux-postmarketos-stable/config-stable.x86_64"
@@ -67,7 +84,7 @@ INIT_ONLY=0
 
 for a in "$@"; do
     case "$a" in
-        smartphone|tablette|bureau|desktop) FORMAT="$a" ;;
+        smartphone|tablette|bureau|desktop|[0-9]*x[0-9]*) FORMAT="$a" ;;
         --no-install) INSTALL=0 ;;
         --no-launch)  LAUNCH=0 ;;
         --rebuild)    REBUILD=1 ;;
@@ -85,15 +102,37 @@ die()  { echo -e "${RED}✗${NC} $*" >&2; exit 1; }
 # ROOT ACCEPTED. The ISO session IS root (see osmo-pmos-qemu): pmbootstrap
 # accepts --as-root; under a regular account, nothing changes.
 PMB_OPTS=(); [ "$(id -u)" -eq 0 ] && { PMB_OPTS=(--as-root); warn "en root : pmbootstrap --as-root (dossier de travail de root)"; }
+# this face's own config (written below from the template when missing)
+PMB_OPTS+=(-c "$CFG")
 pmb() { "$PMB" "${PMB_OPTS[@]}" "$@"; }
 [ -n "$PMB" ] && [ -x "$PMB" ] || die "pmbootstrap introuvable ($PM/pmbootstrap manquant : osmo-pmos-install)"
+# THE BENCH PATCH OF pmbootstrap, CHECKED AT EVERY START. osmo-pmos-install
+# applies it, but a machine installed before the patch last changed kept the
+# old one (see pmos_layout there): the phone then starts with a QEMU command
+# line that no longer matches this script (2 December, AMD host: the chroot's
+# OVMF instead of the host's, « Display output is not active. »). Same test
+# as the installer: the checksum of the patch last applied.
+_bp="$PM/patches/pmbootstrap-osmo-bench-qemu.patch"; _bd="$PM/pmbootstrap"; _bm="$_bd/.osmo-bench-patch.sha256"
+if [ -f "$_bp" ] && [ -d "$_bd/.git" ] && [ -w "$_bd/pmb" ]; then
+    _bs="$(sha256sum < "$_bp" | cut -d' ' -f1)"
+    if [ "$(cat "$_bm" 2>/dev/null)" != "$_bs" ]; then
+        if git -C "$_bd" checkout -q -- pmb 2>/dev/null && git -C "$_bd" apply "$_bp" 2>/dev/null; then
+            echo "$_bs" > "$_bm"
+            find "$_bd" -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
+            ok "pmbootstrap : patch du banc remis a jour (celui de $PM/patches)"
+        else
+            warn "pmbootstrap : le patch du banc ne s applique pas ($_bp) - l ancien reste, le telephone peut ne pas s afficher"
+        fi
+    fi
+fi
+unset _bp _bd _bm _bs
 
 # ── 0. THE ACCOUNT'S pmbootstrap CONFIG ─────────────────────────────────────
 if [ ! -f "$CFG" ]; then
     [ -f "$PM/pmbootstrap_v3.cfg" ] || die "pas de $CFG ni de gabarit $PM/pmbootstrap_v3.cfg"
     mkdir -p "$(dirname "$CFG")" "$WORK"
-    sed "s#@WORK@#$WORK#g; s#@APORTS@#$PMAPORTS#g" "$PM/pmbootstrap_v3.cfg" > "$CFG"
-    ok "config pmbootstrap ecrite : $CFG (work = $WORK)"
+    sed "s#@WORK@#$WORK#g; s#@APORTS@#$PMAPORTS#g; s#^ui = .*#ui = $OSMO_PMOS_UI#" "$PM/pmbootstrap_v3.cfg" > "$CFG"
+    ok "config pmbootstrap ecrite : $CFG (interface = $OSMO_PMOS_UI, work = $WORK)"
 fi
 mkdir -p "$WORK"
 # The work directory version number: without it, pmbootstrap asks for
@@ -185,11 +224,13 @@ else
         || die "sha512 de la config non remplace dans $APKB"
 fi
 
-# ── 2. THE pmbootstrap SETTINGS: XFCE4 desktop, not the console ────────────
-# The mode « utilisateur » shows the pmOS desktop full screen: Phosh is the
-# phone shell, XFCE4 is the requested desktop. OSMO_PMOS_UI overrides it for a
-# one-off build (console, gnome, plasma-desktop...).
-ui="${OSMO_PMOS_UI:-xfce4}"
+# ── 2. THE pmbootstrap SETTINGS: THIS FACE'S INTERFACE ─────────────────────
+# phosh (the smartphone) or xfce4 (the desktop) - see OSMO_PMOS_UI at the top.
+# The work directory of the smartphone was labelled « xfce4 » for a while
+# (1 December) although its image, the reference one, is Phosh: put right
+# here. Any other value (console, gnome, plasma-desktop...) gets its own
+# work directory too.
+ui="$OSMO_PMOS_UI"
 current_ui="$(pmb config ui 2>/dev/null | tail -1)"
 if [ "$current_ui" != "$ui" ]; then
     warn "pmbootstrap config ui = « $current_ui » : pose de ui=$ui"
@@ -247,8 +288,8 @@ sudo -v || die "sudo refuse"
 # ISO. 1.7 GB, resumable (curl -C -), tested before being put in place.
 # OSMO_PMOS_IMAGE_URL for another address, empty to download nothing (falls
 # back to pmbootstrap install).
-ZST="$PM/image/qemu-amd64.img.zst"
-: "${OSMO_PMOS_IMAGE_URL=https://github.com/bbaranoff/osmo-operator/releases/download/pmos-image/qemu-amd64.img.zst}"
+ZST="$PM/image/qemu-amd64$VSUF.img.zst"
+: "${OSMO_PMOS_IMAGE_URL=https://github.com/bbaranoff/osmo-operator/releases/download/pmos-image/qemu-amd64$VSUF.img.zst}"
 pmos_zst_ok() { [ -f "$ZST" ] && zstd -t "$ZST" >/dev/null 2>&1; }
 if [ "${OSMO_PMOS_FRESH:-0}" != 1 ] && [ ! -f "$IMG" ] && command -v zstd >/dev/null 2>&1 \
    && ! pmos_zst_ok && [ -n "$OSMO_PMOS_IMAGE_URL" ] && command -v curl >/dev/null 2>&1; then
@@ -265,9 +306,9 @@ if [ "${OSMO_PMOS_FRESH:-0}" != 1 ] && [ ! -f "$IMG" ] && command -v zstd >/dev/
     fi
 fi
 if [ "${OSMO_PMOS_FRESH:-0}" != 1 ] && [ ! -f "$IMG" ] && pmos_zst_ok; then
-    say "image de reference decompressee ($PM/image/qemu-amd64.img.zst -> $IMG)..."
+    say "image de reference decompressee ($ZST -> $IMG)..."
     mkdir -p "$(dirname "$IMG")"
-    zstd -d --sparse -o "$IMG" "$PM/image/qemu-amd64.img.zst" && ok "image prete : $IMG (VM de reference)" \
+    zstd -d --sparse -o "$IMG" "$ZST" && ok "image prete : $IMG (VM de reference)" \
         || { rm -f "$IMG"; warn "decompression echouee - install classique"; }
 fi
 if [ ! -f "$IMG" ] || [ "${OSMO_PMOS_FRESH:-0}" = 1 ]; then

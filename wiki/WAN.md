@@ -95,6 +95,24 @@ sudo systemctl enable --now wg-quick@wg0
 > one. With `10.99.0.0/24` there is no ambiguity. The command in §5 also gives
 > the addresses explicitly.
 
+### 3-bis. The same in ONE file (invitation)
+
+The exchange above (a key one way, a line the other way) fits in one file, made on the hub and
+opened on the other node - by hand, or from osmo-gtk (box « WAN »):
+
+```sh
+wg inviter                # on the hub (this node becomes 10.99.0.1 if it is nothing yet):
+                          # accepts the next free node and writes ./osmo-wg-noeud-N.conf
+wg inviter 3 203.0.113.7  # node 3, the hub announced at this public address
+wg importer osmo-wg-noeud-3.conf      # on the other node: the tunnel is up
+wg regler 10.99.0.1 51820             # by hand: the address of this node and its UDP port
+                                      # (a private key on stdin replaces the machine's)
+```
+
+The file is a plain wg-quick configuration and **holds the node's private key**: one file per
+node, handed over like a password. WireGuard listens on a UDP port, on every address of the
+machine: there is no listening address to choose.
+
 ## 4. Step 2 — check the link and open the firewall
 
 ```bash

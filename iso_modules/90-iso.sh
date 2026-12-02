@@ -240,7 +240,7 @@ fi
 # Three main entries (read from medium, copy to RAM, write to medium); the
 # rest is in a submenu.
 menuentry "osmo-operator" {
-    linux  /boot/vmlinuz boot=live quiet
+    linux  /boot/vmlinuz boot=live quiet splash
     initrd /boot/initrd.img
 }
 
@@ -263,10 +263,13 @@ menuentry "osmo-operator - en RAM (copie ${SQ_GB} Go - ${RAM_TORAM_GB} Go de RAM
 # In a VM a second disk is enough. Without such a volume this entry boots
 # as a plain live system.
 menuentry "osmo-operator - persistant (ecrit sur le medium)" {
-    linux  /boot/vmlinuz boot=live persistence persistence-encryption=none quiet
+    linux  /boot/vmlinuz boot=live persistence persistence-encryption=none quiet splash
     initrd /boot/initrd.img
 }
 
+# « splash » on the quiet entries: without it plymouthd shows its text
+# « details » and none of the themes (travelling, pmos-spin) is ever drawn.
+# Not on the nomodeset entry (its purpose is a screen that works) nor on toram.
 # Verbose variants (same command lines without "quiet") are for diagnostics.
 # No graphics acceleration: for GPUs the 6.8 kernel does not support (recent
 # AMD RDNA without firmware, NVIDIA without nouveau) that give a black screen
@@ -280,8 +283,12 @@ menuentry "osmo-operator - sans acceleration graphique (nomodeset : ecran noir, 
 # in the KVM VM (full screen). osmo-banc/osmo-lte still start through
 # systemd; the osmo layer is not controllable from the guest. The Plymouth
 # theme switches to the pmOS logo via the same kernel argument.
-menuentry "osmo-operator - mode utilisateur (desktop postmarketOS plein ecran)" {
-    linux  /boot/vmlinuz boot=live quiet osmo.mode=user
+menuentry "osmo-operator - mode utilisateur : smartphone postmarketOS" {
+    linux  /boot/vmlinuz boot=live quiet splash osmo.mode=user osmo.pmos=phosh
+    initrd /boot/initrd.img
+}
+menuentry "osmo-operator - mode utilisateur : bureau XFCE postmarketOS" {
+    linux  /boot/vmlinuz boot=live quiet splash osmo.mode=user osmo.pmos=xfce4
     initrd /boot/initrd.img
 }
 

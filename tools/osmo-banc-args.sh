@@ -1,0 +1,71 @@
+#!/bin/bash
+# =============================================================================
+# osmo-banc-args.sh - HOW THE BENCH STARTS, kept: the WAN and LoRa options of
+# OSMO_BANC_ARGS in /etc/default/osmo-banc (read by osmo-banc.service, i.e. by
+# every « start the bench » button). The other words of that line, and the
+# other lines of the file, are left as they are.
+#
+#   osmo-banc-args.sh lire                   wan=N|non hub=IP lora=N|non port=DEV|auto
+#   osmo-banc-args.sh wan N [HUB_IP]         --wan --node N --hub-ip HUB (10.99.0.1)
+#   osmo-banc-args.sh wan non
+#   osmo-banc-args.sh lora 1|2 [PORT]        --lora N [--lora-port=PORT]
+#   osmo-banc-args.sh lora non
+# Taken into account at the NEXT start of the bench (nothing is restarted here).
+# =============================================================================
+set -u
+F="${OSMO_BANC_DEFAULT:-/etc/default/osmo-banc}"
+err() { echo "  ✗ $*" >&2; exit 1; }
+
+lus() { sed -n 's/^OSMO_BANC_ARGS=//p' "$F" 2>/dev/null | tail -1 | sed 's/^"\(.*\)"$/\1/; s/^'"'"'\(.*\)'"'"'$/\1/'; }
+
+sans() {   # sans wan|lora : the words of the line without that family
+    local w saut=0 out=()
+    for w in $(lus); do
+        [ "$saut" = 1 ] && { saut=0; continue; }
+        case "$1:$w" in
+            wan:--wan) continue ;;
+            wan:--node|wan:--hub-ip) saut=1; continue ;;
+            wan:--node=*|wan:--hub-ip=*) continue ;;
+            lora:--lora) saut=1; continue ;;
+            lora:--lora=*|lora:--lora-port=*) continue ;;
+        esac
+        out+=("$w")
+    done
+    echo "${out[*]:-}"
+}
+
+ecrire() {   # ecrire "words"
+    local v; v="$(echo "$1" | sed 's/^ *//; s/ *$//; s/  */ /g')"
+    [ "$(id -u)" = 0 ] || err "root requis"
+    touch "$F" || err "impossible d ecrire $F"
+    if grep -q '^OSMO_BANC_ARGS=' "$F"; then
+        sed -i "s|^OSMO_BANC_ARGS=.*|OSMO_BANC_ARGS=\"$v\"|" "$F"
+    else
+        printf 'OSMO_BANC_ARGS="%s"\n' "$v" >> "$F"
+    fi
+    echo "  ✓ demarrage du banc : ${v:-(aucune option)}   [$F] - pris en compte au prochain demarrage"
+}
+
+case "${1:-}" in
+    lire)
+        a=" $(lus) "
+        w=non; h=10.99.0.1; l=non; p=auto
+        [[ "$a" == *" --wan "* ]] && w="$(echo "$a" | sed -n 's/.* --node[ =]\([0-9]*\).*/\1/p')" && w="${w:-1}"
+        hh="$(echo "$a" | sed -n 's/.* --hub-ip[ =]\([0-9.]*\).*/\1/p')"; [ -n "$hh" ] && h="$hh"
+        ll="$(echo "$a" | sed -n 's/.* --lora[ =]\([12]\).*/\1/p')"; [ -n "$ll" ] && l="$ll"
+        pp="$(echo "$a" | sed -n 's/.* --lora-port=\([^ ]*\).*/\1/p')"; [ -n "$pp" ] && p="$pp"
+        echo "wan=$w hub=$h lora=$l port=$p" ;;
+    wan)
+        if [ "${2:-}" = non ]; then ecrire "$(sans wan)"; exit 0; fi
+        [[ "${2:-}" =~ ^[0-9]{1,3}$ ]] && [ "$2" -ge 1 ] && [ "$2" -le 254 ] || err "wan N (1..254) ou wan non"
+        hub="${3:-10.99.0.1}"
+        [[ "$hub" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || err "adresse du hub invalide : $hub"
+        ecrire "$(sans wan) --wan --node $2 --hub-ip $hub" ;;
+    lora)
+        if [ "${2:-}" = non ]; then ecrire "$(sans lora)"; exit 0; fi
+        [[ "${2:-}" =~ ^[12]$ ]] || err "lora 1|2 [PORT] ou lora non"
+        port="${3:-}"
+        [ -z "$port" ] || [[ "$port" =~ ^/dev/[A-Za-z0-9_./:-]+$ ]] || err "port serie invalide : $port"
+        ecrire "$(sans lora) --lora $2${port:+ --lora-port=$port}" ;;
+    *) sed -n '8,12p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

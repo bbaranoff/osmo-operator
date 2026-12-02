@@ -1,0 +1,104 @@
+name: Build image postmarketOS (VM de reference)
+# LES IMAGES DE REFERENCE DU TELEPHONE DU BANC, fabriquees ICI et publiees dans
+# la release « pmos-image » - celle ou build-iso.yml (entrees pmos_image et
+# pmos_xfce) et osmo-pmos-build vont les chercher :
+#   phosh   le SMARTPHONE        -> qemu-amd64.img.zst
+#   xfce4   le BUREAU XFCE       -> qemu-amd64-xfce4.img.zst
+# Meme chemin que sur un banc : tools/osmo-pmos-install.sh pose pmbootstrap
+# (clone + patch du banc) et le noyau PPP (.deb de bbaranoff/pmos_ppp_kernel),
+# tools/osmo-pmos-build.sh fait « pmbootstrap install » avec l interface
+# demandee. Rien n est lance : l image est celle d AVANT le premier demarrage.
+#
+# A la main seulement (une image ne change que quand pmOS, le noyau ou la
+# liste des paquets changent). Un asset de release est limite a 2 Gio :
+# au-dela le job s arrete et le dit, rien n est publie.
+on:
+  workflow_dispatch:
+    inputs:
+      ui:
+        description: "Interface de l image"
+        type: choice
+        default: xfce4
+        options:
+          - xfce4     # le bureau XFCE (qemu-amd64-xfce4.img.zst)
+          - phosh     # le smartphone (qemu-amd64.img.zst)
+      publier:
+        description: "Publier dans la release pmos-image (sinon : artefact du run seulement)"
+        type: boolean
+        default: true
+
+concurrency:
+  group: build-pmos-image-${{ github.event.inputs.ui }}
+  cancel-in-progress: false
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    env:
+      OSMO_PMOS_UI: ${{ github.event.inputs.ui }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Outils
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            git python3 zstd curl ca-certificates openssl xz-utils kpartx util-linux e2fsprogs dosfstools sshpass
+          df -h / /mnt
+
+      # pmbootstrap (clone + patch du depot) et le noyau PPP, comme sur un banc
+      - name: pmbootstrap et noyau PPP
+        run: |
+          sudo env OSMO_REPO="$PWD" ./tools/osmo-pmos-install.sh --layout --kernel
+          test -f /opt/user_interface/pmos/pmbootstrap/pmbootstrap.py
+          ls -la /opt/user_interface/kernel/pmos/ || true
+
+      # root, HOME=/root : le dossier de travail est celui de root, comme dans
+      # la session du banc. --no-launch : pas de VM ici.
+      - name: Image (${{ github.event.inputs.ui }})
+        run: |
+          sudo env HOME=/root OSMO_PMOS_UI="$OSMO_PMOS_UI" OSMO_PMOS_IMAGE_URL= OSMO_PMOS_FRESH=1 \
+               ./tools/osmo-pmos-build.sh --no-launch
+          SUF=""; [ "$OSMO_PMOS_UI" = phosh ] || SUF="-$OSMO_PMOS_UI"
+          IMG="/root/.local/var/pmbootstrap$SUF/chroot_native/home/pmos/rootfs/qemu-amd64.img"
+          sudo test -s "$IMG" || { echo "::error::pas d image : $IMG"; sudo tail -n 60 "/root/.local/var/pmbootstrap$SUF/log.txt" || true; exit 1; }
+          OUT="qemu-amd64$SUF.img.zst"
+          sudo zstd -T0 -19 -f -o "$PWD/$OUT" "$IMG"
+          sudo chown "$(id -u):$(id -g)" "$OUT"
+          zstd -t "$OUT"
+          ls -l "$OUT"
+          echo "OUT=$OUT" >> "$GITHUB_ENV"
+          T=$(stat -c %s "$OUT")
+          echo "::notice::$OUT : $((T / 1048576)) Mio"
+          if [ "$T" -ge 2147483648 ]; then
+            echo "::error::$OUT fait $((T / 1048576)) Mio : au-dela des 2 Gio d un asset de release. Alleger extra_packages (configs/pmos/pmbootstrap_v3.cfg) ou l interface."
+            exit 1
+          fi
+
+      - name: Artefact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pmos-image-${{ github.event.inputs.ui }}
+          path: ${{ env.OUT }}
+          compression-level: 0
+          retention-days: 7
+
+      - name: Publier dans la release pmos-image
+        if: github.event.inputs.publier == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view pmos-image >/dev/null 2>&1 \
+            || gh release create pmos-image --title "postmarketOS - VM de reference (noyau PPP)" \
+                 --notes "Images de reference du telephone du banc : qemu-amd64.img.zst (smartphone, Phosh) et qemu-amd64-xfce4.img.zst (bureau XFCE). Fabriquees par build-pmos-image.yml."
+          ok=0
+          for i in 1 2 3; do
+            if gh release upload pmos-image "$OUT" --clobber; then ok=1; break; fi
+            sleep 20
+          done
+          [ "$ok" = 1 ] || { echo "::error::envoi de $OUT impossible"; exit 1; }
+          echo "::notice::publie : https://github.com/${{ github.repository }}/releases/download/pmos-image/$OUT"

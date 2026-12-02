@@ -13,3 +13,6 @@ if _EXT_LOG=$("$DIR/tools/gnome-extensions-install.sh" "$ROOTFS" 2>&1); then
 else
     echo -e "  ${YELLOW}!${NC} extensions GNOME non posees :\n$_EXT_LOG" | tail -4 >&2
 fi
+
+# End of module: always 0 (build-iso.sh sources it under set -e).
+true
