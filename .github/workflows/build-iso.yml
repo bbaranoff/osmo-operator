@@ -24,6 +24,8 @@ on:
     tags: ["v*", "iso-*"]
   workflow_dispatch:
     inputs:
+      # [2026-12-02] Les options choisies se lisent dans le nom du run (run-name
+      # plus bas) : « Build ISO v0.2-2 · all-no-cache-phosh-build-docker ».
       # [2026-10-18] Version de la release, en entree : on la choisit au lancement
       # au lieu de modifier le workflow. [2026-11-24] Defaut : v0.2 (racine en
       # lecture seule, /home LUKS2, validation a l extinction, boite noire).
@@ -74,6 +76,23 @@ on:
         description: "Test de demarrage des ISO dans QEMU avant publication"
         type: boolean
         default: true
+
+# Nom du run : la version, puis le mode et les options cochees, dans l ordre
+# du formulaire. Les options a leur defaut « oui » (smoke_test, release) ne
+# s affichent que decochees (no-smoke, no-release). Sur un push de tag : le tag.
+run-name: >-
+  ${{ github.event_name != 'workflow_dispatch'
+      && format('Build ISO {0}', github.ref_name)
+      || format('Build ISO {0} · {1}{2}{3}{4}{5}{6}{7}{8}',
+           inputs.version,
+           inputs.mode,
+           inputs.no_cache && '-no-cache' || '',
+           inputs.pmos_image && '-phosh' || '',
+           inputs.pmos_xfce && '-xfce' || '',
+           inputs.build_docker && '-build-docker' || '',
+           inputs.fast && '-fast' || '',
+           !inputs.smoke_test && '-no-smoke' || '',
+           !inputs.release && '-no-release' || '') }}
 
 # Un seul build d'ISO a la fois par ref : deux runs paralleles publieraient
 # sur la meme release. Pas d'annulation (un run fait plus d'une heure).
