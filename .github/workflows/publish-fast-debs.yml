@@ -11,7 +11,7 @@ name: Publier les .deb de build.sh --fast
 # Chemin : l image osmocom-nitb est construite SANS cache .deb (tout est
 # compile), les paquets sortent de /var/cache/osmo-debs comme sur un banc
 # (build.sh, debs_from_image), la ROM est retiree de c54x-exe, puis :
-#   - release <tag> (defaut debs-AAAA-MM-JJ), noms d assets avec « . » la ou
+#   - release <tag> (defaut debs-HHJJAAAA : heure UTC, jour, annee), noms d assets avec « . » la ou
 #     le paquet a « ~ » (GitHub le fait de toute facon) ;
 #   - build.sh : FAST_TAG et les SHA-256 mis a jour, commit pousse sur la
 #     branche du run (sans force). Decocher « maj_build_sh » pour ne rien pousser.
@@ -36,7 +36,7 @@ on:
         type: string
         default: ""
       tag:
-        description: "Tag de la release (vide : debs-AAAA-MM-JJ)"
+        description: "Tag de la release (vide : debs-HHJJAAAA, heure UTC + jour + annee)"
         type: string
         default: ""
       maj_build_sh:
@@ -105,6 +105,9 @@ jobs:
           sudo find "$OSMO_DEB_CACHE" -name '*.deb' -delete
           cid="$(docker create "$IMG" /bin/true)"
           sudo docker cp "$cid:/var/cache/osmo-debs/." "$OSMO_DEB_CACHE/"
+          # le releve de la pile Osmocom OBS (paquet version sha256), si l image en a un
+          sudo docker cp "$cid:/etc/osmocom/versions-obs.txt" "$RUNNER_TEMP/versions-obs.txt" 2>/dev/null \
+            && sudo chown "$(id -u)" "$RUNNER_TEMP/versions-obs.txt" || true
           docker rm "$cid" >/dev/null
           docker rmi "$IMG" >/dev/null 2>&1 || true
           ls -lh "$OSMO_DEB_CACHE"
@@ -149,10 +152,15 @@ jobs:
         run: |
           set -euo pipefail
           OUT="${{ steps.paquets.outputs.out }}"
-          TAG="${{ github.event.inputs.tag }}"; [ -n "$TAG" ] || TAG="debs-$(date -u +%F)"
+          TAG="${{ github.event.inputs.tag }}"; [ -n "$TAG" ] || TAG="debs-$(date -u +%H%d%Y)"
           UP="$RUNNER_TEMP/assets"; mkdir -p "$UP"
           for d in "$OUT"/*.deb "$OUT"/fast/*.deb; do cp "$d" "$UP/$(basename "$d" | tr '~' .)"; done
           ( cd "$UP" && sha256sum *.deb > SHA256SUMS )
+          cat "$UP/SHA256SUMS"
+          if [ -s "$RUNNER_TEMP/versions-obs.txt" ]; then
+            cp "$RUNNER_TEMP/versions-obs.txt" "$UP/versions-obs.txt"
+            echo "pile Osmocom OBS de l image (paquet version sha256) :"; cat "$UP/versions-obs.txt"
+          fi
           gh release view "$TAG" >/dev/null 2>&1 \
               || gh release create "$TAG" --latest=false --target "$GITHUB_SHA" \
                    --title "Paquets .deb de build.sh --fast ($TAG)" \

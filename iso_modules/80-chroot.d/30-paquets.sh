@@ -165,7 +165,11 @@ if [ "${OSMO_VIA_OBS:-0}" = 1 ]; then
         [ -e "$u" ] && systemctl disable "$(basename "$u")" >/dev/null 2>&1 || true
     done
     install -d /etc/osmocom
-    dpkg-query -W -f '${Package} ${Version}\n' 'osmo-*' 'libosmo*' 2>/dev/null | sort > /etc/osmocom/versions-obs.txt || true
+    # package version sha256 (of the .deb, from the repository index)
+    dpkg-query -W -f '${Package} ${Version}\n' 'osmo-*' 'libosmo*' 2>/dev/null | while read -r p v; do
+        echo "$p $v $(apt-cache show "$p=$v" 2>/dev/null | sed -n 's/^SHA256: //p' | head -1)"
+    done | sort > /etc/osmocom/versions-obs.txt || true
+    cat /etc/osmocom/versions-obs.txt
     echo "  pile Osmocom OBS : $(grep -c . /etc/osmocom/versions-obs.txt) paquets (/etc/osmocom/versions-obs.txt)"
     ldconfig
 fi
