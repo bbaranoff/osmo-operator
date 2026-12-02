@@ -59,6 +59,24 @@ node()   {   # as tools/osmo-sim.sh plan_node
 imsi()   { printf '00101%04d%06d' "$OP" "$1"; }
 ki()     { printf '00 11 22 33 44 55 66 77 88 99 aa bb cc dd %02x %02x' "$1" "$OP"; }
 msisdn() { printf '%d' $(( $(node) * 100000 + OP * 100 + $1 )); }
+# THE mobile.cfg OF MS X, WRITTEN HERE: /run/osmo-ms/mobile-X.cfg, the template
+# with everything that must differ from one MS to the next, numbered by X:
+#   layer2-socket /tmp/osmocom_l2_X   sap-socket /tmp/osmocom_sap_X   /tmp/ms_data_X
+#   IMSI ...00000X and its Ki (not for X = 2 with « sim2 »: the bench's own SIM)
+# The VTY port is left to c54x_exe/run.sh, which adds 100 * (X - 1) to the
+# template's: set here too it would be added twice.
+cfg_ms() {   # cfg_ms X [sim-du-banc] -> path of the file
+    local x="$1" f="/run/osmo-ms/mobile-$1.cfg"
+    install -d -m755 /run/osmo-ms
+    sed -e "s#/tmp/osmocom_l2\\b#/tmp/osmocom_l2_$x#" -e "s#/tmp/osmocom_sap\\b#/tmp/osmocom_sap_$x#" \
+        -e "s#/tmp/ms_data\\b#/tmp/ms_data_$x#" "$GABARIT" > "$f"
+    if [ "${2:-}" != sim-du-banc ]; then
+        sed -i -e "s|^\([[:space:]]*\)imsi [0-9]*\$|\1imsi $(imsi "$x")|" \
+               -e "s|^\([[:space:]]*\)ki comp128 .*\$|\1ki comp128 $(ki "$x")|" "$f"
+    fi
+    echo "$f"
+}
+
 # instance 1 is the RADIO of the BTS (--bts), not the mobile of the classic bench
 radio() { [ -s /tmp/c54x-pont/transceiver.log ] || grep -aq 'BTS MODE' /tmp/c54x-pont/osmocon.log 2>/dev/null; }
 cellule() {  # the cell must be on the air: instance 1 alive
@@ -75,10 +93,7 @@ ajouter() {
     for i in $(seq "$PREMIER" "$DERNIER"); do vivant "$i" || { n="$i"; break; }; done
     [ -n "$n" ] || { _err "tous les telephones ($PREMIER a $DERNIER) sont deja allumes"; exit 1; }
     # its SIM: the template with ITS identity (test-sim: imsi, ki)
-    install -d -m755 /run/osmo-ms
-    cfg="/run/osmo-ms/mobile-$n.cfg"
-    sed -e "s|^\([[:space:]]*\)imsi [0-9]*\$|\1imsi $(imsi "$n")|" \
-        -e "s|^\([[:space:]]*\)ki comp128 .*\$|\1ki comp128 $(ki "$n")|" "$GABARIT" > "$cfg"
+    cfg="$(cfg_ms "$n")"
     grep -q "imsi $(imsi "$n")" "$cfg" || { _err "gabarit inattendu ($GABARIT) : pas de ligne « imsi » a remplacer"; exit 1; }
     # its subscriber (nothing if the HLR already knows it)
     bash "$REPO/tools/osmo-sim.sh" hlr --creer --imsi "$(imsi "$n")" --ms "$n" --op "$OP" 2>&1 | sed 's/^/    /' \
@@ -126,11 +141,10 @@ lancer() {
         role="$(grep -aq 'BTS MODE' "/tmp/c54x-pont$x/osmocon.log" 2>/dev/null && echo "une radio de la BTS" || echo "deja en marche")"
         _err "l instance $x est $role : « $0 arreter $x » d abord (ou un autre X)"; exit 1
     fi
-    if [ "$app" = mobile ] && [ "$x" -ge 3 ]; then
-        install -d -m755 /run/osmo-ms
-        cfg="/run/osmo-ms/mobile-$x.cfg"
-        sed -e "s|^\([[:space:]]*\)imsi [0-9]*\$|\1imsi $(imsi "$x")|" \
-            -e "s|^\([[:space:]]*\)ki comp128 .*\$|\1ki comp128 $(ki "$x")|" "$GABARIT" > "$cfg"
+    if [ "$app" = mobile ] && [ "$x" = 2 ]; then
+        cfg="$(cfg_ms 2 sim-du-banc)"
+    elif [ "$app" = mobile ]; then
+        cfg="$(cfg_ms "$x")"
         bash "$REPO/tools/osmo-sim.sh" hlr --creer --imsi "$(imsi "$x")" --ms "$x" --op "$OP" 2>&1 | sed 's/^/    /' \
             || _say "abonne non cree dans le HLR : le mobile sera refuse par le reseau"
     fi
@@ -199,10 +213,10 @@ changer() {
     [ "$app" = aucune ] && { _ok "instance $n : plus de couche 2/3 (le socket est libre)"; return 0; }
     if [ "$app" = mobile ]; then
         cfg="/run/osmo-ms/mobile-$n.cfg"
-        if [ ! -s "$cfg" ] && [ "$n" != 2 ]; then
-            install -d -m755 /run/osmo-ms
-            sed -e "s|^\([[:space:]]*\)imsi [0-9]*\$|\1imsi $(imsi "$n")|" \
-                -e "s|^\([[:space:]]*\)ki comp128 .*\$|\1ki comp128 $(ki "$n")|" "$GABARIT" > "$cfg"
+        if [ ! -s "$cfg" ] && [ "$n" = 2 ]; then
+            cfg="$(cfg_ms 2 sim-du-banc)"
+        elif [ ! -s "$cfg" ]; then
+            cfg="$(cfg_ms "$n")"
             bash "$REPO/tools/osmo-sim.sh" hlr --creer --imsi "$(imsi "$n")" --ms "$n" --op "$OP" 2>&1 | sed 's/^/    /' || true
         fi
         [ -s "$cfg" ] || cfg=""
@@ -238,6 +252,10 @@ case "${1:-}" in
     lancer)  shift; lancer "$@" ;;
     arreter) shift; arreter "$@" ;;
     changer) shift; changer "$@" ;;
+    cfg)     [[ "${2:-}" =~ ^[0-9]+$ ]] || { _err "cfg X"; exit 1; }
+             [ "$(id -u)" = 0 ] || exec sudo -E "$0" cfg "$2"
+             f="$(cfg_ms "$2" "$([ "$2" = 2 ] && echo sim-du-banc)")"; echo "$f"
+             grep -nE 'layer2-socket|sap-socket|ms_data|^ *imsi |bind 127' "$f" ;;
     l23)     [[ "${2:-}" =~ ^[0-9]+$ ]] || { _err "l23 N"; exit 1; }; l23 "$2" ;;
     ecran)   [[ "${2:-}" =~ ^[0-9]+$ ]] || { _err "ecran N"; exit 1; }; ecran "$2" ;;
     *) sed -n '11,24p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
