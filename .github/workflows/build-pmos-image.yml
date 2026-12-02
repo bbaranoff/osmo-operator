@@ -61,9 +61,10 @@ jobs:
       # la session du banc. --no-launch : pas de VM ici.
       - name: Image (${{ github.event.inputs.ui }})
         run: |
-          sudo env HOME=/root OSMO_PMOS_UI="$OSMO_PMOS_UI" OSMO_PMOS_IMAGE_URL= OSMO_PMOS_FRESH=1 \
-               ./tools/osmo-pmos-build.sh --no-launch
           SUF=""; [ "$OSMO_PMOS_UI" = phosh ] || SUF="-$OSMO_PMOS_UI"
+          sudo env HOME=/root OSMO_PMOS_UI="$OSMO_PMOS_UI" OSMO_PMOS_IMAGE_URL= OSMO_PMOS_FRESH=1 \
+               ./tools/osmo-pmos-build.sh --no-launch \
+            || { echo "::error::osmo-pmos-build a echoue - fin du log pmbootstrap :"; sudo tail -n 120 "/root/.local/var/pmbootstrap$SUF/log.txt" || true; exit 1; }
           IMG="/root/.local/var/pmbootstrap$SUF/chroot_native/home/pmos/rootfs/qemu-amd64.img"
           sudo test -s "$IMG" || { echo "::error::pas d image : $IMG"; sudo tail -n 60 "/root/.local/var/pmbootstrap$SUF/log.txt" || true; exit 1; }
           OUT="qemu-amd64$SUF.img.zst"
