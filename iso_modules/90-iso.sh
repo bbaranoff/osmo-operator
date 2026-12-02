@@ -8,7 +8,7 @@
 #   OSMO_ISO_NO_VERIFY=1     skip the dpkg md5 integrity checks (~40 s per pass)
 #   OSMO_ISO_SQUASH_JOBS=N   limit mksquashfs to N CPU cores (default: all)
 
-# --arm: no squashfs or GRUB; 92-rpi-image writes the SD image.
+# --arm never gets here (00-options.sh hands it to armbian/build-armbian.sh).
 if [ "${ISO_ARCH:-amd64}" = "arm64" ]; then return 0; fi
 
 # ── Squashfs and ISO creation ──────────────────────────────────────────────
@@ -161,6 +161,9 @@ fi
 # no SSH host key in the image (83-espace-ram.sh: made at sshd's first start,
 # per machine and per system) - removed LAST, after every package install
 rm -f "$ROOTFS"/etc/ssh/ssh_host_*_key "$ROOTFS"/etc/ssh/ssh_host_*_key.pub
+# dpkg force-unsafe-io (cd/10-apt-base.sh) only speeds up the BUILD: on a
+# running machine a crash during an upgrade could leave truncated files.
+rm -f "$ROOTFS"/etc/dpkg/dpkg.cfg.d/02-unsafe-io
 mksquashfs "$ROOTFS" "$ISOROOT/live/filesystem.squashfs" \
     "${SQUASH_COMP[@]}" "${SQUASH_JOBS[@]}" -b 1M \
     -e 'var/cache/apt' -e 'var/lib/apt/lists' \

@@ -57,8 +57,9 @@ echo -e "${GREEN}[8d-bis/9] Mode utilisateur (pmOS plein ecran, GRUB)...${NC}"
 # TWO ENTRIES, TWO ACCOUNTS (the kernel line says which: osmo.pmos=):
 #   user    the SMARTPHONE entry (osmo.pmos=phosh, or nothing). Password
 #           LOCKED: only the GDM autologin opens it.
-#   bureau  the XFCE DESKTOP entry (osmo.pmos=xfce4). Password « osmo », like
-#           the other accounts of the bench; GDM logs it in without asking.
+#   bureau  the XFCE DESKTOP entry (osmo.pmos=xfce4). Password LOCKED too:
+#           GDM logs it in without asking, a password would only let someone
+#           log in as bureau outside the kiosk.
 # NEITHER HAS ANY RIGHT ON ITS HOME BUT TO READ IT: /var/lib/osmo-<name> is
 # root's (0755). The session keeps what it must write in /run/user/<uid>
 # (XDG_*_HOME, osmo-user-session). /home - the encrypted volume - stays
@@ -77,10 +78,9 @@ for c in user bureau; do
     chmod -R u=rwX,go=rX "/var/lib/osmo-$c"
 done
 # locked, not empty: « * » is no valid hash, and passwd -l puts « ! » before it
-usermod -p "*" user && passwd -l user >/dev/null
-echo "bureau:osmo" | chpasswd
+for c in user bureau; do usermod -p "*" "$c" && passwd -l "$c" >/dev/null; done
 ' 2>/dev/null || echo -e "  ${YELLOW}!${NC} comptes du mode utilisateur incomplets"
-echo -e "  ${GREEN}✓${NC} comptes ${CYAN}user${NC} (smartphone, verrouille) et ${CYAN}bureau${NC} (bureau XFCE, mot de passe osmo) : sans sudo, home en lecture seule"
+echo -e "  ${GREEN}✓${NC} comptes ${CYAN}user${NC} (smartphone, verrouille) et ${CYAN}bureau${NC} (bureau XFCE, verrouille) : sans sudo, home en lecture seule"
 
 # ── GDM: kiosk autologin in user mode, operator config restored otherwise ──
 install -Dm755 /dev/stdin "$ROOTFS/usr/local/sbin/osmo-mode-user-gdm" <<'GDMHELPER'

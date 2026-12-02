@@ -10,7 +10,8 @@ export DPKG_OPTIONS="--force-confold --force-confdef"
 # ── Fast apt/dpkg ───────────────────────────────────────────────────────────
 # This rootfs is disposable (built, packed into a squashfs, then deleted), so
 # the per-file fsync of dpkg is useless here and dominates build time.
-# force-unsafe-io disables it, as the official Docker images do.
+# force-unsafe-io disables it, as the official Docker images do. Build only:
+# 90-iso.sh removes it before the squashfs.
 mkdir -p /etc/dpkg/dpkg.cfg.d /etc/apt/apt.conf.d
 echo "force-unsafe-io" > /etc/dpkg/dpkg.cfg.d/02-unsafe-io
 # Download settings (Languages=none, Retries, Pipeline-Depth, Use-Pty) are written
@@ -20,7 +21,7 @@ echo "force-unsafe-io" > /etc/dpkg/dpkg.cfg.d/02-unsafe-io
 APT_OPTS="-o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef"
 
 # Preseed debconf
-echo "wireshark-common wireshark-common/install-setuid boolean true" | debconf-set-selections
+echo "wireshark-common wireshark-common/install-setuid boolean false" | debconf-set-selections
 echo "keyboard-configuration keyboard-configuration/layoutcode string us" | debconf-set-selections
 echo "keyboard-configuration keyboard-configuration/modelcode string pc105" | debconf-set-selections
 echo "console-setup console-setup/charmap47 select UTF-8" | debconf-set-selections

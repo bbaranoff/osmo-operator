@@ -27,8 +27,8 @@ cat >> "$ROOTFS/etc/fstab" <<'FSTAB'
 # osmo-operator live - espace writable (cfiles I/Q FFT)
 tmpfs   /dev/shm   tmpfs   defaults,nosuid,nodev,size=20%   0 0
 FSTAB
-# --arm: root and firmware are real SD card partitions (named by
-# 92-rpi-image). The live image has none: live-boot provides its root.
+# --arm: root and firmware are real SD card partitions (those of the
+# Armbian image). The live image has none: live-boot provides its root.
 # Labels, not UUIDs: the image is built without mounting.
 if [ "${ISO_ARCH:-amd64}" = "arm64" ]; then
     # Armbian labels (armbi_root, RPICFG): what armbian-resize-filesystem and its

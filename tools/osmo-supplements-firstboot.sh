@@ -2,7 +2,7 @@
 # osmo-supplements-firstboot.sh - the supplements chosen in the installer, at first boot.
 #
 # The Calamares "Supplements" page (installer/calamares/modules/
-# packagechooser-supplements.conf) only writes /etc/osmo-supplements:
+# netinstall-options.conf) only writes /etc/osmo-supplements:
 #   OSMO_SUPPLEMENTS="--multi --opencl ..."   the addition.sh flags
 #   HUB_IMAGE="..."                           the origin of the operator image (multi)
 # osmo-supplements.service runs this script once the network is up. On success the

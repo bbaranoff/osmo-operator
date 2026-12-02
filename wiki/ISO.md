@@ -980,7 +980,6 @@ via `return` (that is how `--arm` skips a step).
 | `71-debs-banc.sh` | `packaging/build-debs.sh` to rootfs `/var/cache/osmo-debs` |
 | `80-chroot.sh` | apt repos (NodeSource, MongoDB, Armbian), kernel, packages, venv, desktop, Firefox, GDM, gsettings, `update-initramfs` |
 | `81-cloture-systeme.sh` | `ldd` closure from the image, no-wait network, DNS, `osmo-ip-plan`, `osmo-qemu-link`, `osmo-update`, SMS animation |
-| `82-arm-natif.sh` | legacy `--arm` path (native compilation in an arm64 chroot); not reached: `00-options.sh` hands `--arm` over to `armbian/build-armbian.sh` |
 | `82-services.sh` | role marker, os-release, Asterisk, audio (system-wide PulseAudio, `asound.conf`), units installed not enabled, Open5GS WebUI |
 | `83-espace-ram.sh` | fstab, `/tmp` and `/dev/shm` as % of RAM, journal, logrotate, ring-buffer tcpdump, ssh (keys only, not started: `osmo-ssh`), purge |
 | `84-comptes.sh` | root and osmocom, console and GDM autologin, Linphone account |
@@ -993,7 +992,6 @@ via `return` (that is how `--arm` skips a step).
 | `89-home-chiffre.sh` | crypthome tools, `unlock-home.service`, root keyring on the encrypted volume, launchers under `run-as-owner` |
 | `90-iso.sh` | dpkg check, squashfs zstd -19, kernel, GRUB menu, `/.disk/info`, squashfs read-back |
 | `91-secure-boot.sh` | xorriso ISO with signed shim and GRUB (or unsigned `grub-mkrescue`) |
-| `92-rpi-image.sh` | legacy `--arm` SD image assembly (Pi 4 only); not reached |
 | `99-fin.sh` | rootfs handed to the next pass (`--all`), summary |
 
 ### 7.5 CI (`.github/workflows/build-iso.yml`)

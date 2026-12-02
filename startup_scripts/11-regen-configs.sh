@@ -68,7 +68,7 @@ regen_configs_natif() {
 
     (
         cd "$HERE" || exit 1
-        # BEFORE sourcing. lib/gabarits.sh pins ENCRYPTION to "a5 0" and
+        # BEFORE sourcing. lib/gabarits.sh pins ENCRYPTION to "a5 1" and
         # HOST_IP to 127.0.0.1 with ":=" when they are empty, and gc_load then
         # treats those values as the caller's choice.
         : "${ENCRYPTION:=a5 1}"

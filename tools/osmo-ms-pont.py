@@ -5,8 +5,10 @@
 #
 #   osmo-gtk / constellation / iq-visual / osmo-ms-pont   the same window (links;
 #                                data/desktop/osmo-gtk.desktop, pinned in the dock)
-#   osmo-gtk --onglet Kconfig    opens on a tab (Air, Core, L23, Kconfig, Tests,
-#                                Firmware, Telephones, Notebooks, Wiki, Infos, Installation)
+#   osmo-gtk --onglet Kconfig    opens on a tab (Air, Core, L23, Journaux, Kconfig,
+#                                Tests, Firmware, Mobile, Reseau, Telephones, Trunk SIP,
+#                                Notebooks, Wiki, Infos, Installation, Etat, Console web,
+#                                Network Monitor)
 #   osmo-ms-pont                 the window; "Demarrage complet" starts the bench
 #   osmo-ms-pont --demo          the window fed with random bursts (no chain)
 #   OSMO_MS_PONT_PORT=6790       UDP port of the air (copy of the bridge)
@@ -5117,7 +5119,7 @@ class Fenetre(Gtk.Window):
 def main():
     ap = argparse.ArgumentParser(description="constellation : le banc (demarrage, air I/Q, coeur, mobile L23, installation)")
     ap.add_argument("--demo", action="store_true", help="rafales aleatoires, sans la chaine")
-    ap.add_argument("--onglet", help="onglet ouvert : Air, Core, L23, Journaux, Kconfig, Tests, Firmware, Mobile, Reseau, Telephones, Trunk SIP, Notebooks, Wiki, Infos, Installation")
+    ap.add_argument("--onglet", help="onglet ouvert : Air, Core, L23, Journaux, Kconfig, Tests, Firmware, Mobile, Reseau, Telephones, Trunk SIP, Notebooks, Wiki, Infos, Installation, Etat, Console web, Network Monitor")
     a = ap.parse_args()
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     GLib.set_prgname("osmo-ms-pont.py")

@@ -85,7 +85,7 @@ shopt -s nullglob; _ISO_MODS=("$MODDIR"/[0-9][0-9]-*.sh); shopt -u nullglob
 # (OSMO_WITH_LTE=0...) count as deselected too. Dependencies are closed over:
 # leaving out a module leaves out what depends on it (88-lte-pmos without
 # 82-services...). Mandatory modules (kind core) always run; a module absent
-# from the table (82-arm-natif, 92-rpi-image) is treated as mandatory.
+# from the table is treated as mandatory.
 # Resolved once 00-options has parsed the command line; exported, so the
 # re-executed passes of --all inherit the same selection.
 . "$DIR/tools/features.sh"; feat_load

@@ -18,7 +18,7 @@
 # Non-fatal: without dpkg-deb or without a built qemu, the image ships without them.
 # --arm: build-debs.sh compiles the C launcher and reads binaries with ldd - on
 # the host that would be x86 labelled arm64. It runs INSIDE the chroot, after
-# the apt of step 8 (82-arm-natif).
+# the apt of step 8.
 if [ "${ISO_WITH_DEBS:-1}" = "0" ]; then
     echo -e "  ${CYAN}·${NC} --without-debs : aucun paquet .deb embarque dans l'image"
 elif [ "${ISO_ARCH:-amd64}" != "$(dpkg --print-architecture)" ]; then

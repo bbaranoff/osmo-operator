@@ -1,7 +1,8 @@
 # osmo-operator — arm64 / Raspberry Pi 4
 
-The same stack, built for arm64 and shipped as an **SD card image** for the
-Raspberry Pi 4 (Armbian 24.04 base). It is not a live ISO: the root filesystem
+The same stack, built for arm64 and shipped as **SD card images** for the
+Raspberry Pi 4 and the Orange Pi 5 family (Armbian 24.04 base, built by
+`armbian/build-armbian.sh`). It is not a live ISO: the root filesystem
 is a persistent ext4.
 
 ← [README](../README.md) · Details: [wiki/ISO](../wiki/ISO.md), [wiki/Build](../wiki/Build.md)
@@ -10,44 +11,46 @@ is a persistent ext4.
 
 | | arm64 image |
 |---|---|
-| Format | `osmo-operator-<…>-rpi4.img`, MBR: FAT32 `RPICFG` (firmware, kernel, DTBs) + ext4 `armbi_root` |
-| Base | Armbian 24.04, bcm2711 kernel and rpi4b BSP (apt.armbian.com) |
+| Format | the Armbian `.img` of each board (in `output/images/` of armbian/build) |
+| Base | Armbian 24.04, kernel and BSP of the board (apt.armbian.com); `--board=rpi4\|opi5\|all\|<board>` |
 | 2G bench | yes: Osmocom core, Calypso QEMU, gr-gsm and DSP layer 1s, compiled natively for aarch64 |
-| `--lite` | yes |
-| Desktop (`--desktop`), installer, `--all` | no: refused by `build-iso.sh` for arm64 |
+| `--lite`, `--all` | no: refused by `build-iso.sh` for arm64 |
+| Desktop (`--desktop`) | GNOME and the bench desktop, through Armbian's desktop build; no installer |
 | 4G / CSFB / postmarketOS | no: srsRAN and Open5GS are not built for aarch64 (`iso_modules/88-lte-pmos.sh` exits early) |
 
 ## Flash and boot
 
 ```bash
-sudo dd if=osmo-operator-<…>-rpi4.img of=/dev/sdX bs=4M status=progress conv=fsync
+sudo dd if=<image Armbian>.img of=/dev/sdX bs=4M status=progress conv=fsync
 ```
 
-At first boot the root partition grows to fill the card (`osmo-grow-root`).
+At first boot Armbian grows the root partition to fill the card.
 Then use the bench as in [README-native](README-native.md): `./start-native.sh`.
 
 ## Build it
 
 On an x86 host everything is emulated (qemu-user-static, `docker buildx
---platform linux/arm64`, `debootstrap --foreign`): expect about ten hours for
+--platform linux/arm64`, the Armbian chroot): expect about ten hours for
 the first build. The `.deb` cache makes later builds short.
 
 ```bash
 sudo ./build.sh --arch=arm64          # the arm64 Docker image only (tagged :arm64)
-sudo ./build-iso.sh --arm --lite      # the SD image
+sudo ./build-iso.sh --arm [--board=rpi4|opi5|all] [--desktop]   # the SD images (Armbian framework)
 ```
 
-On an arm64 host, `build.sh` and `iso_modules/40-rootfs.sh` see that target and
-host match, and take the native path: no qemu-user, no buildx `--platform`.
+On an arm64 host, `build.sh` sees that target and host match and takes the
+native path: no qemu-user, no buildx `--platform`.
 
 Specific to the arm64 build:
 
-- `iso_modules/82-arm-natif.sh` compiles `toast`, the `qosmo` launcher,
-  `c54x_exe` / `grgsm_exe` and the bench `.deb` **inside the arm64 chroot**, so
-  that no x86 binary ends up in the rootfs. It also installs the Pi firmware
-  partition contents, with a hook that replays on every kernel update.
-- `iso_modules/92-rpi-image.sh` assembles the image without mounting anything
-  (`mke2fs -d`, `mcopy`, `sfdisk`, `dd`).
+- `build-iso.sh --arm` hands over to `armbian/build-armbian.sh` before any
+  ISO module runs (`iso_modules/00-options.sh`): kernel, BSP, firmware and
+  image come from the Armbian framework.
+- `armbian/userpatches/customize-image.sh` installs the stack in the image
+  chroot (packages, the arm64 `.deb`s, `/opt/GSM`) and compiles `toast`, the
+  `qosmo` launcher and `c54x_exe` / `grgsm_exe` natively, so that no x86
+  binary ends up in the rootfs.
+- `--lite` and `--all` are refused with `--arm`.
 
 Host packages: `./build.sh --arm` installs everything the arm64 chain needs on
 the host (`qemu-user-static`, `binfmt-support`, `docker-buildx`, `debootstrap`,

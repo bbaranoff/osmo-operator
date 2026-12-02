@@ -55,7 +55,7 @@ esac
 # armbian-firmware; plus the Ubuntu Pi packages: linux-firmware-raspi
 # (start4.elf, fixup4.dat, loaded by the GPU before the kernel), rpi-eeprom,
 # libraspberrypi-bin (vcgencmd), raspi-config. No u-boot: the firmware loads
-# vmlinuz directly (config.txt written by 82-arm-natif). build-essential and
+# vmlinuz directly (config.txt from the Armbian BSP). build-essential and
 # wget: toast and the launchers are compiled in this chroot, and osmo-update
 # recompiles the launchers on the device. No live-boot: the root is an ext4 on
 # the SD card mounted by the standard initramfs (root=LABEL=armbi_root).

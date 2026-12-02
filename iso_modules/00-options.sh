@@ -55,8 +55,9 @@ ISO_PMOS=""
 # --arm: boards for armbian/build-armbian.sh (--board=)
 ISO_ARM_BOARD="${OSMO_ISO_BOARD:-all}"
 # ── --all: ALL images in one pass ─────────────────────────────────────────
-# Without arguments the script builds hub, node and lite node; --all adds the
-# desktop image (~2.5 GB larger, so not built by default).
+# Without arguments the script already builds the four images (hub, node,
+# lite, desktop: 21-docker-build.sh); --all forces that pass even with other
+# options given.
 ISO_ALL=0
 # ── PULL IS THE DEFAULT (amd64) ────────────────────────────────────────────
 # The image is PULLED; build.sh only runs if no published image fits (see

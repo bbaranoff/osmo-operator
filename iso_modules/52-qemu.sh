@@ -178,7 +178,7 @@ fi
 # libgsm1 provides the library, not toast/untoast/tcat. The sources are built
 # under $ROOTFS/opt/GSM and the binaries installed into $ROOTFS/usr/local/bin.
 # Built on the build host, so only when host and ISO architectures match
-# (otherwise in the chroot, 82-arm-natif). Not fatal: no network or toolchain
+# (--arm goes through Armbian, which builds it natively). Not fatal: no network or toolchain
 # means no toast.
 _GSM_VER=gsm-1.0.24
 _GSM_DIR=gsm-1.0-pl24  # the tarball unpacks under this name
@@ -186,7 +186,7 @@ _GSM_URL="https://www.quut.com/gsm/${_GSM_VER}.tar.gz"
 if [ -x "$ROOTFS/usr/local/bin/toast" ]; then
     echo -e "  ${GREEN}✓${NC} toast deja dans le rootfs (image ?)"
 elif [ "${ISO_ARCH:-amd64}" != "$(dpkg --print-architecture)" ]; then
-    echo -e "  ${CYAN}·${NC} toast : compile DANS le chroot ${ISO_ARCH} plus loin (82-arm-natif), pas sur l hote"
+    echo -e "  ${CYAN}·${NC} toast : compile DANS le chroot ${ISO_ARCH} par Armbian, pas sur l hote"
 elif ! command -v make >/dev/null 2>&1 || ! command -v cc >/dev/null 2>&1; then
     echo -e "  ${YELLOW}!${NC} toast non compile : gcc/make absents de l hote de build" >&2
 else
@@ -285,7 +285,7 @@ if [ "$ISO_ROLE" != "interstp" ]; then
         done
         if [ "${ISO_ARCH:-amd64}" != "$(dpkg --print-architecture)" ]; then
             # Cross build: neither host gcc nor host binary (both x86). The launcher is
-            # built in the chroot (82-arm-natif) unless it came with the image.
+            # built by Armbian (customize-image.sh) unless it came with the image.
             if [ -x "$ROOTFS/usr/local/bin/$fork" ]; then
                 echo -e "  ${GREEN}✓${NC} lanceur ${CYAN}/usr/local/bin/$fork${NC} (deja dans l'image ${ISO_ARCH})"
             else

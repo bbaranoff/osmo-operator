@@ -3,7 +3,7 @@
 #
 # Run by armbian/build INSIDE the image chroot (arguments: $RELEASE $LINUXFAMILY $BOARD
 # $BUILD_DESKTOP), with userpatches/overlay mounted at /tmp/overlay. Condensed equivalent of the
-# ISO modules 50-injection-image, 80-chroot, 82-arm-natif and 84-comptes:
+# ISO modules 50-injection-image, 80-chroot and 84-comptes (plus the native builds the old 82-arm-natif did):
 #   1. Ubuntu runtime packages needed by the stack (list from 80-chroot.sh, without kernel/live)
 #   2. dpkg -i of the Docker build .debs (osmo-build-*: libosmocore, osmo-*, gapk, QEMU, osmocom-bb...)
 #   3. copy of /tmp/overlay/osmo/rootfs onto / (/usr/local, /opt/GSM, /etc/osmocom, units...)

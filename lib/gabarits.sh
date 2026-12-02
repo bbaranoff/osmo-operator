@@ -16,7 +16,7 @@
 #  `configs/*.cfg` and `scripts/*` by RELATIVE path.
 # -----------------------------------------------------------------------------
 
-: "${ENCRYPTION:=a5 0}"
+: "${ENCRYPTION:=a5 1}"   # same default as globals.conf and start.sh
 : "${HOST_IP:=127.0.0.1}"
 : "${ALSA_OUTPUT:=default}"
 : "${ALSA_INPUT:=default}"
