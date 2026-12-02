@@ -2376,6 +2376,28 @@ class Fenetre(Gtk.Window):
         actions.pack_start(self.fw_etat, False, False, 6)
         self.fw_note = Gtk.Label(xalign=0, wrap=True)
         b.pack_start(self.fw_note, False, False, 0)
+        # [2026-12-02] THE LAYER 2/3 OVER THIS FIRMWARE, chosen and swapped live
+        # (osmo-ms-ajouter.sh changer): only a layer1 firmware speaks L1CTL on
+        # /tmp/osmocom_l2_<instance>; rssi, hello_world, menu... take none.
+        l23 = Gtk.Box(spacing=6)
+        b.pack_start(l23, False, False, 0)
+        l23.pack_start(Gtk.Label(label="Couche 2/3 (L23)"), False, False, 0)
+        self.fw_l23 = Gtk.ComboBoxText()
+        for i, t in (("mobile", "mobile (un telephone complet)"), ("ccch_scan", "ccch_scan (ecoute du CCCH)"),
+                     ("bcch_scan", "bcch_scan (lecture du BCCH)"), ("cell_log", "cell_log (journal des cellules)"),
+                     ("aucune", "aucune (socket libre)")):
+            self.fw_l23.append(i, t)
+        self.fw_l23.set_active_id("mobile")
+        self.fw_l23.set_tooltip_text("le programme osmocom-bb qui tient le socket L1CTL de cette instance : un seul a la fois")
+        l23.pack_start(self.fw_l23, False, False, 0)
+        self.fw_b_l23 = Gtk.Button(label="Mettre cette L23")
+        self.fw_b_l23.set_tooltip_text("remplace la couche 2/3 de l instance choisie, sans arreter le firmware")
+        self.fw_b_l23.connect("clicked", lambda *_: self._fw_l23_changer())
+        l23.pack_start(self.fw_b_l23, False, False, 0)
+        self.fw_l23_note = Gtk.Label(xalign=0)
+        self.fw_l23_note.set_markup('<span foreground="#888888">utilisable avec un firmware <b>layer1</b> (highram) ; '
+                                    'rssi, hello_world, menu, loader n ont pas de L23</span>')
+        l23.pack_start(self.fw_l23_note, False, False, 6)
 
         b.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 4)
         titre = Gtk.Label(xalign=0)
@@ -2475,6 +2497,8 @@ class Fenetre(Gtk.Window):
         self.fw_b_lancer.set_sensitive(bool(c and c[2]) and not self.fw_occupe)
         self.fw_b_arreter.set_sensitive(self.fw_marche and not self.fw_occupe)
         self.fw_b_ecran.set_sensitive(self.fw_marche)
+        c_l1 = bool(c and c[1].startswith("layer1"))
+        self.fw_b_l23.set_sensitive(self.fw_marche and c_l1 and not self.fw_occupe)
         image, marche = os.path.isfile(MG_IMG), self._mg_pid() is not None
         self.mg_b_installer.set_sensitive(not image and not self.mg_occupe)
         self.mg_b_installer.set_visible(not image)
@@ -2555,6 +2579,19 @@ class Fenetre(Gtk.Window):
             self._fw_boutons()
         self.lancer([], argv=argv, cwd=REPO, ecrire=self._fw_ecrire, root=True,
                     env={"GSM_ROOT": GSM_ROOT, "OSMO_FW_INSTANCE": self._fw_inst()}, apres=apres)
+
+    def _fw_l23_changer(self):
+        if self.fw_occupe:
+            return
+        self.fw_occupe = True
+        self._fw_boutons()
+        argv = ["bash", MS_AJOUTER, "changer", self._fw_inst(), self.fw_l23.get_active_id() or "mobile"]
+        self._remplir(self.fw_log, "$ %s   [root]\n" % " ".join(argv))
+
+        def apres(_rc):
+            self.fw_occupe = False
+            self._fw_boutons()
+        self.lancer([], argv=argv, cwd=REPO, ecrire=self._fw_ecrire, root=True, env={"GSM_ROOT": GSM_ROOT}, apres=apres)
 
     def fw_lancer(self):
         c = self._fw_choisi()
@@ -2654,6 +2691,41 @@ class Fenetre(Gtk.Window):
         self.mo_etat = Gtk.Label(xalign=0)
         l.pack_start(self.mo_etat, False, False, 6)
 
+        # start.sh --ms-only X --mobile | --ccch_scan | ... : MS X on its own
+        # socket /tmp/osmocom_l2_X, same BTS, same ARFCN (osmo-ms-ajouter.sh lancer)
+        l = Gtk.Box(spacing=6)
+        b.pack_start(l, False, False, 0)
+        l.pack_start(Gtk.Label(label="MS"), False, False, 0)
+        self.mo_x = Gtk.ComboBoxText()
+        for n, t in ((2, "2 - la place du mobile du banc"), (3, "3"), (4, "4 - ecoute en BTS classique"), (5, "5")):
+            self.mo_x.append(str(n), t)
+        self.mo_x.set_active_id("5")
+        self.mo_x.set_tooltip_text("MS X : son socket est /tmp/osmocom_l2_X")
+        l.pack_start(self.mo_x, False, False, 0)
+        l.pack_start(Gtk.Label(label="Programme"), False, False, 6)
+        self.mo_app = Gtk.ComboBoxText()
+        for i, t in (("mobile", "mobile (un telephone complet)"), ("ccch_scan", "ccch_scan (ecoute du CCCH)"),
+                     ("bcch_scan", "bcch_scan (lecture du BCCH)"), ("cell_log", "cell_log (journal des cellules)")):
+            self.mo_app.append(i, t)
+        self.mo_app.set_active_id("mobile")
+        l.pack_start(self.mo_app, False, False, 0)
+        self.mo_b_x_lancer = Gtk.Button(label="Lancer cette MS")
+        self.mo_b_x_lancer.set_tooltip_text("start.sh --ms-only X --<programme> : rien du banc n est relance")
+        self.mo_b_x_lancer.connect("clicked", lambda *_: self._mo_commande(
+            ["lancer", self.mo_x.get_active_id() or "5", self.mo_app.get_active_id() or "mobile"]))
+        l.pack_start(self.mo_b_x_lancer, False, False, 0)
+        self.mo_b_x_arreter = Gtk.Button(label="Arreter cette MS")
+        self.mo_b_x_arreter.set_tooltip_text("start.sh --ms-only X --stop : cette MS seulement")
+        self.mo_b_x_arreter.connect("clicked", lambda *_: self._mo_commande(["arreter", self.mo_x.get_active_id() or "5"]))
+        l.pack_start(self.mo_b_x_arreter, False, False, 0)
+        # ANY MS, not only 2..5: the swap applies to the phone SHOWN below (the
+        # bench's mobile, an added phone, a lone layer1) - else to the MS chosen here
+        self.mo_b_x_changer = Gtk.Button(label="Changer le programme du telephone affiche")
+        self.mo_b_x_changer.set_tooltip_text("remplace mobile / ccch_scan / ... sur le telephone affiche ci-dessous (ou, sans telephone affiche, sur la MS choisie) sans arreter sa chaine")
+        self.mo_b_x_changer.connect("clicked", lambda *_: self._mo_commande(
+            ["changer", self._mo_cible(), self.mo_app.get_active_id() or "mobile"]))
+        l.pack_start(self.mo_b_x_changer, False, False, 0)
+
         b.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 4)
         l = Gtk.Box(spacing=6)
         b.pack_start(l, False, False, 0)
@@ -2726,6 +2798,14 @@ class Fenetre(Gtk.Window):
         self.mo_b_ajouter.set_sensitive(not self.mo_occupe)
         self.mo_b_retirer.set_sensitive(not self.mo_occupe and q.isdigit() and 5 <= int(q) <= 12)
         self.mo_b_tous.set_sensitive(not self.mo_occupe)
+        self.mo_b_x_lancer.set_sensitive(not self.mo_occupe)
+        self.mo_b_x_arreter.set_sensitive(not self.mo_occupe)
+        self.mo_b_x_changer.set_sensitive(not self.mo_occupe)
+
+    def _mo_cible(self):
+        """The instance the program swap applies to: the phone shown (2 and up), else the MS chosen."""
+        q = self.mo_qui.get_active_id() or ""
+        return q if q.isdigit() and int(q) >= 2 else (self.mo_x.get_active_id() or "5")
 
     def _mo_fermer(self):
         p, self.mo_proc = self.mo_proc, None

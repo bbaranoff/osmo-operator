@@ -156,6 +156,33 @@ Dans l'ordre.
    en RAM a de la place (l'initramfs change : resceller ensuite, `osmo-tpm sceller`).
 8. **GRUB** : décider s'il est verrouillé (sans cela le mode utilisateur se contourne au menu).
 
+### `air.py` : un seul multiplexeur pour X MS — pas fait
+
+Aujourd'hui il y a **un `air.py` par MS** (lancé par `c54x_exe/run.sh`, étape 5) : chacun lit
+l'anneau de la radio et lui renvoie les bursts de SA MS. Cela relaie bien X MS, mais personne
+n'arbitre : chaque processus décode les ASSIGNMENT COMMAND de la cellule pour son compte, et
+deux MS en TCH en même temps ne sont pas départagées. Le vrai multiplexeur serait UN `air.py` :
+
+```
+ radio (anneau A, BSP A) ◄──► air.py --ms ANNEAU:PORT[:TCH_CFG]  (repete X fois)
+     descendant : A -> toutes les MS
+     montant    : chaque MS -> A, aiguille par MS selon SON canal (SDCCH/TCH, tn)
+     etat par MS : seq de son anneau, decalage de fn, canal assigne
+```
+
+Il faut pour cela que `c54x_exe/run.sh` cesse de lancer son propre `air.py` (AIR=0 pour les
+MS, un seul lancé par osmo-operator) : autre dépôt, et non essayable sur un banc en BTS
+classique (essai du 2 décembre : sans Calypso radio, l'air d'une MS de plus relaie 0 burst).
+
+### `start.sh --ms-only X`
+
+`start.sh --ms-only X [--mobile|--ccch_scan|--bcch_scan|--cell_log] [--stop]`, X de 2 à 5 :
+la MS X sur `/tmp/osmocom_l2_X`, même BTS, même ARFCN. Changer son programme sans arrêter sa
+chaîne : `tools/osmo-ms-ajouter.sh changer N APP` (N de 2 à 16 : toute instance qui tourne
+avec un firmware layer1). **Essayé** en BTS classique : la chaîne et le socket montent, mais
+la MS n'entend rien ; le script le refuse maintenant et dit de démarrer avec `--bts`
+(seule la MS 4 en écoute seule y entend le descendant, par la copie du pont).
+
 ### Demandé, pas fait : hors de ce dépôt
 
 Ces trois points touchent `/opt/GSM/qosmo` et `/opt/GSM/c54x_exe`, deux autres dépôts.

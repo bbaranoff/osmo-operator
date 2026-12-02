@@ -60,6 +60,29 @@ cd "$HERE"
 #                  options first, the rest of the command line after them.
 # Found anywhere on the line (osmo-banc.service: start.sh --no-attach
 # $OSMO_BANC_ARGS); moved to the front, the other arguments kept in order.
+# --ms-only X [--mobile | --ccch_scan | --bcch_scan | --cell_log] [--stop]
+# [2026-12-02] ONE MORE MS, AND NOTHING ELSE: MS X (2..5) on its own L1CTL
+# socket /tmp/osmocom_l2_X, on the BTS and the ARFCN of the bench already
+# running; --mobile (default) or a listener takes that socket. Nothing of the
+# bench is restarted, and --stop only stops that MS (tools/osmo-ms-ajouter.sh).
+_mso=""; _msapp=mobile; _msstop=0; _prev=""
+for _a in "$@"; do
+    case "$_a" in
+        --ms-only=*) _mso="${_a#*=}" ;;
+        --mobile|--ccch_scan|--bcch_scan|--cell_log) _msapp="${_a#--}" ;;
+        --stop) _msstop=1 ;;
+    esac
+    [ "$_prev" = --ms-only ] && _mso="$_a"
+    _prev="$_a"
+done
+if [ "$_prev" = --ms-only ] && [ -z "$_mso" ]; then
+    echo "[start.sh] --ms-only X : X de 2 a 5 (ex. : start.sh --ms-only 3 --ccch_scan)" >&2; exit 2
+fi
+if [ -n "$_mso" ]; then
+    if [ "$_msstop" = 1 ]; then exec bash "$HERE/tools/osmo-ms-ajouter.sh" arreter "$_mso"; fi
+    exec bash "$HERE/tools/osmo-ms-ajouter.sh" lancer "$_mso" "$_msapp"
+fi
+unset _mso _msapp _msstop _prev
 _pre=(); _cfgarg=""
 for _a in "$@"; do
     case "$_a" in --configure|--config|--config=*) [ -z "$_cfgarg" ] && _cfgarg="$_a" || _pre+=("$_a") ;; *) _pre+=("$_a") ;; esac
