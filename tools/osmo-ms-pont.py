@@ -2304,6 +2304,25 @@ class Fenetre(Gtk.Window):
         self.fw_fichier.set_tooltip_text("les .elf du telephone choisi : application (variante)")
         self.fw_fichier.connect("changed", lambda *_: self._fw_fichier_choisi())
         choix.pack_start(self.fw_fichier, False, False, 0)
+        # [2026-12-02] WHERE it runs and HOW it looks, chosen here: the instance
+        # (4 by default, the one the bench's stop spares; 13-16 for more lone
+        # firmwares at once - 1-3 are the bench's, 5-12 the added phones) and
+        # the skin of its window (the C123 photo, or the C139 one).
+        choix.pack_start(Gtk.Label(label="Instance"), False, False, 6)
+        self.fw_instance = Gtk.ComboBoxText()
+        for n in (FW_INSTANCE, 13, 14, 15, 16):
+            self.fw_instance.append(str(n), "%d%s" % (n, " (par defaut)" if n == FW_INSTANCE else ""))
+        self.fw_instance.set_active_id(str(FW_INSTANCE))
+        self.fw_instance.set_tooltip_text("l instance Calypso ou tourne ce firmware ; plusieurs firmwares seuls = plusieurs instances")
+        self.fw_instance.connect("changed", lambda *_: self.fw_etat_lire())
+        choix.pack_start(self.fw_instance, False, False, 0)
+        choix.pack_start(Gtk.Label(label="Habillage"), False, False, 6)
+        self.fw_skin = Gtk.ComboBoxText()
+        for i, t in (("auto", "selon le firmware"), ("c123", "Motorola C123"), ("c139", "Motorola C139")):
+            self.fw_skin.append(i, t)
+        self.fw_skin.set_active_id("auto")
+        self.fw_skin.set_tooltip_text("la photo du telephone dans la fenetre « Ecran »")
+        choix.pack_start(self.fw_skin, False, False, 0)
         bt = Gtk.Button(label="Relire")
         bt.set_tooltip_text("relit les firmwares presents sur le disque")
         bt.connect("clicked", lambda *_: self.fw_lister())
@@ -2467,10 +2486,16 @@ class Fenetre(Gtk.Window):
         if getattr(self, "_fw_lecture", False):
             return
         self._fw_lecture = True
+        inst = self._fw_inst()
 
         def faire():
-            GLib.idle_add(self._fw_etat_montrer, _cmd(["bash", FW_SEUL, "status"], timeout=10))
+            GLib.idle_add(self._fw_etat_montrer, _cmd(["env", "OSMO_FW_INSTANCE=%s" % inst, "bash", FW_SEUL, "status"], timeout=10))
         threading.Thread(target=faire, daemon=True).start()
+
+    def _fw_inst(self):
+        """The instance chosen in the Firmware box (FW_INSTANCE while the box is not built)."""
+        c = getattr(self, "fw_instance", None)
+        return (c.get_active_id() if c is not None else None) or str(FW_INSTANCE)
 
     def _fw_etat_montrer(self, out):
         self._fw_lecture = False
@@ -2496,7 +2521,8 @@ class Fenetre(Gtk.Window):
             self.fw_occupe = False
             self.fw_etat_lire()
             self._fw_boutons()
-        self.lancer([], argv=argv, cwd=REPO, ecrire=self._fw_ecrire, root=True, env={"GSM_ROOT": GSM_ROOT}, apres=apres)
+        self.lancer([], argv=argv, cwd=REPO, ecrire=self._fw_ecrire, root=True,
+                    env={"GSM_ROOT": GSM_ROOT, "OSMO_FW_INSTANCE": self._fw_inst()}, apres=apres)
 
     def fw_lancer(self):
         c = self._fw_choisi()
@@ -2513,7 +2539,8 @@ class Fenetre(Gtk.Window):
             self._fw_ecrire("ecran : %s\n" % e)
 
     def fw_ecran(self):
-        self._fw_fenetre(["/usr/bin/python3", C123_GTK, "--instance", str(FW_INSTANCE)])
+        self._fw_fenetre(["/usr/bin/python3", C123_GTK, "--instance", self._fw_inst(),
+                          "--modele", self.fw_skin.get_active_id() or "auto"])
 
     # Magnetite: scripts/magnetite-c139.sh, with its own screen and keypad (MG_ENV)
     def _mg_commande(self, cmd):
@@ -2630,18 +2657,19 @@ class Fenetre(Gtk.Window):
         return True
 
     def mo_lister(self):
-        roles = {1: "la radio du banc (ou son mobile)", 2: "le mobile du banc", 3: "la 2e radio", 4: "le firmware seul"}
+        roles = {1: "la radio du banc (ou son mobile)", 2: "le mobile du banc", 3: "la 2e radio", 4: "le firmware seul",
+                 13: "firmware seul", 14: "firmware seul", 15: "firmware seul", 16: "firmware seul"}
         avant = self.mo_qui.get_active_id()
         self._mo_gel = True
         self.mo_qui.remove_all()
-        vivants = [n for n in range(1, 13) if self._mo_vivant(n)]
+        vivants = [n for n in range(1, 17) if self._mo_vivant(n)]
         for n in vivants:
             self.mo_qui.append(str(n), "%d - %s" % (n, roles.get(n, "telephone ajoute")))
         if self._mg_pid() is not None:
             self.mo_qui.append("mg", "Magnetite C139")
         self._mo_gel = False
         ids = [str(n) for n in vivants] + (["mg"] if self._mg_pid() is not None else [])
-        ajoutes = [n for n in vivants if n >= 5]
+        ajoutes = [n for n in vivants if 5 <= n <= 12]
         self.mo_etat.set_markup('<span foreground="%s">●</span> %s' % (
             ("#50FA7B", "%d telephone(s) ajoute(s) : %s" % (len(ajoutes), ", ".join(map(str, ajoutes)))) if ajoutes
             else ("#888888", "aucun telephone ajoute")))
@@ -2657,7 +2685,7 @@ class Fenetre(Gtk.Window):
     def _mo_boutons(self):
         q = self.mo_qui.get_active_id() or ""
         self.mo_b_ajouter.set_sensitive(not self.mo_occupe)
-        self.mo_b_retirer.set_sensitive(not self.mo_occupe and q.isdigit() and int(q) >= 5)
+        self.mo_b_retirer.set_sensitive(not self.mo_occupe and q.isdigit() and 5 <= int(q) <= 12)
         self.mo_b_tous.set_sensitive(not self.mo_occupe)
 
     def _mo_fermer(self):
@@ -2743,7 +2771,7 @@ class Fenetre(Gtk.Window):
 
     def mo_retirer(self):
         q = self.mo_qui.get_active_id() or ""
-        if q.isdigit() and int(q) >= 5:
+        if q.isdigit() and 5 <= int(q) <= 12:
             self._mo_commande(["retirer", q])
 
     # ══ RESEAU: the WAN (WireGuard) and the LoRa link ═══════════════════════
