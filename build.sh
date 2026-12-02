@@ -404,15 +404,15 @@ export OSMO_DEB_REFRESH
 # cache, SHA-256 checked; a package already in the cache is not replaced (a
 # local build wins). GitHub turns the "~" of the names into "." in the assets.
 # The Osmocom stack itself comes from the OBS packages (Dockerfile, stage base).
-FAST_TAG="debs-2026-11-21"
+FAST_TAG="debs-2026-12-02"
 FAST_URL="https://github.com/bbaranoff/osmo-operator/releases/download/${FAST_TAG}"
 FAST_DEBS=(
     # local name (in the cache)                          sha256
-    "osmo-build-qosmo_0.git~noble_amd64.deb              750f0343e60e5f87957bdec6a973f7082b16202de0ce5d30ef773c1c20d49ba8"
-    "osmo-build-grgsm-exe_0.git~noble_amd64.deb          aecfa7ae43c2ee91a76b9cbf40a7df702fed2b69ba3038c922088d33305e4bb4"
-    "osmo-build-grgsm-venv_1.git~noble_amd64.deb         cb18fba52cf303c6a342f1ece5a08922f68c71fd232e52b6c43b2dd9bb7dc172"
-    "osmo-build-calypso-firmware_0.git~noble_amd64.deb   23ac39b60c596acf374bb0e676c7583d010ad547bbe0286c50fdf0f9330d9d35"
-    "fast/c54x-exe-norom_0.git~noble_amd64.deb           6807adcdded5e0bea9ee584e9e4054652beffec5db2c1ce74fc26b540ef65199"
+    "osmo-build-qosmo_0.git~noble_amd64.deb              44f7210bf1664ec5f07197d4a0f7a9ab5be5a1fcda33d40fee6d318cc000bb7d"
+    "osmo-build-grgsm-exe_0.git~noble_amd64.deb          1db56bb8f1e9774f193739f2ac65dea9a38f16e2d437ac575c499ad673ef5a8e"
+    "osmo-build-grgsm-venv_1.git~noble_amd64.deb         4054d3408e7f6777401356069ed407f89e78abb76e1c58b6dcb69283a225ab93"
+    "osmo-build-calypso-firmware_0.git~noble_amd64.deb   f264f36cc3a658dde161c5078e1bb8320371ebf9a07bc43d276dcc01635990a0"
+    "fast/c54x-exe-norom_0.git~noble_amd64.deb           cb24869dd225aef22d4c2c9ea7a6c13e85ba78994c67bdf78eb944d8abc14010"
 )
 # OSMO_FAST_DEBS: which of them to take (short names, space separated:
 # qosmo grgsm-exe grgsm-venv calypso-firmware c54x-exe-norom; default all).
