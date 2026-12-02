@@ -17,7 +17,8 @@
 #                                   sur tnc0 (sans numéro : déduit de tnc0)
 #   ./start.sh --lora 1 --lora-port=/dev/ttyUSB1   port série du RNode (Heltec V3)
 #   ./start.sh --hr [options]       voix half-rate (TCH/H) ; sans --hr : full-rate
-#   ./start.sh --no-sidecar         pas de BTS#1 fake_trx ni de MS#2 (implicite avec --lora)
+#   ./start.sh --sidecar            avec BTS#1 fake_trx et MS#2 (éteints par défaut ; jamais avec --lora)
+#   ./start.sh --no-sidecar         le défaut : pas de BTS#1 fake_trx ni de MS#2
 #   ./start.sh --no-isolation       sans l'isolation des cpus, faite par défaut (c54x_exe/isoler.sh on :
 #                                   chaîne, qosmo, pont et cœur de réseau sur leurs cœurs réservés) ;
 #                                   les nice restent (startup_scripts/13-isolation.sh)
@@ -60,16 +61,20 @@ cd "$HERE"
 #                  options first, the rest of the command line after them.
 # Found anywhere on the line (osmo-banc.service: start.sh --no-attach
 # $OSMO_BANC_ARGS); moved to the front, the other arguments kept in order.
-# --ms-only X [--mobile | --ccch_scan | --bcch_scan | --cell_log] [--stop]
+# --ms-only X [--mobile | --ccch_scan | --bcch_scan | --cell_log]
+#             [--qemu | --faketrx | --virtphy] [--stop]
+# the layer 1 under that MS: the emulated Calypso (default), a slot of the
+# side-car fake_trx, or virtphy on the virtual cell.
 # [2026-12-02] ONE MORE MS, AND NOTHING ELSE: MS X (2..5) on its own L1CTL
 # socket /tmp/osmocom_l2_X, on the BTS and the ARFCN of the bench already
 # running; --mobile (default) or a listener takes that socket. Nothing of the
 # bench is restarted, and --stop only stops that MS (tools/osmo-ms-ajouter.sh).
-_mso=""; _msapp=mobile; _msstop=0; _prev=""
+_mso=""; _msapp=mobile; _msstop=0; _prev=""; _msl1=qemu
 for _a in "$@"; do
     case "$_a" in
         --ms-only=*) _mso="${_a#*=}" ;;
         --mobile|--ccch_scan|--bcch_scan|--cell_log) _msapp="${_a#--}" ;;
+        --qemu|--faketrx|--virtphy) _msl1="${_a#--}" ;;
         --stop) _msstop=1 ;;
     esac
     [ "$_prev" = --ms-only ] && _mso="$_a"
@@ -80,9 +85,9 @@ if [ "$_prev" = --ms-only ] && [ -z "$_mso" ]; then
 fi
 if [ -n "$_mso" ]; then
     if [ "$_msstop" = 1 ]; then exec bash "$HERE/tools/osmo-ms-ajouter.sh" arreter "$_mso"; fi
-    exec bash "$HERE/tools/osmo-ms-ajouter.sh" lancer "$_mso" "$_msapp"
+    exec bash "$HERE/tools/osmo-ms-ajouter.sh" lancer "$_mso" "$_msapp" "$_msl1"
 fi
-unset _mso _msapp _msstop _prev
+unset _mso _msapp _msstop _prev _msl1
 _pre=(); _cfgarg=""
 for _a in "$@"; do
     case "$_a" in --configure|--config|--config=*) [ -z "$_cfgarg" ] && _cfgarg="$_a" || _pre+=("$_a") ;; *) _pre+=("$_a") ;; esac
@@ -130,11 +135,17 @@ esac
 # `./start.sh --docker [args]` hands over to start-docker.sh with the other
 # arguments untouched; the rest of this script (startup_scripts/) is the
 # NATIVE launcher and is not read.
-_args=(); _docker=0; _lora=0; _lora_node=""; _lora_port=""; _hr=0; _hrx_extra=(); _no_sidecar=0
+_args=(); _docker=0; _lora=0; _lora_node=""; _lora_port=""; _hr=0; _hrx_extra=()
+# [2026-12-02] THE SIDE-CAR IS OFF BY DEFAULT (BTS#1 fake_trx, MS#2, GPRS
+# modem): --sidecar (or OSMO_SIDECAR=1, or FLOTTE_FAKETRX > 0, whose mobiles
+# live on it) brings it back; --no-sidecar is kept and now says the default.
+_no_sidecar=1
+{ [ "${OSMO_SIDECAR:-0}" = 1 ] || [ "${FLOTTE_FAKETRX:-0}" -gt 0 ] 2>/dev/null; } && _no_sidecar=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --docker) _docker=1 ;;
         --hr)     _hr=1 ;;                      # voix half-rate (TCH/H), voir plus bas
+        --sidecar)    _no_sidecar=0 ;;          # BTS#1 fake_trx + MS#2 + modem GPRS, a la demande
         --no-sidecar) _no_sidecar=1 ;;          # pas de BTS#1 / MS#2 (startup_scripts/05-run-sh.sh)
         --lora=*) _lora=1; _lora_node="${1#*=}" ;;
         --lora-port=*) _lora_port="${1#*=}" ;;      # port serie du RNode (sinon auto)
@@ -163,7 +174,7 @@ _sudo=""; [ "$(id -u)" = 0 ] || _sudo="sudo"
 [ "$_lora" = 1 ] && _no_sidecar=1
 if [ "$_no_sidecar" = 1 ]; then
     export NO_SIDECAR=1
-    echo "[start.sh] --no-sidecar : sans BTS#1 fake_trx, MS#2 ni modem GPRS (modules side-car sautés)"
+    echo "[start.sh] side-car éteint (défaut) : sans BTS#1 fake_trx, MS#2 ni modem GPRS ; --sidecar pour les avoir"
 fi
 if [ "$_lora" = 1 ]; then
     _tnc_ip="$(ip -4 -o addr show tnc0 2>/dev/null | awk '{print $4}' | cut -d/ -f1)"

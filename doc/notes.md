@@ -207,3 +207,18 @@ Ces trois points touchent `/opt/GSM/qosmo` et `/opt/GSM/c54x_exe`, deux autres d
 - Les trois scripts de phase prennent `--bts` par défaut quand ni la ligne de commande ni
   `/etc/default/osmo-banc` ne donnent d'options.
 - La zone d'écoute de WireGuard est un port : WireGuard n'écoute pas sur une adresse choisie.
+
+### 2 décembre : couche 1 par MS, side-car éteint, VTY par MS
+
+- `start.sh --ms-only X --APP --qemu|--faketrx|--virtphy` : la couche 1 se choisit par MS
+  (`tools/osmo-ms-ajouter.sh lancer X APP L1`). Toujours le socket `/tmp/osmocom_l2_X`,
+  VTY `4247 + 100 × (X − 1)` (4247, 4347 … 4947). faketrx : banc lancé avec `--sidecar` et
+  `FLOTTE_FAKETRX ≥ X−1`. virtphy : cellule virtuelle (BTS 2), lancée au besoin.
+  **Seuls les refus sont essayés** ; aucune MS faketrx ni virtphy n'a tourné.
+- Side-car (BTS#1 fake_trx, MS#2, modem GPRS) **éteint par défaut** ; `--sidecar` le rallume.
+  Le choix « hybride » du menu `--configure` ne le rallume pas tout seul.
+- `mobile.cfg` des MS ajoutées : `alsa-output-dev default` / `alsa-input-dev default`
+  (`OSMO_MS_ALSA_OUT` / `OSMO_MS_ALSA_IN` pour autre chose).
+- osmo-egprs-web (autre dépôt) : `bb1`…`bb8` = 4247…4947, `bbs` = 4248 (MS du side-car).
+- Paquet Network Monitor : source 0.11.2, `dist/` encore 0.11.1 — pas reconstruit
+  (chroot pmbootstrap sur la racine en RAM pleine, abuild absent).

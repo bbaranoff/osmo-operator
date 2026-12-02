@@ -261,9 +261,14 @@ Usage : ./start-native.sh [options] [mode]
                         /dev/serial/by-id, sinon /dev/ttyUSB0)
     --hr                voix half-rate (TCH/H, GSM-HR), moins de debit sur LoRa ;
                         transcodeur HR <-> FR devant Asterisk. Sans --hr : full-rate.
-    --no-sidecar        pas de BTS#1 fake_trx, de MS#2 ni de modem GPRS (modules
-                        side-car sautes) ; implicite avec --lora : le second jeu
-                        radio coute du CPU et le pont DSP perdait le temps reel.
+    --sidecar           avec le side-car : BTS#1 fake_trx, MS#2 et modem GPRS.
+                        ETEINT PAR DEFAUT (le second jeu radio coute du CPU et
+                        le pont DSP perdait le temps reel) ; jamais avec --lora.
+    --no-sidecar        le defaut, accepte pour les anciennes lignes de commande.
+    --ms-only X [--mobile|--ccch_scan|--bcch_scan|--cell_log] [--qemu|--faketrx|--virtphy]
+                        une MS de plus (X de 2 a 5), sans rien relancer du banc :
+                        socket /tmp/osmocom_l2_X, VTY 4247 + 100 x (X - 1) ;
+                        avec --stop, cette MS seulement.
     --node N            numero de CE noeud, 1 a 9. DEDUIT AUTOMATIQUEMENT s'il
     --menu              demande les choix au lieu de les deviner : profil,
                         noeud, operateur, inter-STP, WAN, regeneration des

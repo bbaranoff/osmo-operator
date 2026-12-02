@@ -17,7 +17,11 @@
 #                                               ARFCN; APP = mobile (default) |
 #                                               ccch_scan | bcch_scan | cell_log
 #                                               (start.sh --ms-only X --APP)
+#                                               [L1] = qemu (default) | faketrx
+#                                               | virtphy : the layer 1 under it
+#                                               (start.sh --ms-only X --APP --L1)
 #   osmo-ms-ajouter.sh arreter X                stop MS X only
+#   osmo-ms-ajouter.sh l1 N                     qemu | faketrx | virtphy | arret
 #   osmo-ms-ajouter.sh changer N APP            swap the layer-2/3 program of
 #                                               instance N while its chain
 #                                               runs (APP as above, or aucune)
@@ -63,18 +67,102 @@ msisdn() { printf '%d' $(( $(node) * 100000 + OP * 100 + $1 )); }
 # with everything that must differ from one MS to the next, numbered by X:
 #   layer2-socket /tmp/osmocom_l2_X   sap-socket /tmp/osmocom_sap_X   /tmp/ms_data_X
 #   IMSI ...00000X and its Ki (not for X = 2 with « sim2 »: the bench's own SIM)
+#   audio: the plain ALSA speaker and microphone (alsa-output-dev default,
+#   alsa-input-dev default) - not the bench's gsm_out / gsm_in, which belong
+#   to its first mobile (OSMO_MS_ALSA_OUT / OSMO_MS_ALSA_IN for other devices)
 # The VTY port is left to c54x_exe/run.sh, which adds 100 * (X - 1) to the
 # template's: set here too it would be added twice.
 cfg_ms() {   # cfg_ms X [sim-du-banc] -> path of the file
     local x="$1" f="/run/osmo-ms/mobile-$1.cfg"
     install -d -m755 /run/osmo-ms
     sed -e "s#/tmp/osmocom_l2\\b#/tmp/osmocom_l2_$x#" -e "s#/tmp/osmocom_sap\\b#/tmp/osmocom_sap_$x#" \
-        -e "s#/tmp/ms_data\\b#/tmp/ms_data_$x#" "$GABARIT" > "$f"
+        -e "s#/tmp/ms_data\\b#/tmp/ms_data_$x#" \
+        -e "s#^\\([[:space:]]*alsa-output-dev\\) .*#\\1 ${OSMO_MS_ALSA_OUT:-default}#" \
+        -e "s#^\\([[:space:]]*alsa-input-dev\\) .*#\\1 ${OSMO_MS_ALSA_IN:-default}#" "$GABARIT" > "$f"
     if [ "${2:-}" != sim-du-banc ]; then
         sed -i -e "s|^\([[:space:]]*\)imsi [0-9]*\$|\1imsi $(imsi "$x")|" \
                -e "s|^\([[:space:]]*\)ki comp128 .*\$|\1ki comp128 $(ki "$x")|" "$f"
     fi
     echo "$f"
+}
+
+# THE LAYER 1 UNDER MS X, ONE CHOICE PER MS (lancer X APP L1). Whatever it is,
+# it serves L1CTL on the SAME socket /tmp/osmocom_l2_X, so the layer 2/3 on
+# top is launched and swapped the same way:
+#   qemu     the emulated Calypso, instance X (DSP, QEMU, layer1 firmware,
+#            osmocon) and its air.py to the Calypso radio: the bench's cell,
+#            needs --bts. c54x_exe/run.sh does it.
+#   faketrx  trxcon on a slot of the side-car fake_trx: the cell of BTS#1
+#            (ARFCN PLAN_ARFCN_BTS1). fake_trx only has the slots it was
+#            STARTED with: the bench must run with --sidecar and
+#            FLOTTE_FAKETRX >= X-1 (slot X-1, port 6900 + 10*(X-2)); the fleet
+#            mobile of scripts/ms-flotte.sh sitting on that slot is replaced.
+#   virtphy  virtphy on the virtual cell (osmo-bts-virtual, BTS 2 of the BSC,
+#            Um as GSMTAP multicast on lo: scripts/egprs-dsp.sh), started here
+#            if it does not run. Needs nothing of the radio chain.
+# faketrx / virtphy run as transient units osmo-ms-l1-X and osmo-ms-l23-X
+# (journalctl -u), and /run/osmo-ms/ms-X.env remembers L1= and APP=.
+l1_de() {   # l1_de X : faketrx | virtphy while its unit runs, else nothing (= qemu)
+    local v; v="$(sed -n 's/^L1=//p' "/run/osmo-ms/ms-$1.env" 2>/dev/null)"
+    case "$v" in faketrx|virtphy) systemctl is-active --quiet "osmo-ms-l1-$1" && echo "$v" ;; esac
+}
+unite() {   # unite NAME cmd... : (re)start a transient unit
+    local u="$1"; shift
+    systemctl stop "$u" >/dev/null 2>&1; systemctl reset-failed "$u" >/dev/null 2>&1
+    systemd-run --quiet --unit="$u" --collect -p KillMode=control-group -p SyslogIdentifier="$u" "$@" \
+        || { _err "systemd-run $u"; return 1; }
+}
+noter() { install -d -m755 /run/osmo-ms; printf 'L1=%s\nAPP=%s\n' "$2" "$3" > "/run/osmo-ms/ms-$1.env"; }
+arfcn_de() {   # the ARFCN of the cell a layer 1 hears
+    case "$1" in
+        faketrx) sed -n 's/^PLAN_ARFCN_BTS1=//p' /etc/osmocom/radio-plan.env 2>/dev/null | tail -1 ;;
+        virtphy) awk '/^ bts 2$/{b=1} b && $1=="arfcn"{print $2; exit}' /etc/osmocom/osmo-bsc.cfg 2>/dev/null ;;
+        *)       sed -n 's/^PLAN_ARFCN=//p' /etc/osmocom/radio-plan.env 2>/dev/null | tail -1 ;;
+    esac
+}
+l1_lancer() {   # l1_lancer X faketrx|virtphy : the layer 1, its socket up
+    local x="$1" l1="$2" sock="/tmp/osmocom_l2_$1" k port i
+    rm -f "$sock"
+    if [ "$l1" = faketrx ]; then
+        k=$((x - 1)); port=$(( ${FLOTTE_FAKETRX_PORT0:-6900} + 10 * (k - 1) ))
+        pgrep -f 'trx_toolkit/fake_trx.py' >/dev/null \
+            || { _err "fake_trx ne tourne pas : demarrer le banc avec --sidecar (il est eteint par defaut)"; return 1; }
+        pgrep -af 'trx_toolkit/fake_trx.py' | grep -q -- ":$port\\b" \
+            || { _err "fake_trx n a pas d emplacement pour la MS $x (port $port) : demarrer le banc avec --sidecar et FLOTTE_FAKETRX=$k au moins"; return 1; }
+        systemctl stop "osmo-flotte-mobile-faketrx-$k" "osmo-flotte-trxcon-$k" >/dev/null 2>&1
+        unite "osmo-ms-l1-$x" "$(command -v trxcon || echo /usr/local/bin/trxcon)" -i 127.0.0.1 -b 127.0.0.1 -p "$port" -s "$sock" -C 1 -F 100 || return 1
+    else
+        bash "$REPO/scripts/egprs-dsp.sh" check >/dev/null 2>&1 || true
+        grep -q '^ bts 2$' /etc/osmocom/osmo-bsc.cfg 2>/dev/null \
+            || { _err "pas de cellule virtuelle (BTS 2 absente de osmo-bsc.cfg : scripts/egprs-dsp.sh check)"; return 1; }
+        systemctl is-active --quiet osmo-bts-virtual-gprs \
+            || unite osmo-bts-virtual-gprs osmo-bts-virtual -c /etc/osmocom/osmo-bts-virtual-gprs.cfg || return 1
+        unite "osmo-ms-l1-$x" "$(command -v virtphy || echo /usr/local/bin/virtphy)" -s "$sock" -D lo || return 1
+    fi
+    for i in 1 2 3 4 5 6 7 8 9 10; do [ -S "$sock" ] && break; sleep 1; done
+    [ -S "$sock" ] || { _err "MS $x : la couche 1 $l1 n a pas ouvert $sock (journalctl -u osmo-ms-l1-$x)"; return 1; }
+    noter "$x" "$l1" aucune
+    _ok "MS $x : couche 1 $l1 sur $sock"
+}
+l23_hors_qemu() {   # l23_hors_qemu X APP : the layer 2/3 over a faketrx / virtphy layer 1
+    local x="$1" app="$2" l1 sock="/tmp/osmocom_l2_$1" bin cfg a
+    l1="$(l1_de "$x")"; a="$(arfcn_de "$l1")"
+    bin="$(command -v "$app" || echo "/usr/local/bin/$app")"
+    [ -x "$bin" ] || { _err "$app absent ($bin)"; return 1; }
+    case "$app" in
+        mobile)   # its own SIM, its sockets, its VTY port; no « stick »: not the bench's ARFCN
+            cfg="$(cfg_ms "$x")"
+            sed -i -e '/^[[:space:]]*stick /d' -e "s/^\\( *bind 127\\.0\\.0\\.1 \\)[0-9]*\$/\\1$((4247 + 100 * (x - 1)))/" "$cfg"
+            bash "$REPO/tools/osmo-sim.sh" hlr --creer --imsi "$(imsi "$x")" --ms "$x" --op "$OP" 2>&1 | sed 's/^/    /' || true
+            unite "osmo-ms-l23-$x" "$bin" -c "$cfg" ;;
+        ccch_scan) unite "osmo-ms-l23-$x" "$bin" -s "$sock" -i 127.0.0.1 ${a:+-a "$a"} ;;
+        bcch_scan) unite "osmo-ms-l23-$x" "$bin" -s "$sock" -i 127.0.0.1 ${a:+-a "$a"} -v $((4247 + 100 * (x - 1))) ;;
+        cell_log)  unite "osmo-ms-l23-$x" "$bin" -s "$sock" -i 127.0.0.1 -l "/run/osmo-ms/cell_log-$x.txt" -n ;;
+    esac || return 1
+    sleep 2
+    systemctl is-active --quiet "osmo-ms-l23-$x" || { _err "MS $x : $app s est arrete (journalctl -u osmo-ms-l23-$x)"; return 1; }
+    noter "$x" "$l1" "$app"
+    _ok "MS $x : $app sur $sock (couche 1 $l1${a:+, ARFCN $a}) - journal : journalctl -u osmo-ms-l23-$x"
 }
 
 # instance 1 is the RADIO of the BTS (--bts), not the mobile of the classic bench
@@ -135,6 +223,20 @@ lancer() {
     [ "$(id -u)" = 0 ] || exec sudo -E "$0" lancer "$@"
     [[ "$x" =~ ^[2-5]$ ]] || { _err "MS X : X de 2 a 5 (1 est la radio du banc, sur /tmp/osmocom_l2) - recu : ${x:-rien}"; exit 1; }
     case "$app" in mobile|ccch_scan|bcch_scan|cell_log) ;; *) _err "programme inconnu : $app (mobile | ccch_scan | bcch_scan | cell_log)"; exit 1 ;; esac
+    local l1="${3:-qemu}" cur
+    case "$l1" in qemu|faketrx|virtphy) ;; *) _err "couche 1 inconnue : $l1 (qemu | faketrx | virtphy)"; exit 1 ;; esac
+    cur="$(l1_de "$x")"; cur="${cur:-qemu}"
+    # already running: same layer 1 = only the program changes; another one = the MS is redone
+    if [ "$cur" != qemu ] || { vivant "$x" && ! grep -aq 'BTS MODE' "/tmp/c54x-pont$x/osmocon.log" 2>/dev/null; }; then
+        if [ "$cur" = "$l1" ]; then changer "$x" "$app"; return; fi
+        _say "MS $x : couche 1 $cur -> $l1"
+        arreter "$x" >/dev/null
+    fi
+    if [ "$l1" != qemu ]; then
+        l1_lancer "$x" "$l1" || exit 1
+        l23_hors_qemu "$x" "$app" || exit 1
+        return 0
+    fi
     [ -r "$RUN" ] || { _err "banc Calypso absent ($RUN)"; exit 1; }
     cellule || { _err "le banc ne tourne pas : pas de cellule a ecouter. Lancer le banc 2G d abord."; exit 1; }
     if vivant "$x"; then
@@ -177,7 +279,10 @@ arreter() {
     [ "$(id -u)" = 0 ] || exec sudo -E "$0" arreter "$@"
     [[ "$x" =~ ^[2-5]$ ]] || { _err "arreter X : X de 2 a 5"; exit 1; }
     INSTANCE="$x" MODE=dsp AIR=1 OSMO_TRX=0 L2_SOCK="/tmp/osmocom_l2_$x" bash "$RUN" --stop >/dev/null 2>&1
-    rm -f "/run/osmo-ms/mobile-$x.cfg"
+    case "$(sed -n 's/^L1=//p' "/run/osmo-ms/ms-$x.env" 2>/dev/null)" in
+        faketrx|virtphy) systemctl stop "osmo-ms-l23-$x" "osmo-ms-l1-$x" >/dev/null 2>&1; rm -f "/tmp/osmocom_l2_$x" ;;
+    esac
+    rm -f "/run/osmo-ms/mobile-$x.cfg" "/run/osmo-ms/ms-$x.env"
     _ok "MS $x arretee ; la radio, le coeur et les autres MS tournent toujours"
 }
 
@@ -186,6 +291,10 @@ arreter() {
 # socket is replaced - one client at a time, they would fight over it. Needs a
 # layer1 firmware on that instance (a lone rssi or hello_world speaks no L1CTL).
 l23() {   # what holds the socket of instance N
+    case "$(l1_de "$1")" in faketrx|virtphy)
+        if systemctl is-active --quiet "osmo-ms-l23-$1"; then sed -n 's/^APP=//p' "/run/osmo-ms/ms-$1.env"; else echo aucune; fi
+        return ;;
+    esac
     local d="/tmp/c54x-pont$([ "$1" = 1 ] || echo "$1")" p
     p="$(cat "$d/mobile.pid" 2>/dev/null)"
     if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then
@@ -200,6 +309,15 @@ changer() {
     [ "$(id -u)" = 0 ] || exec sudo -E "$0" changer "$@"
     [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge 2 ] && [ "$n" -le 16 ] || { _err "changer N APP : N de 2 a 16"; exit 1; }
     case "$app" in mobile|ccch_scan|bcch_scan|cell_log|aucune) ;; *) _err "programme inconnu : ${app:-rien} (mobile | ccch_scan | bcch_scan | cell_log | aucune)"; exit 1 ;; esac
+    case "$(l1_de "$n")" in faketrx|virtphy)     # not a Calypso chain: its two units
+        systemctl stop "osmo-ms-l23-$n" >/dev/null 2>&1
+        if [ "$app" = aucune ]; then
+            noter "$n" "$(l1_de "$n")" aucune
+            _ok "MS $n : plus de couche 2/3 (le socket est libre)"; return 0
+        fi
+        l23_hors_qemu "$n" "$app" || exit 1
+        return 0 ;;
+    esac
     vivant "$n" || { _err "l instance $n ne tourne pas"; exit 1; }
     d="/tmp/c54x-pont$n"
     grep -aq 'BTS MODE' "$d/osmocon.log" 2>/dev/null && { _err "l instance $n est une radio de la BTS : pas de couche 2/3 a y mettre"; exit 1; }
@@ -250,6 +368,9 @@ case "${1:-}" in
     retirer) shift; retirer "$@" ;;
     liste)   liste ;;
     lancer)  shift; lancer "$@" ;;
+    l1)      [[ "${2:-}" =~ ^[0-9]+$ ]] || { _err "l1 N"; exit 1; }
+             v="$(l1_de "$2")"
+             if [ -n "$v" ]; then echo "$v"; elif vivant "$2"; then echo qemu; else echo arret; fi ;;
     arreter) shift; arreter "$@" ;;
     changer) shift; changer "$@" ;;
     cfg)     [[ "${2:-}" =~ ^[0-9]+$ ]] || { _err "cfg X"; exit 1; }
@@ -258,5 +379,5 @@ case "${1:-}" in
              grep -nE 'layer2-socket|sap-socket|ms_data|^ *imsi |bind 127' "$f" ;;
     l23)     [[ "${2:-}" =~ ^[0-9]+$ ]] || { _err "l23 N"; exit 1; }; l23 "$2" ;;
     ecran)   [[ "${2:-}" =~ ^[0-9]+$ ]] || { _err "ecran N"; exit 1; }; ecran "$2" ;;
-    *) sed -n '11,24p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+    *) sed -n '11,28p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

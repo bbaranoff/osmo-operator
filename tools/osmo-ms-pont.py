@@ -2160,15 +2160,27 @@ class Fenetre(Gtk.Window):
     # /tmp/osmocom_l2[_N] exists), pick the program, put it. One client per
     # socket: the one in place is replaced (osmo-ms-ajouter.sh changer).
     def _l23_lanceur(self):
-        cadre = Gtk.Frame(label=" Couche 2/3 d une instance ")
+        cadre = Gtk.Frame(label=" Couche 2/3 d une MS ")
+        v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        v.set_border_width(8)
+        cadre.add(v)
         l = Gtk.Box(spacing=6)
-        l.set_border_width(8)
-        cadre.add(l)
-        l.pack_start(Gtk.Label(label="Instance"), False, False, 0)
+        v.pack_start(l, False, False, 0)
+        l.pack_start(Gtk.Label(label="MS"), False, False, 0)
         self.l23_inst = Gtk.ComboBoxText()
-        self.l23_inst.set_tooltip_text("les instances en marche dont le firmware parle L1CTL (layer1)")
+        self.l23_inst.set_tooltip_text("MS X : socket /tmp/osmocom_l2_X, VTY 4247 + 100 x (X - 1). 2 a 5 se lancent d ici ; les autres doivent deja tourner.")
         self.l23_inst.connect("changed", lambda *_: self._l23_etat())
         l.pack_start(self.l23_inst, False, False, 0)
+        # THE LAYER 1 UNDER THIS MS, one choice per MS (start.sh --ms-only X --qemu | --faketrx | --virtphy)
+        l.pack_start(Gtk.Label(label="Couche 1"), False, False, 6)
+        self.l23_l1 = Gtk.ComboBoxText()
+        for i, t in (("qemu", "QEMU (Calypso emule, par l air)"), ("faketrx", "fake_trx (side-car)"),
+                     ("virtphy", "virtphy (cellule virtuelle)")):
+            self.l23_l1.append(i, t)
+        self.l23_l1.set_active_id("qemu")
+        self.l23_l1.set_tooltip_text("QEMU : la cellule du banc, demarre avec --bts. fake_trx : le banc demarre avec --sidecar "
+                                     "et FLOTTE_FAKETRX. virtphy : la cellule virtuelle, lancee au besoin.")
+        l.pack_start(self.l23_l1, False, False, 0)
         l.pack_start(Gtk.Label(label="Programme"), False, False, 6)
         self.l23_app = Gtk.ComboBoxText()
         for i, t in (("mobile", "mobile (un telephone complet)"), ("ccch_scan", "ccch_scan (ecoute du CCCH)"),
@@ -2177,52 +2189,72 @@ class Fenetre(Gtk.Window):
         self.l23_app.set_active_id("mobile")
         l.pack_start(self.l23_app, False, False, 0)
         self.l23_boutons = []
-        for lab, tip, f in (("Lancer", "met ce programme sur le socket de l instance (remplace celui en place)",
-                             lambda: self._l23_commande(self.l23_app.get_active_id() or "mobile")),
-                            ("Arreter", "libere le socket : plus de couche 2/3 sur cette instance ; son firmware continue",
-                             lambda: self._l23_commande("aucune")),
-                            ("Relire", "relit les instances en marche", self.l23_lister)):
+        for lab, tip, f in (("Lancer", "lance la MS avec cette couche 1 et ce programme ; si elle tourne deja, seul ce qui change est refait",
+                             lambda: self._l23_commande("lancer")),
+                            ("Liberer le socket", "plus de couche 2/3 sur cette MS ; sa couche 1 continue",
+                             lambda: self._l23_commande("liberer")),
+                            ("Eteindre la MS", "arrete la couche 1 et la couche 2/3 de cette MS, rien d autre",
+                             lambda: self._l23_commande("eteindre")),
+                            ("Relire", "relit les MS en marche", self.l23_lister)):
             bt = Gtk.Button(label=lab)
             bt.set_tooltip_text(tip)
             bt.connect("clicked", lambda _b, f=f: f())
             l.pack_start(bt, False, False, 0)
             self.l23_boutons.append(bt)
-        self.l23_etat = Gtk.Label(xalign=0)
-        l.pack_start(self.l23_etat, False, False, 6)
+        self.l23_l_etat = Gtk.Label(xalign=0)
+        v.pack_start(self.l23_l_etat, False, False, 0)
         return cadre
 
     def l23_lister(self):
-        roles = {1: "le mobile du banc", 2: "le mobile du banc (par l air)", 4: "le firmware seul"}
+        roles = {1: "le mobile du banc", 4: "le firmware seul"}
         avant = self.l23_inst.get_active_id()
         self.l23_inst.remove_all()
         ids = []
         for n in range(1, 17):
-            if self._mo_vivant(n) and os.path.exists("/tmp/osmocom_l2%s" % ("" if n == 1 else "_%d" % n)):
-                ids.append(str(n))
-                self.l23_inst.append(str(n), "%d - %s" % (n, roles.get(n, "telephone ajoute" if 5 <= n <= 12 else "firmware seul")))
-        if ids:
-            self.l23_inst.set_active_id(avant if avant in ids else ids[-1])
-        else:
-            self.l23_etat.set_markup('<span foreground="#888888">●</span> aucune instance avec un firmware layer1 en marche')
-        for bt in self.l23_boutons[:2]:
-            bt.set_sensitive(bool(ids))
+            sock = os.path.exists("/tmp/osmocom_l2%s" % ("" if n == 1 else "_%d" % n))
+            if 2 <= n <= 5:
+                self.l23_inst.append(str(n), "%d%s" % (n, "" if sock else " (eteinte)"))
+            elif self._mo_vivant(n) and sock:
+                self.l23_inst.append(str(n), "%d - %s" % (n, roles.get(n, "telephone ajoute" if n <= 12 else "firmware seul")))
+            else:
+                continue
+            ids.append(str(n))
+        self.l23_inst.set_active_id(avant if avant in ids else "2")
         return False
 
     def _l23_etat(self):
         n = self.l23_inst.get_active_id()
         if not n:
             return
+        l1 = _cmd(["bash", MS_AJOUTER, "l1", n], timeout=5).strip() or "arret"
         qui = _cmd(["bash", MS_AJOUTER, "l23", n], timeout=5).strip() or "inconnu"
-        self.l23_etat.set_markup('<span foreground="%s">●</span> instance %s, socket /tmp/osmocom_l2%s : %s' % (
-            "#888888" if qui == "aucune" else "#50FA7B", n, "" if n == "1" else "_" + n,
-            "aucune couche 2/3" if qui == "aucune" else GLib.markup_escape_text(qui)))
+        vty = 4247 + 100 * (int(n) - 1)
+        if l1 == "arret":
+            self.l23_l_etat.set_markup('<span foreground="#888888">●</span> MS %s eteinte (socket /tmp/osmocom_l2_%s, VTY %d)' % (n, n, vty))
+            return
+        self.l23_l1.set_active_id(l1)
+        self.l23_l_etat.set_markup('<span foreground="%s">●</span> MS %s : couche 1 %s, socket /tmp/osmocom_l2%s, %s' % (
+            "#888888" if qui == "aucune" else "#50FA7B", n, l1, "" if n == "1" else "_" + n,
+            "aucune couche 2/3" if qui == "aucune" else "%s%s" % (
+                GLib.markup_escape_text(qui), " (telnet 127.0.0.1 %d)" % vty if qui in ("mobile", "bcch_scan") else "")))
 
-    def _l23_commande(self, app):
+    def _l23_commande(self, quoi):
         n = self.l23_inst.get_active_id()
         if not n or getattr(self, "l23_occupe", False):
             return
         if n == "1":            # the bench's own instance: its step 4, as the buttons below
-            self.l23_etat.set_text("instance 1 : utiliser « Demarrer le mobile » / « Arreter le mobile » ci-dessous")
+            self.l23_l_etat.set_text("MS 1 : utiliser « Demarrer le mobile » / « Arreter le mobile » ci-dessous")
+            return
+        app = self.l23_app.get_active_id() or "mobile"
+        seule = 2 <= int(n) <= 5     # the MS this launcher starts and stops itself
+        if quoi == "lancer":
+            argv = ["lancer", n, app, self.l23_l1.get_active_id() or "qemu"] if seule else ["changer", n, app]
+        elif quoi == "liberer":
+            argv = ["changer", n, "aucune"]
+        elif seule:
+            argv = ["arreter", n]
+        else:
+            self.l23_l_etat.set_text("MS %s : elle s eteint d ou elle a ete lancee (onglet Mobile ou Firmware)" % n)
             return
         self.l23_occupe = True
         for bt in self.l23_boutons:
@@ -2232,8 +2264,8 @@ class Fenetre(Gtk.Window):
             self.l23_occupe = False
             for bt in self.l23_boutons:
                 bt.set_sensitive(True)
-            self._l23_etat()
-        self.lancer([], argv=["bash", MS_AJOUTER, "changer", n, app], cwd=REPO, root=True, env={"GSM_ROOT": GSM_ROOT}, apres=apres)
+            self.l23_lister()
+        self.lancer([], argv=["bash", MS_AJOUTER] + argv, cwd=REPO, root=True, env={"GSM_ROOT": GSM_ROOT}, apres=apres)
 
     def _onglet_l23(self):
         b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
