@@ -35,6 +35,10 @@ on:
         description: "   ... avec l image XFCE dans l ISO desktop (+ ~1,7 Go)"
         type: boolean
         default: true
+      fast:
+        description: "   ... image construite avec build.sh --fast (.deb publies)"
+        type: boolean
+        default: false
       secours:
         description: "3. La cle de secours"
         type: boolean
@@ -82,7 +86,8 @@ jobs:
         if: github.event.inputs.iso == 'true'
         run: |
           gh workflow run build-iso.yml --ref "$REF" -f version="$VERSION" -f mode=all -f release=true \
-            -f pmos_image=true -f pmos_xfce=${{ github.event.inputs.embarquer_xfce }}
+            -f pmos_image=true -f pmos_xfce=${{ github.event.inputs.embarquer_xfce }} \
+            -f fast=${{ github.event.inputs.fast }}
           echo "::notice::build-iso.yml lance pour $VERSION"
 
       - name: 3. Cle de secours

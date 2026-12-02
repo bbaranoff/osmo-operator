@@ -156,7 +156,11 @@ iso_docker_build() {
         # --arch=arm64: build.sh uses buildx --platform linux/arm64 and tags the
         # image osmocom-nitb:arm64. Everything else (apt-fast, docker, sctp, toast,
         # .deb cache) is identical.
-        bash "$DIR/build.sh" $NO_CACHE $([ "${ISO_ARCH:-amd64}" = "arm64" ] && echo "--arch=arm64")
+        # [2026-12-02] OSMO_BUILD_FAST=1 (build-iso.yml, entree « fast ») : build.sh
+        # --fast, les .deb de la release au lieu de compiler qosmo, c54x_exe,
+        # gr-gsm, GNU Radio et le firmware. amd64 seulement (les .deb le sont).
+        bash "$DIR/build.sh" $NO_CACHE $([ "${ISO_ARCH:-amd64}" = "arm64" ] && echo "--arch=arm64") \
+            $([ "${OSMO_BUILD_FAST:-0}" = 1 ] && [ "${ISO_ARCH:-amd64}" != "arm64" ] && echo "--fast")
     else
         echo -e "${YELLOW}build.sh introuvable, construction manuelle de l'image osmocom-nitb...${NC}"
         if [ "${ISO_ARCH:-amd64}" = "arm64" ]; then

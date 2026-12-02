@@ -1,0 +1,125 @@
+name: Publier les .deb de build.sh --fast
+# LES PAQUETS QUE « build.sh --fast » TELECHARGE AU LIEU DE COMPILER, refaits
+# ICI depuis les depots tels qu ils sont pousses, et publies en .deb dans une
+# release datee de ce depot :
+#   qosmo               QEMU Calypso (bbaranoff/qosmO)
+#   c54x-exe-norom      c54x_exe SANS la ROM masquee TI (jamais publiee : le
+#                       Dockerfile la reprend chez FreeCalypso)
+#   grgsm-exe           grgsm_exe
+#   grgsm-venv          NOTRE GNU Radio + gr-osmosdr + gr-gsm (/root/.env)
+#   calypso-firmware    le firmware Calypso
+# Chemin : l image osmocom-nitb est construite SANS cache .deb (tout est
+# compile), les paquets sortent de /var/cache/osmo-debs comme sur un banc
+# (build.sh, debs_from_image), la ROM est retiree de c54x-exe, puis :
+#   - release <tag> (defaut debs-AAAA-MM-JJ), noms d assets avec « . » la ou
+#     le paquet a « ~ » (GitHub le fait de toute facon) ;
+#   - build.sh : FAST_TAG et les SHA-256 mis a jour, commit pousse sur la
+#     branche du run (sans force). Decocher « maj_build_sh » pour ne rien pousser.
+# A la main seulement. Long : c est le build complet de l image.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag de la release (vide : debs-AAAA-MM-JJ)"
+        type: string
+        default: ""
+      maj_build_sh:
+        description: "Mettre a jour FAST_TAG et les SHA-256 dans build.sh (commit pousse)"
+        type: boolean
+        default: true
+
+concurrency:
+  group: publish-fast-debs
+  cancel-in-progress: false
+
+jobs:
+  debs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      OSMO_DEB_CACHE: /var/cache/osmo-debs
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Faire de la place
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker system prune -af >/dev/null 2>&1 || true
+          df -h /
+
+      - name: Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Image osmocom-nitb, tout compile (pas de cache .deb, pas de --fast)
+        run: |
+          sudo mkdir -p "$OSMO_DEB_CACHE"
+          sudo find "$OSMO_DEB_CACHE" -name '*.deb' -delete
+          sudo env OSMO_DEB_CACHE="$OSMO_DEB_CACHE" ./build.sh
+          ls -lh "$OSMO_DEB_CACHE"
+
+      - name: Les cinq paquets, c54x_exe sans la ROM
+        id: paquets
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/fast"; mkdir -p "$OUT/fast"
+          for p in qosmo_0.git grgsm-exe_0.git grgsm-venv_1.git calypso-firmware_0.git; do
+              f="$OSMO_DEB_CACHE/osmo-build-${p}~noble_amd64.deb"
+              [ -s "$f" ] || { echo "::error::paquet absent du cache : $f"; ls "$OSMO_DEB_CACHE"; exit 1; }
+              cp "$f" "$OUT/"
+          done
+          # c54x-exe : le meme arbre, sans un octet de la ROM masquee TI
+          src="$OSMO_DEB_CACHE/osmo-build-c54x-exe_0.git~noble_amd64.deb"
+          [ -s "$src" ] || { echo "::error::paquet absent du cache : $src"; ls "$OSMO_DEB_CACHE"; exit 1; }
+          T="$RUNNER_TEMP/norom"; rm -rf "$T"; sudo dpkg-deb -R "$src" "$T"
+          sudo find "$T" -depth \( -name 'calypso_dsp*' -o -name 'dsp-rom-*-dump*' \) -not -path "$T/DEBIAN/*" -print -exec rm -rf {} +
+          sudo sed -i 's/^Package: .*/Package: c54x-exe-norom/' "$T/DEBIAN/control"
+          sudo rm -f "$T/DEBIAN/md5sums"
+          sudo dpkg-deb --root-owner-group -b "$T" "$OUT/fast/c54x-exe-norom_0.git~noble_amd64.deb" >/dev/null
+          # le meme refus que « make release » : ni ROM, ni .deb imbrique
+          for d in "$OUT"/*.deb "$OUT"/fast/*.deb; do
+              if dpkg-deb -c "$d" | grep -qE 'calypso_dsp|dsp-rom-[0-9]+-dump|\.deb$'; then
+                  echo "::error::REFUS : $d contient la ROM DSP TI ou un .deb imbrique"; exit 1
+              fi
+          done
+          ( cd "$OUT" && sha256sum *.deb fast/*.deb | tee SHA256SUMS )
+          echo "out=$OUT" >> "$GITHUB_OUTPUT"
+
+      - name: Publier dans la release
+        id: release
+        run: |
+          set -euo pipefail
+          OUT="${{ steps.paquets.outputs.out }}"
+          TAG="${{ github.event.inputs.tag }}"; [ -n "$TAG" ] || TAG="debs-$(date -u +%F)"
+          UP="$RUNNER_TEMP/assets"; mkdir -p "$UP"
+          for d in "$OUT"/*.deb "$OUT"/fast/*.deb; do cp "$d" "$UP/$(basename "$d" | tr '~' .)"; done
+          ( cd "$UP" && sha256sum *.deb > SHA256SUMS )
+          gh release view "$TAG" >/dev/null 2>&1 \
+              || gh release create "$TAG" --latest=false --target "$GITHUB_SHA" \
+                   --title "Paquets .deb de build.sh --fast ($TAG)" \
+                   --notes "qosmo, c54x_exe sans la ROM TI, grgsm_exe, GNU Radio + gr-osmosdr + gr-gsm (grgsm-venv), firmware Calypso. Pris par build.sh --fast (FAST_TAG)."
+          gh release upload "$TAG" "$UP"/* --clobber
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "::notice::publies dans la release $TAG"
+
+      - name: build.sh - FAST_TAG et SHA-256
+        if: github.event.inputs.maj_build_sh == 'true'
+        run: |
+          set -euo pipefail
+          OUT="${{ steps.paquets.outputs.out }}"; TAG="${{ steps.release.outputs.tag }}"
+          sed -i -E "s|^FAST_TAG=\"[^\"]*\"|FAST_TAG=\"$TAG\"|" build.sh
+          while read -r sum nom; do
+              n="$(printf '%s' "$nom" | sed 's/[.]/\\./g')"
+              grep -qE "^    \"$n +[0-9a-f]{64}\"" build.sh || { echo "::error::$nom absent de FAST_DEBS (build.sh)"; exit 1; }
+              sed -i -E "s|^(    \"$n +)[0-9a-f]{64}\"|\1$sum\"|" build.sh
+          done < "$OUT/SHA256SUMS"
+          bash -n build.sh
+          git diff --stat
+          if git diff --quiet; then echo "::notice::build.sh deja a jour"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qam "build.sh --fast : paquets de la release $TAG"
+          git push origin "HEAD:${GITHUB_REF_NAME}"

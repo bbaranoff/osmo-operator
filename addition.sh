@@ -39,6 +39,10 @@
 #   sudo ./addition.sh --build    the operator image only, from the repo   (troubleshooting)
 #   sudo ./addition.sh --opencl   the OpenCL stack only (GPU compute)
 #   sudo ./addition.sh --claude   Claude Code (assistant CLI) only
+#   sudo ./addition.sh --paquets  the release packages this image was built
+#                                 WITHOUT (a group unchecked in the build menu):
+#                                 checklist, then apt (OSMO_PAQUETS="a b" or
+#                                 "tous" without the window)
 #   sudo ./addition.sh --extras   Games + media (Doom, Quake III, Kodi,
 #                                 YouTube+uBlock, Wireshark root, Linphone)
 #   sudo ./addition.sh --gnuarm   the legacy arm-elf-gcc 4.5.2 toolchain (/opt/additions/gnuarm),
@@ -191,6 +195,7 @@ _docker_groupe_session() {
 }
 
 DO_DOCKER=0; DO_IMAGE=0; DO_MULTI=0; DO_OPENCL=0; DO_CLAUDE=0; STATUS_ONLY=0; ANY_FLAG=0
+DO_PAQUETS=0
 DO_BUILD=0; DO_EXTRAS=0; DO_SIM=0
 DO_GNUARM=0; DO_MAGNETITE=0; DO_TRX=0; DO_FERNVALE=0; DO_SIMCOM=0; DO_CALFW=0
 for a in "$@"; do
@@ -203,6 +208,7 @@ for a in "$@"; do
         --opencl) DO_OPENCL=1; ANY_FLAG=1 ;;
         --claude) DO_CLAUDE=1; ANY_FLAG=1 ;;
         --extras) DO_EXTRAS=1; ANY_FLAG=1 ;;
+        --paquets) DO_PAQUETS=1; ANY_FLAG=1 ;;
         --sim)    DO_SIM=1;    ANY_FLAG=1 ;;
         --gnuarm)    DO_GNUARM=1;    ANY_FLAG=1 ;;
         --magnetite) DO_MAGNETITE=1; ANY_FLAG=1 ;;
@@ -346,6 +352,7 @@ if [ "$ANY_FLAG" = "0" ]; then
             FALSE claude "Claude Code (CLI de l assistant IA) - installeur natif claude.ai/install.sh (binaire autonome, sans npm) ; lance ensuite avec la commande claude" \
             FALSE firmwares "Firmwares telephone - gnuarm (arm-elf-gcc 4.5.2), FreeCalypso Magnetite C139 (Wine + TI TMS470), osmocom-bb-trx (image Docker + firmware trx TX), Fernvale MT6260 (fernly, NuttX, layer1 MTK), documentation SIMCom ; long (plusieurs Go, compilations)" \
             FALSE extras "Jeux + media - Doom (freedoom + chocolate-doom), Quake III (OpenArena), Kodi, YouTube (Firefox + uBlock Origin), Wireshark (root), Linphone ; ranges dans les dossiers Jeux / Media / Telephone / Outils et lancables depuis l encart du bureau" \
+            FALSE paquets "Paquets laisses hors de l image - ce qui n a pas ete coche au build (gr-gsm, GNU Radio, 4G...) : la liste vient de la release du depot, on coche ce qu on veut" \
             2>/dev/null) || { echo "Annule."; exit 0; }
         [ -n "$_choix" ] || { echo "Rien de selectionne."; exit 0; }
         case "$_choix" in *multi*)  DO_MULTI=1  ;; esac
@@ -374,6 +381,7 @@ if [ "$ANY_FLAG" = "0" ]; then
         case "$_choix" in *opencl*) DO_OPENCL=1 ;; esac
         case "$_choix" in *claude*) DO_CLAUDE=1 ;; esac
         case "$_choix" in *extras*) DO_EXTRAS=1 ;; esac
+        case "$_choix" in *paquets*) DO_PAQUETS=1 ;; esac
         case "$_choix" in *firmwares*) DO_GNUARM=1; DO_MAGNETITE=1; DO_TRX=1; DO_CALFW=1; DO_FERNVALE=1; DO_SIMCOM=1 ;; esac
     else
         # Console without zenity: default to the icon's supplement.
@@ -1140,6 +1148,58 @@ if [ "$DO_GNUARM$DO_MAGNETITE$DO_TRX$DO_CALFW$DO_FERNVALE$DO_SIMCOM" != "000000"
         echo -e "  ${CYAN}→${NC} journaux : ${BOLD}${OSMO_FW_LOG:-/var/log/osmo-firmwares}/${NC}"
     else
         echo -e "  ${YELLOW}!${NC} tools/osmo-firmwares-install.sh introuvable"
+    fi
+fi
+
+# ── The release packages left out of the image ───────────────────────────
+# [2026-12-02] What the build menu left unchecked (gr-gsm, GNU Radio, 4G...)
+# is published as .deb in the apt release of the repo; the image carries the
+# source (iso_modules/89-apt-release.sh) and, when the index could be read at
+# build time, the list of what it lacks. Here the list is read AGAIN from the
+# release (it may have grown), what is not installed is offered in a
+# checklist, and apt installs the choice. OSMO_PAQUETS="a b" | "tous": no window.
+if [ "$DO_PAQUETS" = "1" ]; then
+    echo -e "${BOLD}== Paquets laisses hors de l image ==${NC}"
+    _pq_src=/etc/apt/sources.list.d/osmo-operator-release.list
+    if [ ! -s "$_pq_src" ]; then
+        _pq_repo="${OSMO_APT_REPO:-$(git -C "$DIR" remote get-url origin 2>/dev/null \
+            | sed -E 's#^(https://github\.com/|git@github\.com:)##; s#\.git$##')}"
+        [ -n "$_pq_repo" ] && echo "deb [trusted=yes] https://github.com/${_pq_repo}/releases/download/${OSMO_APT_RELEASE:-debs-banc} ./" > "$_pq_src"
+    fi
+    _pq_url="$(sed -n 's/^deb \[[^]]*\] \([^ ]*\) .*/\1/p' "$_pq_src" 2>/dev/null | head -1)"
+    _pq_tous="$(curl -fsSL --retry 2 "${_pq_url}/Packages" 2>/dev/null | awk '/^Package:/{print $2}' | sort -u)"
+    # no network: the list written at build time
+    [ -n "$_pq_tous" ] || _pq_tous="$(grep -v '^#' /usr/share/osmo-operator/paquets-release.txt 2>/dev/null)"
+    _pq_manque=()
+    for _p in $_pq_tous; do
+        dpkg-query -W -f='${Status}' "$_p" 2>/dev/null | grep -q 'install ok installed' || _pq_manque+=("$_p")
+    done
+    if [ -z "$_pq_url" ]; then
+        echo -e "  ${YELLOW}!${NC} depot de la release inconnu ($_pq_src absent)"
+    elif [ "${#_pq_manque[@]}" = 0 ]; then
+        echo -e "  ${GREEN}✓${NC} rien a ajouter : tous les paquets de la release sont installes (ou la release est injoignable)"
+    else
+        _pq_choix="${OSMO_PAQUETS:-}"
+        [ "$_pq_choix" = tous ] && _pq_choix="${_pq_manque[*]}"
+        if [ -z "$_pq_choix" ] && [ -n "${DISPLAY:-}" ] && command -v zenity >/dev/null 2>&1; then
+            _pq_lignes=(); for _p in "${_pq_manque[@]}"; do _pq_lignes+=(FALSE "$_p"); done
+            _pq_choix="$(zenity --list --checklist --width=560 --height=420 --separator=' ' \
+                --title="Paquets laisses hors de l image" --text="Ce que cette image n a pas, disponible dans la release du depot :" \
+                --column="" --column="Paquet" "${_pq_lignes[@]}" 2>/dev/null)" || _pq_choix=""
+        elif [ -z "$_pq_choix" ]; then
+            echo -e "  ${CYAN}→${NC} disponibles : ${_pq_manque[*]}"
+            echo -e "  ${CYAN}→${NC} OSMO_PAQUETS=\"a b\" (ou tous) sudo ./addition.sh --paquets"
+        fi
+        if [ -n "$_pq_choix" ]; then
+            echo -e "  ${CYAN}→${NC} installation : $_pq_choix"
+            # shellcheck disable=SC2086
+            if apt-get update -o Dir::Etc::sourcelist="$_pq_src" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 >/dev/null 2>&1 \
+               && DEBIAN_FRONTEND=noninteractive apt-get install -y $_pq_choix; then
+                echo -e "  ${GREEN}✓${NC} installes : $_pq_choix"
+            else
+                echo -e "  ${RED}✗${NC} installation en echec (reseau ? sudo apt update && sudo apt install $_pq_choix)"
+            fi
+        fi
     fi
 fi
 
