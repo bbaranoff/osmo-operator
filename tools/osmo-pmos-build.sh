@@ -159,7 +159,7 @@ fi
 # « systemd-v26.06 x86_64 7.3.6-r0 »); its pmaports commit is then the one
 # fetched. Otherwise: the head of the branch, and the kernel is recompiled.
 _commit=""; KD_OK=0
-read -r _kchan _ _ < "$KD/apk.info" 2>/dev/null || _kchan=""
+read -r _kchan _ _ 2>/dev/null < "$KD/apk.info" || _kchan=""
 if [ "${_kchan#systemd-}" = "$PMOS_BRANCH" ]; then
     KD_OK=1; _commit="$(cat "$KD/pmaports.commit" 2>/dev/null || true)"
 elif ls "$KD"/linux-postmarketos-stable-*.apk >/dev/null 2>&1; then
