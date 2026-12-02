@@ -42,7 +42,7 @@ jobs:
       # pmOS release (pmaports branch + binary repository + PPP kernel): see
       # PMOS_BRANCH in tools/osmo-pmos-build.sh. Edge mixed with a frozen
       # pmaports broke the image on 2 December 2026.
-      OSMO_PMOS_BRANCH: v26.12
+      OSMO_PMOS_BRANCH: v26.06
     steps:
       - name: Checkout
         uses: actions/checkout@v5

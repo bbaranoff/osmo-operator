@@ -99,7 +99,7 @@ unset _f
 # PPP pmOS kernel missing from the cache: fetch it from the GitHub release
 # « pmos-image » (build-pmos-image.yml) into the host cache and the rootfs.
 if [ ! -e "$ROOTFS/opt/user_interface/kernel/pmos/APKINDEX.tar.gz" ]; then
-    _kurl="${OSMO_PMOS_KERNEL_URL:-https://github.com/bbaranoff/osmo-operator/releases/download/pmos-image/osmo-build-pmos-kernel_${OSMO_PMOS_BRANCH:-v26.12}_amd64.deb}"
+    _kurl="${OSMO_PMOS_KERNEL_URL:-https://github.com/bbaranoff/osmo-operator/releases/download/pmos-image/osmo-build-pmos-kernel_${OSMO_PMOS_BRANCH:-v26.06}_amd64.deb}"
     _kdeb="${OSMO_DEB_CACHE:-/var/cache/osmo-debs}/$(basename "$_kurl")"
     if [ ! -s "$_kdeb" ]; then
         echo -e "  ${CYAN}·${NC} noyau pmOS PPP : telechargement depuis GitHub ($_kurl)"
@@ -351,7 +351,7 @@ unset _xf _xfdst
 # into /opt/user_interface/pmos/pmaports; osmo-pmos-build copies it instead of
 # cloning the full pmaports. Kept in the host cache (OSMO_DEB_CACHE).
 # OSMO_ISO_PMAPORTS=0 disables it.
-# The branch is the kernel's channel (apk.info « systemd-v26.12 x86_64 ... »):
+# The branch is the kernel's channel (apk.info « systemd-v26.06 x86_64 ... »):
 # pmbootstrap takes it from the branch name and pmaports.cfg, and channels.cfg
 # from origin/main (fetched too, --depth 1). An edge kernel is not embedded
 # with its pmaports any more: osmo-pmos-build recompiles it for the release.

@@ -51,7 +51,7 @@ PMB_REF="${OSMO_PMB_REF:-3.12.1}"
 # (build-pmos-image.yml), one per pmOS release - the fallback when neither
 # /opt/user_interface/kernel nor /var/cache/osmo-debs has it (a machine other
 # than the reference one, an ISO build on another machine).
-KERNEL_URL="${OSMO_PMOS_KERNEL_URL:-https://github.com/bbaranoff/osmo-operator/releases/download/pmos-image/osmo-build-pmos-kernel_${OSMO_PMOS_BRANCH:-v26.12}_amd64.deb}"
+KERNEL_URL="${OSMO_PMOS_KERNEL_URL:-https://github.com/bbaranoff/osmo-operator/releases/download/pmos-image/osmo-build-pmos-kernel_${OSMO_PMOS_BRANCH:-v26.06}_amd64.deb}"
 
 : "${GREEN:=}"; : "${YELLOW:=}"; : "${CYAN:=}"; : "${RED:=}"; : "${NC:=}"
 _p_say()  { echo -e "  ${CYAN}→${NC} $*"; }

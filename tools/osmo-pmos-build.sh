@@ -83,8 +83,10 @@ PASS="${OSMO_PMOS_PASSWORD:-147147}"
 # repository installed instead of ours). A release branch keeps pmaports, the
 # binary repository and the kernel in step. The PPP kernel .deb says which
 # channel it was built for (apk.info): another channel's is not used, the
-# kernel is recompiled. OSMO_PMOS_BRANCH for another release.
-PMOS_BRANCH="${OSMO_PMOS_BRANCH:-v26.12}"
+# kernel is recompiled. OSMO_PMOS_BRANCH for another release - one whose
+# systemd repository is published (mirror .../extra-repos/systemd/<branch>/):
+# v26.12 had none yet on 2 December 2026 (404), so v26.06.
+PMOS_BRANCH="${OSMO_PMOS_BRANCH:-v26.06}"
 PMAPORTS_GIT=https://gitlab.postmarketos.org/postmarketOS/pmaports.git
 FORMAT=smartphone
 INSTALL=1
@@ -154,7 +156,7 @@ fi
 
 # ── 1. pmaports, AT THE KERNEL COMMIT, with the PPP patch ───────────────────
 # The PPP kernel of $KD counts only if it was built on $PMOS_BRANCH (apk.info:
-# « systemd-v26.12 x86_64 7.3.6-r0 »); its pmaports commit is then the one
+# « systemd-v26.06 x86_64 7.3.6-r0 »); its pmaports commit is then the one
 # fetched. Otherwise: the head of the branch, and the kernel is recompiled.
 _commit=""; KD_OK=0
 read -r _kchan _ _ < "$KD/apk.info" 2>/dev/null || _kchan=""
