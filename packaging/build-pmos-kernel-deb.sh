@@ -56,7 +56,7 @@ fi
 [ -n "$WORK" ] || WORK="$_home/test"
 [ -d "$WORK/packages" ] || die "pas de dossier packages/ dans $WORK (dossier de travail pmbootstrap ?)"
 
-apk="$(find "$WORK/packages" -name 'linux-postmarketos-stable-[0-9]*.apk' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1 | cut -d' ' -f2-)"
+apk="$(find "$WORK/packages" -name 'linux-postmarketos-stable-[0-9]*.apk' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1 | cut -d' ' -f2- || true)"
 [ -n "$apk" ] || die "aucun linux-postmarketos-stable-*.apk dans $WORK/packages - le noyau n a pas ete construit (osmo-pmos-build)"
 # (grep -q closes the pipe before tar ends: under pipefail that would be a
 # false failure - hence the process substitution.)
@@ -66,10 +66,12 @@ dver="$(echo "$ver" | sed 's/-r/./')+ppp"                                       
 index="$(dirname "$apk")/APKINDEX.tar.gz"
 channel="$(basename "$(dirname "$(dirname "$apk")")")"                          # edge
 parch="$(basename "$(dirname "$apk")")"                                         # x86_64
-pub="$(ls -1 "$WORK"/config_abuild/*.rsa.pub 2>/dev/null | head -1)"
-[ -n "$pub" ] || pub="$(ls -1 "$WORK"/config_apk_keys/pmos@*.rsa.pub 2>/dev/null | head -1)"
+pub="$(ls -1 "$WORK"/config_abuild/*.rsa.pub 2>/dev/null | head -1 || true)"
+[ -n "$pub" ] || pub="$(ls -1 "$WORK"/config_apk_keys/pmos@*.rsa.pub 2>/dev/null | head -1 || true)"
 [ -n "$pub" ] || die "pas de cle publique pmos@*.rsa.pub dans $WORK/config_abuild ni config_apk_keys"
-aports="$(sed -n 's/^aports *= *//p' "$_home/.config/pmbootstrap_v3.cfg" 2>/dev/null | head -1)"
+# (|| true: under pipefail a missing file - sed/ls exit 2 - killed the script
+# without a word: the session account has no pmbootstrap config under sudo in CI)
+aports="$(sed -n 's/^aports *= *//p' "$_home/.config/pmbootstrap_v3.cfg" 2>/dev/null | head -1 || true)"
 [ -n "$aports" ] && [ -d "$aports/.git" ] || aports="$WORK/cache_git/pmaports"
 commit="$(git -C "$aports" rev-parse HEAD 2>/dev/null || echo inconnu)"
 
