@@ -404,7 +404,7 @@ export OSMO_DEB_REFRESH
 # cache, SHA-256 checked; a package already in the cache is not replaced (a
 # local build wins). GitHub turns the "~" of the names into "." in the assets.
 # The Osmocom stack itself comes from the OBS packages (Dockerfile, stage base).
-FAST_TAG="debs-2026-12-02"
+FAST_TAG="debs-20022026"
 FAST_URL="https://github.com/bbaranoff/osmo-operator/releases/download/${FAST_TAG}"
 FAST_DEBS=(
     # local name (in the cache)                          sha256
@@ -412,7 +412,7 @@ FAST_DEBS=(
     "osmo-build-grgsm-exe_0.git~noble_amd64.deb          1db56bb8f1e9774f193739f2ac65dea9a38f16e2d437ac575c499ad673ef5a8e"
     "osmo-build-grgsm-venv_1.git~noble_amd64.deb         4054d3408e7f6777401356069ed407f89e78abb76e1c58b6dcb69283a225ab93"
     "osmo-build-calypso-firmware_0.git~noble_amd64.deb   f264f36cc3a658dde161c5078e1bb8320371ebf9a07bc43d276dcc01635990a0"
-    "fast/c54x-exe-norom_0.git~noble_amd64.deb           f6fb6e8bd3c989cf3a84feff396bc906f00ad3d5cad6dad958e4e26e23a62c6e"
+    "fast/c54x-exe-norom_0.git~noble_amd64.deb           2c696e45e6a8a6fdb0673b07c7edf80ecbaa1ec94683f44bf7855631dedc7362"
 )
 # OSMO_FAST_DEBS: which of them to take (short names, space separated:
 # qosmo grgsm-exe grgsm-venv calypso-firmware c54x-exe-norom; default all).
