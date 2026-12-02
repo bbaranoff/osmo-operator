@@ -1038,7 +1038,7 @@ COPY patches/pmbootstrap-osmo-bench-qemu.patch /tmp/pmbootstrap-osmo-bench-qemu.
 RUN if [ "$OSMO_WITH_PMBOOTSTRAP" != 1 ]; then echo "pmbootstrap : composant desactive"; exit 0; fi; \
     if ! osmo-deb install pmbootstrap 0.git; then \
         mkdir -p /opt/user_interface/pmos && \
-        git clone https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git /opt/user_interface/pmos/pmbootstrap && \
+        git clone --branch 3.12.1 https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git /opt/user_interface/pmos/pmbootstrap && \
         cd /opt/user_interface/pmos/pmbootstrap && \
         git apply /tmp/pmbootstrap-osmo-bench-qemu.patch && \
         grep -q osmo_bench_args pmb/commands/qemu.py && \

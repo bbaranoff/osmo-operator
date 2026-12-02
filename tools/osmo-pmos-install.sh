@@ -42,6 +42,11 @@ PM="$UI/pmos"
 KDIR="$UI/kernel"
 DEB_CACHE="${OSMO_DEB_CACHE:-/var/cache/osmo-debs}"
 PMB_GIT="${OSMO_PMB_GIT:-https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git}"
+# PINNED: 3.13.0 (Dec 2026) rebranded postmarketOS as "Nura" and only accepts a
+# pmaports remote on gitlab.nura.eco - our pmaports (kernel commit) comes from
+# gitlab.postmarketos.org, so master fails at "pmbootstrap install" with
+# "could not find remote name". 3.12.1 = last release before, bench patch OK.
+PMB_REF="${OSMO_PMB_REF:-3.12.1}"
 # The PPP kernel .deb is also published on GitHub (Git LFS):
 # https://github.com/bbaranoff/pmos_ppp_kernel - the fallback when neither
 # /opt/user_interface/kernel nor /var/cache/osmo-debs has it (a machine other
@@ -68,8 +73,8 @@ pmos_layout() {
     # Dockerfile, or a previous install), else a clone. Then the bench patch,
     # if not already in (osmo_bench_args in pmb/commands/qemu.py).
     if [ ! -f "$PM/pmbootstrap/pmbootstrap.py" ]; then
-        if git clone -q "$PMB_GIT" "$PM/pmbootstrap" 2>/dev/null; then
-            _p_ok "pmbootstrap clone ($PMB_GIT)"
+        if git clone -q --branch "$PMB_REF" "$PMB_GIT" "$PM/pmbootstrap" 2>/dev/null; then
+            _p_ok "pmbootstrap clone ($PMB_GIT @ $PMB_REF)"
         else
             _p_warn "pmbootstrap : pas de clone possible (hors ligne ?) - osmo-pmos-build le redemandera"
         fi
