@@ -412,7 +412,7 @@ FAST_DEBS=(
     "osmo-build-grgsm-exe_0.git~noble_amd64.deb          1db56bb8f1e9774f193739f2ac65dea9a38f16e2d437ac575c499ad673ef5a8e"
     "osmo-build-grgsm-venv_1.git~noble_amd64.deb         4054d3408e7f6777401356069ed407f89e78abb76e1c58b6dcb69283a225ab93"
     "osmo-build-calypso-firmware_0.git~noble_amd64.deb   f264f36cc3a658dde161c5078e1bb8320371ebf9a07bc43d276dcc01635990a0"
-    "fast/c54x-exe-norom_0.git~noble_amd64.deb           cb24869dd225aef22d4c2c9ea7a6c13e85ba78994c67bdf78eb944d8abc14010"
+    "fast/c54x-exe-norom_0.git~noble_amd64.deb           f6fb6e8bd3c989cf3a84feff396bc906f00ad3d5cad6dad958e4e26e23a62c6e"
 )
 # OSMO_FAST_DEBS: which of them to take (short names, space separated:
 # qosmo grgsm-exe grgsm-venv calypso-firmware c54x-exe-norom; default all).
