@@ -137,8 +137,9 @@ if [ "$ISO_ROLE" != "interstp" ]; then
 fi
 
 # ── Reglages web (VTY/etat/trunk, :8090) ─────────────────────────────────
-# Console VTY et API /api/etat,/console,/trunk utilisées par l'app. Bind 0.0.0.0
-# pour accès LAN/WireGuard (jamais Internet public).
+# Console VTY et API /api/etat,/console,/trunk utilisées par l'app. Bind
+# 127.0.0.1 (services/osmo-reglages.service) : pour un acces LAN/WireGuard,
+# --bind <adresse LAN ou wg0 du noeud>, jamais une adresse publique.
 if [ "$ISO_ROLE" != "interstp" ]; then
     # the ON/OFF switch of the 2G bench for the phone (the only power the
     # postmarketOS VM has over the host): tools/osmo-banc-bouton.py
@@ -163,19 +164,11 @@ if [ "$ISO_ROLE" != "interstp" ]; then
 fi
 
 # ── Inscription telephones (invitation -> compte SIP, :8088) ─────────────
-# Utilise par Network Monitor pour associer un telephone au noeud.
+# Utilise par Network Monitor pour associer un telephone au noeud. [2026-12-02]
+# Plus active au boot : il ecoute sur 0.0.0.0 et distribue des comptes SIP ;
+# l unite est posee plus bas (boucle osmo-banc/.../osmo-inscription) et osmo-gtk
+# la demarre a la demande (onglet « Telephones », systemctl start).
 if [ "$ISO_ROLE" != "interstp" ]; then
-    if [ -f "$DIR/services/osmo-inscription.service" ]; then
-        install -m644 "$DIR/services/osmo-inscription.service" \
-                "$ROOTFS/etc/systemd/system/osmo-inscription.service"
-        mkdir -p "$ROOTFS/etc/systemd/system/multi-user.target.wants"
-        chroot "$ROOTFS" systemctl enable osmo-inscription 2>/dev/null || \
-            ln -sf /etc/systemd/system/osmo-inscription.service \
-                   "$ROOTFS/etc/systemd/system/multi-user.target.wants/osmo-inscription.service"
-        echo -e "  ${GREEN}✓${NC} ${CYAN}osmo-inscription.service${NC} pose et active au boot (inscription telephones, :8088)"
-    else
-        echo -e "  ${RED}✗ services/osmo-inscription.service introuvable${NC}" >&2; exit 1
-    fi
     # chan_mobile (Bluetooth HFP): BlueZ en mode compatible (-C) + socket SDP groupe asterisk
     if [ -f "$DIR/configs/bluetooth-chan-mobile.conf" ]; then
         mkdir -p "$ROOTFS/etc/systemd/system/bluetooth.service.d"
@@ -219,6 +212,10 @@ if [ "$ISO_ROLE" != "interstp" ]; then
     # silently when systemd is not running. Remove the link directly (what
     # `disable` does anyway, the mirror of the `ln -sf` fallback for `enable`).
     mkdir -p "$ROOTFS/etc/systemd/system/multi-user.target.wants"
+    # osmo-inscription: never enabled at boot (osmo-gtk starts it); remove a
+    # link left by an older image.
+    chroot "$ROOTFS" systemctl disable osmo-inscription 2>/dev/null || true
+    rm -f "$ROOTFS/etc/systemd/system/multi-user.target.wants/osmo-inscription.service"
     for _u in osmo-banc osmo-multi osmo-lte; do
         # osmo-banc -> OSMO_ISO_BANC, osmo-multi -> OSMO_ISO_MULTI; ${!_var} is
         # bash indirect expansion (value of the variable named by $_var), not eval.
