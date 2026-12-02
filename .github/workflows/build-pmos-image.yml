@@ -97,7 +97,7 @@ jobs:
           KDEB="osmo-build-pmos-kernel_${OSMO_PMOS_BRANCH}_amd64.deb"
           cp "$K" "$KDEB"
           dpkg-deb -f "$KDEB" Version
-          dpkg-deb -c "$KDEB" | grep -q "apk.info" && dpkg-deb --fsys-tarfile "$KDEB" | tar xO --wildcards '*/apk.info'
+          grep -q "apk.info" < <(dpkg-deb -c "$KDEB") && dpkg-deb --fsys-tarfile "$KDEB" | tar xO --wildcards '*/apk.info'
           echo "KDEB=$KDEB" >> "$GITHUB_ENV"
 
       - name: Artefact
