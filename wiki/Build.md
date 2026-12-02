@@ -88,9 +88,9 @@ workshops removed; desktop = normal + the desktop. Only exception:
 
 By default (amd64) **the image is pulled, not built**, in this order:
 `ghcr.io/<repo>/osmocom-nitb:base-<tree fingerprint>` → `:latest` from the same
-repo → Docker Hub. `build.sh` only runs if none of them answers. When the
+repo (Docker Hub is never pulled). `build.sh` only runs if none of them answers. When the
 fingerprint matches, the published image was built from exactly this tree; the
-other two references do not guarantee that, and the script says so. On arm64
+other reference does not guarantee that, and the script says so. On arm64
 nothing is published: it compiles by default.
 
 | Option | Variable | Effect |

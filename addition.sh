@@ -17,9 +17,8 @@
 #
 # Usage:
 #   sudo ./addition.sh            GTK window: "Docker container and SS7
-#                                 multioperator", then a second window with
-#                                 radio buttons: DOWNLOADED or BUILT image
-#                                 (exclusive). osmocom-run is derived right
+#                                 multioperator"; the image is the latest
+#                                 GHCR one (never Docker Hub). osmocom-run is derived right
 #                                 after, then osmo-multi.service STARTS: on
 #                                 exit, osmo-operator-2, -3 and the hub are
 #                                 running (OSMO_MULTI_START=0: install without
@@ -78,11 +77,15 @@ MULTI_IMAGE="${MULTI_IMAGE:-osmocom-run}"
 # The source is GHCR, not Docker Hub: .github/workflows/docker.yml publishes
 # the image on every push to ghcr.io/<repo>/osmocom-nitb - the SAME stack, built
 # by the CI from the SAME Dockerfile, following the repo instead of a manually
-# maintained Hub account. bastienbaranoff/norf_gsm stays reachable via HUB_IMAGE.
+# maintained Hub account. Docker Hub (norf_gsm) is NEVER pulled any more.
 #   :latest      the latest published (default)
 #   :base-<sha>  a precise context fingerprint, to pin
 BASE_IMAGE="${BASE_IMAGE:-osmocom-nitb}"
 HUB_IMAGE="${HUB_IMAGE:-ghcr.io/bbaranoff/osmo-operator/osmocom-nitb:latest}"
+# Docker Hub norf_gsm is banned: a HUB_IMAGE pointing at it is replaced by the
+# latest GHCR image, wherever it comes from (installer, env, alias).
+case "$HUB_IMAGE" in *norf_gsm*)
+    HUB_IMAGE="ghcr.io/bbaranoff/osmo-operator/osmocom-nitb:latest" ;; esac
 
 # ── _trust_desktop: make a desktop shortcut VISIBLE to DING ─────────────────
 # DING shows a .desktop with its name and icon only if it is executable, owned
@@ -356,28 +359,10 @@ if [ "$ANY_FLAG" = "0" ]; then
             2>/dev/null) || { echo "Annule."; exit 0; }
         [ -n "$_choix" ] || { echo "Rien de selectionne."; exit 0; }
         case "$_choix" in *multi*)  DO_MULTI=1  ;; esac
-        # Image origin: a second window, with RADIO BUTTONS. Two sources,
-        # exclusive by construction - a radiolist returns a single value, so
-        # there is no "both" to resolve afterwards as with checkboxes.
-        if [ "$DO_MULTI" = "1" ]; then
-            _orig=$(zenity --list --radiolist --width=680 --height=260 \
-                --title="osmo-operator - image operateur" \
-                --text="D ou vient l image operateur (osmocom-nitb, ~11 Go) ?" \
-                --ok-label="Continuer" --cancel-label="Fermer" \
-                --column="" --column="cle" --column="Origine" \
-                --hide-column=2 --print-column=2 \
-                TRUE  dl    "LE DEPOT (GHCR) - ${HUB_IMAGE}, publiee par la CI a chaque push" \
-                FALSE hub   "DOCKER HUB - bastienbaranoff/norf_gsm, la pile publiee a la main" \
-                2>/dev/null) || { echo "Annule."; exit 0; }
-            # The two choices are two sources, not "pull or build". A local
-            # build is still available but requested explicitly
-            # (OSMO_ADDITION_BUILD_LOCAL=1), not via a radio button.
-            case "$_orig" in
-                hub)   DO_BUILD=0; HUB_IMAGE="bastienbaranoff/norf_gsm"; HUB_IS_RUN=1 ;;
-                dl)    DO_BUILD=0 ;;
-                *)     echo "Aucune origine choisie."; exit 0 ;;
-            esac
-        fi
+        # Image origin: GHCR only (the latest published by the CI). Docker Hub
+        # (norf_gsm) is no longer offered. A local build is still available
+        # but requested explicitly (OSMO_ADDITION_BUILD_LOCAL=1).
+        [ "$DO_MULTI" = "1" ] && DO_BUILD=0
         case "$_choix" in *opencl*) DO_OPENCL=1 ;; esac
         case "$_choix" in *claude*) DO_CLAUDE=1 ;; esac
         case "$_choix" in *extras*) DO_EXTRAS=1 ;; esac
@@ -943,9 +928,7 @@ _pull_image() {
         echo -e "    Autre image : ${BOLD}HUB_IMAGE=<ref> $0 --multi${NC}"
         echo -e "    Compiler sur place : ${BOLD}OSMO_ADDITION_BUILD_LOCAL=1 $0 --multi-build${NC}"
         return 1; }
-    # norf_gsm is published from osmocom-run (Dockerfile.run already applied):
-    # tag it osmocom-run directly, with no derivation.
-    local _tag="$BASE_IMAGE"; [ "${HUB_IS_RUN:-0}" = 1 ] && _tag="$MULTI_IMAGE"
+    local _tag="$BASE_IMAGE"
     docker tag "$HUB_IMAGE" "$_tag" || { echo -e "  ${RED}✗ docker tag ${HUB_IMAGE} ${_tag} a echoue${NC}"; return 1; }
     echo -e "  ${GREEN}✓${NC} image operateur tiree et taguee ${_tag}"
 }
@@ -960,20 +943,18 @@ _derive_run_image() {
         || { echo -e "  ${RED}✗ derivation de ${MULTI_IMAGE} echouee${NC}"; return 1; }
     echo -e "  ${GREEN}✓${NC} image d execution prete (${MULTI_IMAGE})"
 }
-# norf_gsm (the "hub" choice, or HUB_IMAGE set by the installer) IS osmocom-run.
-case "$HUB_IMAGE" in *norf_gsm*) HUB_IS_RUN=1 ;; esac
 if [ "$DO_IMAGE" = "1" ]; then
     if [ "$DO_BUILD" = "1" ]; then
         _build_image || exit 1
         _derive_run_image || exit 1
     elif docker image inspect "$MULTI_IMAGE" >/dev/null 2>&1; then
         echo -e "  ${GREEN}✓${NC} image operateur deja presente (${MULTI_IMAGE})"
-    elif [ "${HUB_IS_RUN:-0}" != 1 ] && docker image inspect "$BASE_IMAGE" >/dev/null 2>&1; then
+    elif docker image inspect "$BASE_IMAGE" >/dev/null 2>&1; then
         echo -e "  ${GREEN}✓${NC} image de base deja presente (${BASE_IMAGE})"
         _derive_run_image || exit 1
     else
         _pull_image || exit 1
-        [ "${HUB_IS_RUN:-0}" = 1 ] || _derive_run_image || exit 1
+        _derive_run_image || exit 1
     fi
 fi
 

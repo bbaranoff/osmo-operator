@@ -109,7 +109,7 @@ in Wireshark (GSMTAP, cleartext NAS, SGs, M3UA).
 
 | Path | When | See |
 |---|---|---|
-| **Docker** — `docker pull bastienbaranoff/norf_gsm`, `sudo ./launch/start-docker.sh` (or `./start.sh --docker`) | N operators interconnected through an inter-STP, on an existing host | [README-docker](../doc/README-docker.md) |
+| **Docker** — `docker pull ghcr.io/bbaranoff/osmo-operator/osmocom-nitb:latest`, `sudo ./launch/start-docker.sh` (or `./start.sh --docker`) | N operators interconnected through an inter-STP, on an existing host | [README-docker](../doc/README-docker.md) |
 | **Native** — `sudo ./install.sh` then `./start-native.sh` | a dedicated Ubuntu 24.04 machine, no container | [Build § install.sh](Build.md#4-installsh--native-ubuntu-2404-noble) |
 | **Build the ISO yourself** — `sudo ./build-iso.sh` | modify the image, pre-wired WAN, arm64 for the hub | [Build § build-iso.sh](Build.md#2-build-isosh--bootable-iso--sd-image) |
 | **Install to disk** — Calamares from the live system | keep the bench, LUKS, NVIDIA drivers | [Build](Build.md) |

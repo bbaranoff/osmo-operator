@@ -19,8 +19,8 @@
 #
 # Order:
 #   1. the EXPLICIT --skip-build=REF reference, used alone;
-#   1b. an image asked for by name (OSMO_ISO_PULL_IMAGE, any registry - Docker
-#      Hub included); none by default: the image comes from GitHub;
+#   1b. an image asked for by name (OSMO_ISO_PULL_IMAGE; never Docker Hub
+#      norf_gsm); none by default: the image comes from GitHub;
 #   2. ghcr.io/<repo>/osmocom-nitb:base-<fingerprint> - matches the commit,
 #      published by docker.yml;
 #   3. ghcr.io/<repo>/osmocom-nitb:latest - latest image published by the same
@@ -54,7 +54,7 @@ iso_pull_refs() {
     # The fingerprint is empty outside a git repo: no fingerprint reference, but
     # the same repository's latest is still valid.
     # GITHUB (GHCR) ONLY by default; an image asked for by name
-    # (OSMO_ISO_PULL_IMAGE, e.g. the Docker Hub one) comes first.
+    # (OSMO_ISO_PULL_IMAGE) comes first.
     [ -n "$ISO_PULL_IMAGE" ] && echo "$ISO_PULL_IMAGE"
     [ -n "$_key" ] && echo "ghcr.io/${_repo,,}/osmocom-nitb:base-${_key}"
     echo "ghcr.io/${_repo,,}/osmocom-nitb:latest"
@@ -111,7 +111,7 @@ iso_docker_build() {
             # The `:base-` pattern identifies the only images that match.
             # Use `if`, not "[ ... ] && [ ... ] && echo": a && chain whose first test is
             # false returns 1, which stops the script under set -e.
-            # Except the Docker Hub image: it is first BY CHOICE, so no warning.
+            # Except an image named in OSMO_ISO_PULL_IMAGE: it is first BY CHOICE, so no warning.
             if [ "${_got}" = "${_got#*:base-}" ] && { [ -z "${ISO_PULL_IMAGE}" ] || [ "${_got}" != "${ISO_PULL_IMAGE}" ]; } \
                && [ "${ISO_SKIP_BUILD_GIVEN:-0}" != "1" ]; then
                 echo -e "  ${YELLOW}!${NC} aucune image ne correspond a l'empreinte du depot : ${CYAN}${_got}${NC} ne suit pas ce commit (${CYAN}--build-docker${NC} pour compiler l'arbre de travail)"

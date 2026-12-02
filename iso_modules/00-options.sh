@@ -74,9 +74,9 @@ ISO_SKIP_BUILD="${OSMO_ISO_SKIP_BUILD:-1}"
 # the pull fails: requested -> fatal; default -> fall back to a local build.
 ISO_SKIP_BUILD_GIVEN=0
 # The image comes from GITHUB (GHCR: the fingerprint image, then :latest).
-# Docker Hub is NOT tried by default any more; OSMO_ISO_PULL_IMAGE=REF (or
-# --skip-build=REF) puts an image of any registry first, Docker Hub included
-# (bastienbaranoff/norf_gsm:latest).
+# OSMO_ISO_PULL_IMAGE=REF (or --skip-build=REF) puts another image first.
+# Docker Hub norf_gsm is NEVER pulled: such a reference is replaced by the
+# latest GHCR image (see after the option loop).
 ISO_PULL_IMAGE="${OSMO_ISO_PULL_IMAGE:-}"
 # --build-docker: the OPPOSITE of --skip-build, and it wins, wherever the
 # --skip-build comes from (CI, a leftover OSMO_ISO_PULL_IMAGE, an alias). The
@@ -162,8 +162,7 @@ ${B}QUELLES IMAGES${N}
 ${B}L'IMAGE DOCKER SOURCE${N}
   ${D}Par defaut, en amd64, l'image est TIREE et non construite, puis taguee
   osmocom-nitb. Elle vient de GITHUB : ghcr.io/<depot>/osmocom-nitb:base-<empreinte
-  du depot>, puis le :latest de GHCR. Docker Hub n'est plus essaye par defaut
-  (OSMO_ISO_PULL_IMAGE=bastienbaranoff/norf_gsm:latest pour le remettre en tete). Seule l'image d'empreinte correspond a l'arbre de travail ; pour les
+  du depot>, puis le :latest de GHCR. Docker Hub (norf_gsm) n'est jamais tire. Seule l'image d'empreinte correspond a l'arbre de travail ; pour les
   autres le script previent avant de s'en servir.
   Si aucune ne repond, build.sh prend le relais (1h23). En arm64 rien n'est
   publie : la compilation reste le defaut.${N}
@@ -300,6 +299,10 @@ if [ "$ISO_FORCE_BUILD" = "1" ] && [ "$ISO_SKIP_BUILD" = "1" ]; then
         echo -e "${YELLOW}--build-docker : --skip-build ignore, l image sera construite localement${NC}"
     ISO_SKIP_BUILD=0
 fi
+# Docker Hub norf_gsm is banned: any reference to it becomes the latest GHCR.
+case "$ISO_PULL_IMAGE" in *norf_gsm*)
+    echo -e "${YELLOW}norf_gsm (Docker Hub) n est plus tire : ghcr.io/bbaranoff/osmo-operator/osmocom-nitb:latest a la place${NC}"
+    ISO_PULL_IMAGE="ghcr.io/bbaranoff/osmo-operator/osmocom-nitb:latest" ;; esac
 # Without embedded .debs, the docker build's .debs do not stay in the rootfs
 # either (50-injection-image.sh removes them unless ISO_EMBED_DEBS=1).
 [ "$ISO_WITH_DEBS" = "0" ] && ISO_EMBED_DEBS=0
@@ -354,7 +357,7 @@ if [ "$ISO_ARCH" = "arm64" ]; then
     [ "$ISO_DESKTOP" = "1" ]            && _ARM+=(--desktop)
     [ "${OSMO_ISO_BANC:-0}" = "1" ]     && _ARM+=(--banc)
     [ "${OSMO_ISO_MULTI:-0}" = "1" ]    && _ARM+=(--multi)
-    # only the --skip-build=REF image: the default (norf_gsm:latest) is amd64
+    # only the --skip-build=REF image: the default GHCR one is amd64
     [ "${ISO_PULL_IMAGE_GIVEN:-0}" = "1" ] && _ARM+=("--image=$ISO_PULL_IMAGE")
     # nothing is published for arm64 except GHCR base-arm64: without an explicit
     # --skip-build, the stack image is built if missing

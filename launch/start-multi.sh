@@ -257,14 +257,16 @@ esac
 # Image name: osmocom-run, NOT "osmo-operator" (the repository name).
 # build.sh produces osmocom-nitb (Dockerfile, ~11 GB), then Dockerfile.run
 # derives osmocom-run from it; start-docker.sh runs osmocom-run.
-# If missing, pull it from norf_gsm on Docker Hub first (published with
-# Dockerfile.run already applied). Deriving it locally from osmocom-nitb
-# (a few seconds) is the fallback when there is no network or Hub.
-: "${MULTI_HUB_RUN_IMAGE:=bastienbaranoff/norf_gsm:latest}"
-if [ "$ACTION" != align ] && ! docker image inspect "$MULTI_IMAGE" >/dev/null 2>&1; then
-    echo -e "  ${CYAN}→${NC} image '$MULTI_IMAGE' absente : docker pull ${MULTI_HUB_RUN_IMAGE}"
-    docker pull "$MULTI_HUB_RUN_IMAGE" && docker tag "$MULTI_HUB_RUN_IMAGE" "$MULTI_IMAGE" \
-        || echo -e "  ${YELLOW}!${NC} pull ${MULTI_HUB_RUN_IMAGE} impossible - repli sur la derivation locale"
+# If missing and osmocom-nitb is missing too, pull the LATEST GHCR base
+# (published by .github/workflows/docker.yml), tag it osmocom-nitb, then derive
+# osmocom-run below. Docker Hub (norf_gsm) is NEVER pulled.
+: "${MULTI_GHCR_IMAGE:=ghcr.io/bbaranoff/osmo-operator/osmocom-nitb:latest}"
+case "$MULTI_GHCR_IMAGE" in *norf_gsm*) MULTI_GHCR_IMAGE="ghcr.io/bbaranoff/osmo-operator/osmocom-nitb:latest" ;; esac
+if [ "$ACTION" != align ] && ! docker image inspect "$MULTI_IMAGE" >/dev/null 2>&1 \
+   && ! docker image inspect osmocom-nitb >/dev/null 2>&1; then
+    echo -e "  ${CYAN}→${NC} image '$MULTI_IMAGE' absente : docker pull ${MULTI_GHCR_IMAGE}"
+    docker pull "$MULTI_GHCR_IMAGE" && docker tag "$MULTI_GHCR_IMAGE" osmocom-nitb \
+        || echo -e "  ${YELLOW}!${NC} pull ${MULTI_GHCR_IMAGE} impossible"
 fi
 if [ "$ACTION" != align ] && ! docker image inspect "$MULTI_IMAGE" >/dev/null 2>&1; then
     if docker image inspect osmocom-nitb >/dev/null 2>&1; then

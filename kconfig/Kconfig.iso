@@ -104,10 +104,10 @@ choice
 	  L'image osmocom-nitb dont l'ISO est tiree.
 
 config ISO_SOURCE_PULL
-	bool "Tiree (Docker Hub, puis GHCR), build.sh si rien ne repond"
+	bool "Tiree (GHCR), build.sh si rien ne repond"
 	help
-	  Le defaut en amd64 : bastienbaranoff/norf_gsm:latest, puis
-	  ghcr.io/<depot>/osmocom-nitb:base-<empreinte>, puis :latest ;
+	  Le defaut en amd64 : ghcr.io/<depot>/osmocom-nitb:base-<empreinte>,
+	  puis :latest (Docker Hub n'est jamais tire) ;
 	  build.sh en repli (1h23).
 
 config ISO_SOURCE_PULL_STRICT

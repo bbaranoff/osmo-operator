@@ -904,7 +904,7 @@ squashfs zstd -19 --> hybrid xorriso ISO + signed shim/grub (or arm64 SD image)
   `ghcr.io/<repo>/osmocom-nitb:base-<fingerprint>` (the fingerprint is the sha256 of the
   tracked files in Dockerfile, packaging, configs, scripts, services, helpers, tools,
   patches: when it matches, the published image was built from exactly this tree), then the
-  repo's `:latest`, then the Docker Hub image. `build.sh` runs only if none responds, or with
+  repo's `:latest` (Docker Hub is never pulled). `build.sh` runs only if none responds, or with
   `--build-docker`.
 - **The repository burned into the ISO is a clone of the `main` branch on GitHub**, not the
   local tree: push before burning. To burn the local tree,

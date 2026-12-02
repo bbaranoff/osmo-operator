@@ -12,7 +12,7 @@
 #                docker compose build stp           Dockerfile.stp  osmocom-stp
 #            They are named on the command line: no need to enable the
 #            profile. `run` starts from the osmocom-nitb image ALREADY built
-#            (or pulled from the hub: docker pull bastienbaranoff/norf_gsm);
+#            (or pulled from GHCR: docker pull ghcr.io/bbaranoff/osmo-operator/osmocom-nitb:latest);
 #            it is deliberately not declared as additional_context, otherwise
 #            compose would rebuild it every time.
 #

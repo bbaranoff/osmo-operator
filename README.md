@@ -22,7 +22,7 @@ arm64 SD images (Raspberry Pi 4, Orange Pi 5 family), Docker image. Illustrated 
 | Boot a ready-made live image (fastest, nothing to build) | [iso](doc/README-iso.md) · [latest release](https://github.com/bbaranoff/osmo-operator/releases/latest) · [illustrated guide (RPubs)](https://rpubs.com/bbaranoff/iso-latest) |
 | Pick a mode and run it | [Modes](#modes) below · the **?** of the dock (`osmo-info`) · [lancer-les-modes.ipynb](wiki/lancer-les-modes.ipynb) |
 | Install on Ubuntu 24.04 without Docker | [native](doc/README-native.md) · [installer-osmo-jusquau-dsp.ipynb](wiki/installer-osmo-jusquau-dsp.ipynb) |
-| Run in Docker, or build the images | [docker](doc/README-docker.md) · `docker pull bastienbaranoff/norf_gsm` (amd64) |
+| Run in Docker, or build the images | [docker](doc/README-docker.md) · `docker pull ghcr.io/bbaranoff/osmo-operator/osmocom-nitb:latest` (amd64) |
 | Run on a Raspberry Pi 4 / Orange Pi 5 (arm64 SD images, 2G only) | [arm](doc/README-arm.md) · [latest release](https://github.com/bbaranoff/osmo-operator/releases/latest) |
 | Study the real C54x DSP on the mask ROM | [dsp](doc/README-dsp.md) |
 | Run the original TI firmware (C139, Magnetite) | [magnetite](doc/magnetite.md) |
@@ -154,7 +154,7 @@ What is not in the ISO installs with `sudo ./addition.sh` (a checklist window, o
 - **arm64 SD images** built by the official armbian/build framework, one per board: Raspberry Pi 4 and Orange Pi 5,
   5B, 5 Plus, 5 Pro, 5 Max, 5 Ultra. They carry 2G/EDGE in full, but no 4G.
 - **CI**: the ISO starts from the GHCR base image of its own commit when one is published. Otherwise it falls
-  back to Docker Hub, with a warning, or compiles.
+  back to the latest GHCR image, with a warning, or compiles.
 
 | Constellation: the air of the bench | osmo-iso: build an image from a window |
 |---|---|
@@ -267,7 +267,7 @@ OSMO_DOCKER_STORAGE_DIR=/home/<you>/docker-data OSMO_ISO_WORK=/home/<you>/iso-bu
 - **`OSMO_ISO_WORK`**: where the work files go (default `/var/tmp`, in RAM here).
 - **`--output`**: where the ISO goes (default: this repository, in RAM here; a full path is accepted).
 - **The base image comes from GitHub** (GHCR: the image of the commit's fingerprint, then `:latest`). Docker Hub is
-  no longer tried by default; `OSMO_ISO_PULL_IMAGE=bastienbaranoff/norf_gsm:latest` puts it back first.
+  never pulled (a `norf_gsm` reference is replaced by the GHCR `:latest`).
 - **The postmarketOS VM image** (~2 GB) is embedded in the desktop ISO only: `--no-pmos` leaves it out, `--pmos`
   adds it to another variant. Our Alpine package (network_monitoring, the latest GitHub release) is injected in
   every case and installed in the VM at its first start.
