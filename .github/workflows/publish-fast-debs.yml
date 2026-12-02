@@ -72,13 +72,19 @@ jobs:
         if: inputs.source != 'ghcr'
         uses: docker/setup-buildx-action@v4
 
+      # GHCR coupe parfois la connexion (« Get https://ghcr.io/v2/: EOF », au
+      # login comme au pull - runs du 2 decembre) : on reessaie au lieu d echouer.
       - name: Log in to GHCR
         if: inputs.source == 'ghcr'
-        uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for i in 1 2 3 4 5; do
+            echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin && exit 0
+            echo "::warning::login GHCR rate (essai $i/5), nouvel essai dans $((i * 15)) s"
+            sleep $((i * 15))
+          done
+          exit 1
 
       - name: Les .deb de la derniere image Docker (GHCR)
         if: inputs.source == 'ghcr'
@@ -86,7 +92,13 @@ jobs:
           set -euo pipefail
           IMG="${{ inputs.image }}"
           [ -n "$IMG" ] || IMG="ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')/osmocom-nitb:latest"
-          docker pull "$IMG"
+          ok=0
+          for i in 1 2 3 4 5; do
+            if docker pull "$IMG"; then ok=1; break; fi
+            echo "::warning::pull de $IMG rate (essai $i/5), nouvel essai dans $((i * 20)) s"
+            sleep $((i * 20))
+          done
+          [ "$ok" = 1 ] || { echo "::error::pull de $IMG impossible apres 5 essais"; exit 1; }
           DIGEST="$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMG")"
           echo "::notice::.deb pris dans $DIGEST (cree $(docker image inspect --format '{{.Created}}' "$IMG"))"
           sudo mkdir -p "$OSMO_DEB_CACHE"
