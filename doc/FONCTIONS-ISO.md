@@ -1009,23 +1009,6 @@ session), snapd.service, systemd-time-wait-sync.
 
 ---
 
-## Incohérences relevées dans ce catalogue
-
-**Corrigées le 2026-12-02** :
-- `dpkg force-unsafe-io` : retiré avant le squashfs (`im/90-iso.sh`), donc
-  plus présent sur le live ni sur la machine installée.
-- `im/82-arm-natif.sh` et `im/92-rpi-image.sh` : supprimés (`--arm` passe
-  par Armbian) ; `doc/README-arm.md`, `wiki/ISO.md` et les commentaires sont
-  remis d'accord.
-- Commentaire de `--all` : aligné sur le code (le défaut construit déjà les
-  quatre ISO).
-- L'en-tête et l'aide `--onglet` d'osmo-gtk listent les 18 onglets.
-- L'en-tête de `osmo-supplements-firstboot.sh` cite
-  `netinstall-options.conf`.
-- Compte `bureau` : verrouillé comme `user` (GDM l'ouvre tout seul).
-- Debconf Wireshark : `setuid false` partout.
-- `ENCRYPTION` : `lib/gabarits.sh` dit `a5 1` comme le reste.
-
 **Restent, car ce sont des choix** :
 - La branche `-security` d'apt passe par le miroir mesuré (choix documenté
   dans `packaging/apt-fast-install.sh`).
