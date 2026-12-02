@@ -65,7 +65,7 @@ pmos_layout() {
     for f in osmo-pmos.sh osmo-pmos-qemu.sh osmo-pmos-setup.sh osmo-pmos-build.sh osmo-phonesim-banc.py at-cmd.py; do
         [ -f "$REPO/tools/$f" ] && install -m755 "$REPO/tools/$f" "$PM/bin/$f"
     done
-    for f in pmbootstrap-osmo-bench-qemu.patch pmaports-linux-postmarketos-stable-ppp.patch; do
+    for f in pmbootstrap-osmo-bench-qemu.patch pmaports-linux-postmarketos-stable-ppp.patch linux-objtool-sigaltstack.patch; do
         [ -f "$REPO/patches/$f" ] && install -m644 "$REPO/patches/$f" "$PM/patches/$f"
     done
     [ -f "$REPO/configs/pmos/pmbootstrap_v3.cfg" ] && install -m644 "$REPO/configs/pmos/pmbootstrap_v3.cfg" "$PM/pmbootstrap_v3.cfg"

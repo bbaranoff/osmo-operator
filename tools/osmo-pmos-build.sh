@@ -256,6 +256,40 @@ PY
         ok "config noyau : PPP=m, PPP_ASYNC=m (sauvegarde : $KCFG.avant-ppp)"
     fi
 fi
+# OBJTOOL ON INTEL AMX CPUs (2 December 2026). objtool gives its signal stack
+# SIGSTKSZ bytes - a fixed constant under musl, below the minimum the kernel
+# demands where the XSAVE area is large: « sigaltstack failed: Out of memory »,
+# the kernel build dies after a few minutes - or not, depending on the CPU of
+# the machine (one GitHub runner out of two). patches/linux-objtool-sigaltstack.patch
+# reserves at least 64 KiB; it joins the kernel package's source= (applied by
+# default_prepare) with its sha512. Idempotent.
+_otp=""
+for _p in "$KD/linux-objtool-sigaltstack.patch" "$PM/patches/linux-objtool-sigaltstack.patch"; do
+    [ -f "$_p" ] && { _otp="$_p"; break; }
+done
+if [ -n "$_otp" ]; then
+    _otn=0900-osmo-objtool-sigaltstack.patch
+    cp -f "$_otp" "$(dirname "$KCFG")/$_otn"
+    python3 - "$(dirname "$KCFG")/APKBUILD" "$_otn" "$(sha512sum "$_otp" | cut -d' ' -f1)" <<'PY' || die "APKBUILD : patch objtool non ajoute"
+import re, sys
+p, name, s512 = sys.argv[1:]
+t = open(p).read()
+if not re.search(r"^\s*%s$" % re.escape(name), t, re.M):
+    t = t.replace('source="\n', 'source="\n\t%s\n' % name, 1)
+line = "%s  %s" % (s512, name)
+if re.search(r"^[0-9a-f]{128}  %s$" % re.escape(name), t, re.M):
+    t = re.sub(r"^[0-9a-f]{128}  %s$" % re.escape(name), line, t, flags=re.M)
+else:
+    t = t.replace('sha512sums="\n', 'sha512sums="\n%s\n' % line, 1)
+if name not in t.split('sha512sums=')[0] or line not in t:
+    sys.exit("source= ou sha512sums= introuvable")
+open(p, "w").write(t)
+PY
+    ok "patch objtool (pile de signal >= 64 Kio, CPU Intel AMX) dans le paquet noyau"
+else
+    warn "patch objtool absent ($PM/patches/linux-objtool-sigaltstack.patch) : le build du noyau peut mourir sur « sigaltstack failed » selon le CPU"
+fi
+
 # The checksum: abuild checks the sha512 of each source file, and the modified
 # config no longer has the one of the APKBUILD ("FAILED, Use 'abuild
 # checksum'"). It is always updated, it costs nothing.

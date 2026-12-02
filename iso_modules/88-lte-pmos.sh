@@ -88,7 +88,7 @@ install -m644 "$DIR"/configs/open5gs/*.yaml "$DIR"/configs/open5gs/*.json "$_rt/
 # freeDiameter .conf files come from the repo (the Open5GS .deb has none).
 [ -d "$DIR/configs/open5gs/freeDiameter" ] && cp -a "$DIR/configs/open5gs/freeDiameter" "$_rt/configs/open5gs/"
 install -m644 "$DIR"/configs/pmos/* "$_rt/configs/pmos/"
-for _f in pmbootstrap-osmo-bench-qemu.patch pmaports-linux-postmarketos-stable-ppp.patch; do
+for _f in pmbootstrap-osmo-bench-qemu.patch pmaports-linux-postmarketos-stable-ppp.patch linux-objtool-sigaltstack.patch; do
     [ -f "$DIR/patches/$_f" ] && install -m644 "$DIR/patches/$_f" "$_rt/patches/"
 done
 for _f in build-pmos-kernel-deb.sh snapshot-lte-debs.sh osmo-deb.sh; do

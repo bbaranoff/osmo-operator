@@ -1,0 +1,24 @@
+--- a/tools/objtool/signal.c
++++ b/tools/objtool/signal.c
+@@ -106,12 +106,19 @@
+ 	if (read_stack_limit())
+ 		return -1;
+ 
+-	ss.ss_sp = malloc(SIGSTKSZ);
++	/*
++	 * SIGSTKSZ is a fixed constant under musl, smaller than the minimum
++	 * the kernel demands on CPUs with a large XSAVE area (Intel AMX):
++	 * sigaltstack() then fails with ENOMEM. Reserve at least 64 KiB.
++	 */
++	size_t stksz = SIGSTKSZ < 65536 ? 65536 : SIGSTKSZ;
++
++	ss.ss_sp = malloc(stksz);
+ 	if (!ss.ss_sp) {
+ 		ERROR_GLIBC("malloc");
+ 		return -1;
+ 	}
+-	ss.ss_size = SIGSTKSZ;
++	ss.ss_size = stksz;
+ 	ss.ss_flags = 0;
+ 
+ 	if (sigaltstack(&ss, NULL) == -1) {
