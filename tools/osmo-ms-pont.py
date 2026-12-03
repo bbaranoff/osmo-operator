@@ -1881,7 +1881,21 @@ class Fenetre(Gtk.Window):
         Gtk.StyleContext.add_provider_for_screen(self.get_screen(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         racine = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         racine.set_border_width(8)
-        self.add(racine)
+        # [2026-12-03] THE WHOLE CONTENT IN A SCROLLED AREA. The minimum size of the pages (about
+        # 1600 x 810, more with a wide page) exceeded a scaled or small screen: the window manager
+        # then refuses to maximise (the square left of the cross did nothing) and the window ran
+        # off the screen. With the scrolled area the window has no minimum of its own: it maximises
+        # and tiles on any screen, and bars only appear when it is smaller than its content.
+        cadre = Gtk.ScrolledWindow()
+        cadre.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        cadre.add(racine)
+        self.add(cadre)
+        ecran = Gdk.Screen.get_default()
+        if ecran is not None:
+            mon = ecran.get_display().get_primary_monitor() or ecran.get_display().get_monitor(0)
+            if mon is not None:
+                z = mon.get_workarea()
+                self.set_default_size(min(1280, z.width), min(820, z.height))
 
         # the chain: buttons + one state per step
         haut = Gtk.Box(spacing=8)

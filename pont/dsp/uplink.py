@@ -81,15 +81,31 @@ UL_TN_DEFAUT = int(os.environ["PONT_UL_TN_DEFAUT"]) if os.environ.get("PONT_UL_T
 
 
 class RomTxRing:
-    """Reader of calypso_tx_rom: (seq, fn, type, tsc, bits[148]) in write order."""
-    def __init__(self):
+    """Reader of calypso_tx_rom: (seq, fn, type, tsc, bits[148]) in write order.
+    depuis_la_fin: what was in the ring before our first read is skipped (annex rings)."""
+    def __init__(self, chemin=None, depuis_la_fin=False):
         self.fd = None
         self.seq = 0            # last seq consumed
+        self.chemin = chemin or SB_TX_ROM
+        self.sauter = depuis_la_fin
+        self.annexe = depuis_la_fin
+        self._vu = 0.0
 
     def nouveaux(self):
         try:
+            if self.fd is not None and self.annexe and time.monotonic() - self._vu > 0.5:
+                # the instance restarted: run.sh recreated the ring (new inode), the fd kept here
+                # would read the deleted file for ever
+                self._vu = time.monotonic()
+                try:
+                    if os.stat(self.chemin).st_ino != os.fstat(self.fd).st_ino:
+                        os.close(self.fd)
+                        self.fd = None
+                        self.seq = 0
+                except OSError:
+                    pass
             if self.fd is None:
-                self.fd = os.open(SB_TX_ROM, os.O_RDONLY)
+                self.fd = os.open(self.chemin, os.O_RDONLY)
             hdr = os.pread(self.fd, 8, 0)
         except OSError:
             if self.fd is not None:
@@ -99,6 +115,10 @@ class RomTxRing:
         if len(hdr) < 8:
             return []
         w, n = struct.unpack("<II", hdr)
+        if self.sauter:
+            self.sauter = False
+            self.seq = w
+            return []
         if w < self.seq:
             # The ROM producer restarted with a new sequence on the same ring.
             self.seq = 0
@@ -325,6 +345,17 @@ class UplinkDsp(Uplink):
         if not UL_RAW:
             return Uplink.run(self)
         ring = RomTxRing()
+        # ANNEX RINGS (PONT_UL_ANNEXES, paths separated by spaces): the uplink of OTHER Calypso
+        # instances listening to the cell through the downlink copy (PONT_DSP_COPIES), e.g. the lone
+        # firmware of instance 4 (Magnetite). Their bursts are multiplexed towards the BTS at their
+        # fn: RACH on TS0, normal bursts on PONT_UL_ANNEXES_TN (0: the SDCCH/4 of TS0). Nothing of
+        # the bridge's own dedicated state (IMM ASS reference, TCH, A5) follows them.
+        annexes = [(c, RomTxRing(c, depuis_la_fin=True)) for c in os.environ.get("PONT_UL_ANNEXES", "").split()
+                   if c != SB_TX_ROM]
+        annexes_tn = int(os.environ.get("PONT_UL_ANNEXES_TN", "0") or 0)
+        annexes_n = {}
+        annexes_vu = {}
+        from .. import downlink as dl_annexe
         n = {0: 0, 1: 0, 2: 0}
         attente = collections.deque()
         perdus = 0
@@ -470,4 +501,23 @@ class UplinkDsp(Uplink):
                     attente.append((seq, fn, typ, tsc, bits, a5, time.monotonic()))
                     continue
                 envoyer(seq, fn, typ, tsc, bits, tn, a5)
+            for chemin, annexe in annexes:
+                for seq, fn, typ, tsc, bits, a5 in annexe.nouveaux():
+                    rep = os.path.dirname(chemin)
+                    if typ == 1:
+                        tn = 0
+                        ra = gsm.rach_ra(bits, self.cfg.bsic)
+                        if ra is not None:
+                            dl_annexe.noter_rach_annexe(ra, rep)
+                    else:
+                        tn = dl_annexe.annexe_tn.get(rep, annexes_tn)
+                        annexes_vu[rep] = time.monotonic()
+                    self.tx_rom.trx.send_ul(tn, (fn + UL_RAW_DECAL) % gsm.HYPERFRAME, list(bits), False)
+                    k = annexes_n[chemin] = annexes_n.get(chemin, 0) + 1
+                    if k <= 5 or k % 1000 == 0:
+                        log.info("anneau annexe %s : burst #%d %s fn=%u TS%d (%d emis)", chemin, seq,
+                                 "RACH" if typ == 1 else "NB", fn, tn, k)
+            for rep in [r for r, t in annexes_vu.items() if time.monotonic() - t > 3.0]:
+                del annexes_vu[rep]          # no SACCH for 3 s: the instance left its channel
+                dl_annexe.liberer_annexe(rep)
             time.sleep(POLL)

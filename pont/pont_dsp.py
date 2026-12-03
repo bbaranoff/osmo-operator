@@ -25,6 +25,10 @@ os.environ.setdefault("PONT_KC_RETENTION", "1")
 # 6790: the air of tools/osmo-ms-pont.py (constellation, eye, TDMA grid),
 # so that the window shows the bench launched by start.sh / launch.sh too.
 os.environ.setdefault("PONT_DSP_COPIES", "6762 6790")
+# The uplink of that instance 4 (a lone firmware camping on the cell through the copy, e.g.
+# Magnetite) is multiplexed towards the BTS (pont/dsp/uplink.py, annex rings). PONT_UL_ANNEXES=
+# (empty) cuts it.
+os.environ.setdefault("PONT_UL_ANNEXES", "/dev/shm/calypso4/calypso_tx_rom")
 
 sys.path[0] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 from pont.dsp import main

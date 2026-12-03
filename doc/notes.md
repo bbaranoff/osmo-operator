@@ -222,3 +222,51 @@ Ces trois points touchent `/opt/GSM/qosmo` et `/opt/GSM/c54x_exe`, deux autres d
 - osmo-egprs-web (autre dépôt) : `bb1`…`bb8` = 4247…4947, `bbs` = 4248 (MS du side-car).
 - Paquet Network Monitor : source 0.11.2, `dist/` encore 0.11.1 — pas reconstruit
   (chroot pmbootstrap sur la racine en RAM pleine, abuild absent).
+
+### 3 décembre : bugs trouvés et corrections (journal)
+
+**Le dump DSP comme banc d'essai.** `compal_dsp_dump` (osmocom-bb) lancé dans l'émulation, sortie
+comparée à la vraie ROM (`c54x_exe/rom/calypso_dsp.txt`) : le firmware teste toute la chaîne
+(chargeur, API RAM, cœur C54x, UART) et la ROM sert de référence exacte. Outil :
+`tools/dsp-dump-diff.py <osmocon.log> [calypso_dsp.txt]`. Quatre défauts sortis de ce seul essai :
+
+| # | Symptôme | Cause | Correction |
+|---|---|---|---|
+| 1 | chaque bloc du dump = 1 mot juste puis du vieux contenu d'API RAM | `RPTB` dont la dernière instruction est un `CALL` : le cœur ne rebouclait pas (le `RET` revient sur REA+1 hors séquence) ; c'est la boucle de lecture de `bl_stage3.S` | qosmo `calypso_c54x.c` : l'adresse de retour empilée (REA+1) devient RSA et BRC décompte (`CALYPSO_RPTB_CALL_FIN=0` pour l'ancien comportement) |
+| 2 | la DROM sortait de la ROM programme (des opcodes à la place de coefficients) ; la lecture « data » écrivait l'API RAM dans la mémoire | `BC X,tc` décidé sur `A == 0` quand il ne suit pas un `CMPM`/`BITF`, et `BCD X,tc` sautant sans ses deux instructions de retard | qosmo `c54x_exec.c` : `CALYPSO_C54X_BC_TC=1` (vrai TC sur tous les `BC`), avec `CALYPSO_C54X_BCD_TC=1` déjà existant |
+| 3 | six mots faux par bloc (0x0980) aux mots 12..14 des pages R | le modèle de puissance remplace toute écriture du DSP dans `a_pm`/`D_PM`, même quand ce n'est pas le L1 de la ROM qui écrit | qosmo `c54x_mem.c` : seulement une fois le L1 de la ROM démarré (un `IDLE` exécuté depuis le reset) |
+| 4 | le dump s'arrêtait après ~3 blocs (sortie tronquée, « 6>i ») | l'UART émulé écrivait sans attendre : pty plein = octets perdus (le `delay_ms` du firmware est bien plus court qu'en vrai) | qosmo `calypso_uart.c` : écriture bloquante (`CALYPSO_UART_TX_BLOQUANT=0` pour revenir) |
+
+**Profil par défaut = DSP fidèle + vocodeur ROM.** Les réglages de fidélité du cœur
+(`CALYPSO_C54X_BC_TC`, `BCD_TC`, `BCD_CARRY`, `BCTC_NORM`, `BCTC_COMBO`, `OVM_LOGIQUE`, `CALYPSO_MAC`,
+`CALYPSO_NORM_TC=0`) n'étaient posés que par `start-native.sh` : un firmware seul ou un `run.sh`
+à la main tournait sur un cœur moins fidèle. Ils sont maintenant les défauts de `c54x_exe/run.sh`,
+avec `BANC_VOCODEUR=rom`, `CALYPSO_VSP=1`, `PONT_UL_RAW_TCH=1` (sauf `FIRMWARE_APP`).
+Vérifié sur le banc avec `tests/banc-max.sh --dsp` : camp, attache, SMS MO/MT, USSD, appel et voix (ton 994 Hz retrouvé) passent.
+
+**Magnetite lancé seul à côté du banc (BTS classique) : pas de réseau.** Quatre causes, dans l'ordre :
+
+1. BSP sans mode flux (`CALYPSO_BSP_STREAM=1`, posé seulement pour le banc) : FB trouvée, SB
+   toujours en CRC faux. → posé par `tools/osmo-firmware-seul.sh` pour une image flash.
+2. Montant jamais relayé : le pont ne lisait que l'anneau `calypso_tx_rom` de l'instance 1. →
+   « anneaux annexes » (`PONT_UL_ANNEXES`, défaut `/dev/shm/calypso4/calypso_tx_rom`) : RACH sur TS0,
+   bursts normaux sur le créneau donné par l'IMMEDIATE ASSIGNMENT qui répond à un RACH de l'annexe
+   (écrit aussi dans SON `calypso_dcch_cfg`). L'anneau est rouvert quand l'instance redémarre.
+3. SIM par défaut (IMSI 00101000000001, sans Ki au HLR) : LOCATION UPDATING REJECT, « Network
+   forbidden », et un abonné fantôme 27686 créé à la volée. → SIM de la MS#2
+   (`mobile_faketrx*.cfg`, numéro 100102) ; `OSMO_FW_SIM_CFG` pour une autre.
+4. L'ancien lanceur (`scripts/magnetite-c139.sh`, sans DSP) n'a jamais de réseau avec une BTS
+   classique : ne plus s'en servir depuis la fenêtre.
+
+**Firmware seul et banc sur les mêmes cœurs.** Le firmware seul héritait du temps réel (FIFO) sur
+les cœurs réservés au DSP et au QEMU du banc : le mobile du banc perdait la cellule. Il tourne
+maintenant sans temps réel sur un cœur du groupe réseau (`OSMO_FW_CPUS` pour choisir).
+
+**« TOA AVG is not 16 qbits (got 20) » / « BURST ID 2!=1 ».** Marge du burst normal dans sa fenêtre
+(`CALYPSO_BSP_NB_MARGE`) : 3 → la ROM mesure TOA 5 (20 qbits), le L1 osmocom corrige sans fin ;
+2 → TOA 4 (16 qbits), plus de message. Les « BURST ID 2!=1 » vus ensuite ne viennent pas de la
+marge : mesuré à 0 avec la marge à 2 quand aucun firmware seul ne tourne ; ils sont apparus avec
+des firmwares seuls en plus sur la machine (charge). À revoir si ça revient.
+
+**osmo-gtk.** Le contenu est dans une zone défilante : la fenêtre n'a plus de taille minimale
+(1600 × 810 avant), donc le bouton « agrandir » marche sur un écran petit ou mis à l'échelle.

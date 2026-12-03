@@ -14,14 +14,15 @@ DCCH_TTL = 0.1
 DCCH_RELEASED = 0xFF
 
 
-def ecrire_dcch(kind, ss, chan_nr):
+def ecrire_dcch(kind, ss, chan_nr, chemin=None):
     """calypso_dcch_cfg written by the bridge, in the QEMU tap format (calypso_dcch_tap.c):
     seq(4) kind(1) ss(1) tn(1) chan_nr(1), 16 bytes. The TI firmware (Magnetite) has no tap:
     without this announcement, montant.c never arms an SDCCH outside TS0 (SDCCH/8 on TS1).
     seq restarts above the one in the file."""
+    chemin = chemin or DCCH_CFG      # an annex instance: /dev/shm/calypsoN/calypso_dcch_cfg
     seq = 0
     try:
-        with open(DCCH_CFG, "rb") as f:
+        with open(chemin, "rb") as f:
             b = f.read(4)
             if len(b) == 4:
                 seq = struct.unpack("<I", b)[0]
@@ -30,7 +31,7 @@ def ecrire_dcch(kind, ss, chan_nr):
     b = struct.pack("<IBBBB", (seq + 1) & 0xFFFFFFFF, kind & 0xFF, ss & 7, chan_nr & 7, chan_nr & 0xFF) + bytes(8)
     # IN PLACE, no os.replace: montant.c and pont/state.py keep the file open (pread on their fd),
     # a new inode would never be read again.
-    fd = os.open(DCCH_CFG, os.O_WRONLY | os.O_CREAT, 0o666)
+    fd = os.open(chemin, os.O_WRONLY | os.O_CREAT, 0o666)
     try:
         os.pwrite(fd, b, 0)
     finally:

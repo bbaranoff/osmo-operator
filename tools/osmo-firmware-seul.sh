@@ -216,6 +216,23 @@ demarrer() {
     dire "$modele $fichier : instance $INST, $([ "$air" = 1 ] && echo "sur l air du banc" || echo "sans air.py (BTS classique ou AIR=0)"), ARFCN ${CALYPSO_FAUX_AIR:-${arfcn:-?}}"
     [ -n "$NOTE" ] && dire "attention : $NOTE"
     if [ "$MODE" = flash ]; then
+        # [2026-12-03] THE BSP IN STREAM MODE, as on the bench (start-native.sh --dsp): one TS0 burst
+        # per frame in FN order, the SCH delivered in the SB window of the TI L1. Without it the
+        # firmware found the FB then every SB came out with a wrong CRC ("Searching" for ever).
+        commun+=("CALYPSO_BSP_STREAM=${CALYPSO_BSP_STREAM:-1}")
+        # THE SIM: the TI firmware registers by itself. Without CALYPSO_SIM_CFG the emulated SIM keeps
+        # its default IMSI, without auth data in the HLR: LOCATION UPDATING REJECT, "Network
+        # forbidden" on the screen. It takes the SIM of MS#2 (provisioned in the HLR, not the one of
+        # the bench mobile); OSMO_FW_SIM_CFG=<mobile.cfg> for another one.
+        local sim="${OSMO_FW_SIM_CFG:-}" c
+        if [ -z "$sim" ]; then
+            for c in "${OSMOCOM_HOME:-/root/.osmocom}"/bb/mobile_faketrx*.cfg; do [ -r "$c" ] && { sim="$c"; break; }; done
+        fi
+        if [ -n "$sim" ]; then
+            commun+=("CALYPSO_SIM_CFG=$sim"); dire "SIM : $sim ($(sed -n 's/^ *imsi  *//p' "$sim" | head -1))"
+        else
+            dire "attention : pas de SIM de MS#2 (mobile_faketrx*.cfg), IMSI par defaut inconnu du HLR : inscription refusee"
+        fi
         # the flash image: steps 1 (DSP), 2 (QEMU on the flash), 3 (rvinterf when installed), air
         for e in 1 2 3 $([ "$air" = 1 ] && echo a); do
             run_sh "FIRMWARE_FLASH=$chemin" "${commun[@]}" -- --step "$e" \

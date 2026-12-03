@@ -21,6 +21,59 @@ def noter_rach(ra):
 
 log = logging.getLogger("pont")
 
+# ANNEX INSTANCES (pont/dsp/uplink.py, PONT_UL_ANNEXES): another Calypso camping on the cell through
+# the downlink copy, e.g. the lone Magnetite of instance 4. Its RACHs are noted here with the
+# directory of its shared memory; the IMMEDIATE ASSIGNMENT answering one of them gives its dedicated
+# channel: written in ITS calypso_dcch_cfg (its montant.c and its BSP arm the SDCCH, e.g. SDCCH/8 on
+# TS1) and kept as the timeslot of its uplink normal bursts.
+_annexe_ra = []          # (ra, directory), the last ones
+annexe_tn = {}           # directory -> timeslot of the dedicated channel
+_annexe_retenue = {}     # directory -> time of the IMM ASS kept
+
+
+def noter_rach_annexe(ra, rep):
+    _annexe_ra.append((ra, rep))
+    del _annexe_ra[:-6]
+
+
+def liberer_annexe(rep):
+    from .state import ecrire_dcch, DCCH_RELEASED
+    if annexe_tn.pop(rep, None) is not None:
+        try:
+            ecrire_dcch(DCCH_RELEASED, 0, 0, os.path.join(rep, "calypso_dcch_cfg"))
+        except OSError:
+            pass
+        log.info("instance annexe %s : canal dedie libere (plus de burst montant)", rep)
+
+
+def imm_ass_annexe(l2, fn):
+    if not _annexe_ra or len(l2) < 8 or l2[1] != gsm.RR_PD:
+        return
+    cn = l2[4]
+    if (cn >> 5) == 0b001:
+        kind, ss = 0, (cn >> 3) & 3
+    elif (cn >> 6) == 0b01:
+        kind, ss = 1, (cn >> 3) & 7
+    else:
+        return
+    import time
+    for k, (ra, rep) in enumerate(_annexe_ra):
+        if ra == l2[7]:
+            # the mobile takes the FIRST one and ignores those answering its repeated RACHs
+            if time.monotonic() - _annexe_retenue.get(rep, 0.0) < IMM_ASS_GARDE_S:
+                return
+            _annexe_retenue[rep] = time.monotonic()
+            del _annexe_ra[:]
+            from .state import ecrire_dcch
+            try:
+                ecrire_dcch(kind, ss, cn, os.path.join(rep, "calypso_dcch_cfg"))
+            except OSError as e:
+                log.info("instance annexe %s : calypso_dcch_cfg non ecrit (%s)", rep, e)
+            annexe_tn[rep] = cn & 7
+            log.info("IMMEDIATE ASSIGNMENT (fn=%u) : SDCCH/%d TS%d SS%d pour RA 0x%02x -> instance annexe %s",
+                     fn, 8 if kind else 4, cn & 7, ss, ra, rep)
+            return
+
 TCH_DL_PATH = "/dev/shm/calypso_tch_dl"
 TCH_DL_SLOTS = 16
 TCH_DL_SLOT = 48
@@ -162,6 +215,7 @@ class Downlink:
             self.cipher.release("IMMEDIATE ASSIGNMENT")
             if mt == gsm.RR_IMMEDIATE_ASSIGNMENT:
                 self._imm_ass_dcch(l2, fn0)
+                imm_ass_annexe(l2, fn0)
         if mt in gsm.SI_TYPES:
             self.feed.l2(fn0, gsm.GSMTAP_BCCH, l2, tn)
         elif mt in gsm.CCCH_TYPES:
