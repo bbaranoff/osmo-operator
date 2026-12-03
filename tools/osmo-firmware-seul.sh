@@ -233,6 +233,11 @@ demarrer() {
     [ -n "$ecran" ] && { commun+=("CALYPSO_LCD=$ecran"); dire "ecran du modele : $ecran"; }
     dire "$modele $fichier : instance $INST, $([ "$air" = 1 ] && echo "sur l air du banc" || echo "sans air.py (BTS classique ou AIR=0)"), ARFCN ${CALYPSO_FAUX_AIR:-${arfcn:-?}}"
     [ -n "$NOTE" ] && dire "attention : $NOTE"
+    # THE BSP IN STREAM MODE FOR EVERY FIRMWARE BEHIND THE CLASSIC BTS (no air.py), not only the flash
+    # images: it is in this mode that the BSP keys the bursts by BTS frame and that an SB window
+    # opened one frame early still gets its SCH (qosmo calypso_bsp.c, CALYPSO_BSP_SB_DOUBLE).
+    # Measured with rssi, six presses of "Sync": 3/6 before, 6/6 with both.
+    [ "$air" = 1 ] || [ "$MODE" = flash ] || commun+=("CALYPSO_BSP_STREAM=${CALYPSO_BSP_STREAM:-1}")
     if [ "$MODE" = flash ]; then
         # [2026-12-03] THE BSP IN STREAM MODE, as on the bench (start-native.sh --dsp): one TS0 burst
         # per frame in FN order, the SCH delivered in the SB window of the TI L1. Without it the

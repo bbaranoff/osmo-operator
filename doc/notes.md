@@ -289,3 +289,15 @@ l'inscription de Magnetite reste à constater.
 **Magnetite seul : état.** Avec la SIM de la MS#2 le LOCATION UPDATING arrive au MSC puis est rejeté
 pendant l'authentification (13:49:14) ; les autres essais s'arrêtent au RACH répété (IMM ASS non lu).
 `MS_MAGNETITE=1` est posé par le lanceur pour une image flash (TS0 intact jusqu'au mode dédié).
+
+**rssi : « Sync » une fois sur deux, puis pas de MCC/MNC/LAC (corrigé).** Mesuré avec six appuis sur
+OK : 3/6. Cause : le firmware osmocom place sa fenêtre SB à partir de la FB (`prim_fbsb.c`, `toa - 23`
+appliqué deux fois) ; le TOA de la ROM, 7 trames + 5 bits, devient 6 trames + 1209 bits, soit un
+décalage de 4836 qbits que le banc n'applique pas au burst : une fois sur deux la fenêtre s'ouvre sur
+la trame FCCH, une trame avant le SCH, et tous les SB de l'essai échouent. Les réglages « canned »
+(`PONT_CAN_SB_TOA`…) n'y changent rien et restent vides. Correction, sans rien forger (c'est toujours
+la ROM qui démodule et décode) : qosmo `calypso_bsp.c`, la « seconde chance » (le SCH qui suit le FCCH
+est livré dans cette fenêtre) est active pendant la première synchro, avant le verrou BCCH
+(`CALYPSO_BSP_SB_DOUBLE` : 0 jamais, 1 toujours) ; et `tools/osmo-firmware-seul.sh` pose
+`CALYPSO_BSP_STREAM=1` pour tout firmware derrière la BTS classique. Résultat : 6/6, l'écran affiche
+BSIC 0/7, MCC 1, MNC 01, LAC 0001, cell id 1777. Banc revérifié (`banc-max.sh --dsp` : SMS, USSD, appel, voix).
