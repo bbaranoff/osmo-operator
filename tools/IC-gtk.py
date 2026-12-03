@@ -204,6 +204,7 @@ class Sources:
         self.api = None
         self.loquet = {}                      # key -> (value, time)
         self.fin = False
+        self.actif = False                    # set by the page while it is shown
         threading.Thread(target=self._fil_api, daemon=True).start()
         threading.Thread(target=self._fil_lent, daemon=True).start()
 
@@ -221,6 +222,9 @@ class Sources:
         w = (("api.w_task_d", 0), ("api.w_burst_d", 1), ("api.w_task_u", 2), ("api.w_task_md", 4), ("api.w_task_ra", 7))
         r = (("api.r_task_d", 0), ("api.r_toa", 8), ("api.r_pm", 9), ("api.r_angle", 10), ("api.r_snr", 11), ("api.r_sch", 15))
         while not self.fin:
+            if not self.actif:
+                time.sleep(0.2)
+                continue
             if self.api is None:
                 self._ouvrir_api()
                 if self.api is None:
@@ -280,6 +284,9 @@ class Sources:
 
     def _fil_lent(self):
         while not self.fin:
+            if not self.actif:
+                time.sleep(0.2)
+                continue
             v = self.v
             d = self._lire("calypso_rf_arfcn", 8 + 64 * 12)
             if len(d) >= 20:
@@ -466,6 +473,9 @@ class Schema(Gtk.DrawingArea):
         return pts
 
     def _tic(self):
+        if not self.get_mapped():
+            self.t = time.time()
+            return True
         t = time.time()
         dt, self.t = min(0.1, t - self.t), t
         if self.pause:
@@ -663,13 +673,14 @@ class Schema(Gtk.DrawingArea):
         return False
 
 
-class Fenetre(Gtk.Window):
-    def __init__(self, instance):
-        super().__init__(title="IC - les puces du telephone (instance %d)" % instance)
-        self.set_default_size(1880, 1000)
+class Page(Gtk.Box):
+    """The schematic, its bar and the table of addresses: a widget, for the window below and
+    for the page « Puces » of osmo-gtk. Nothing is read while it is not shown."""
+
+    def __init__(self, instance=1):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.sources = Sources(instance)
-        b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.add(b)
+        b = self
         barre = Gtk.Box(spacing=8)
         barre.set_border_width(6)
         b.pack_start(barre, False, False, 0)
@@ -695,28 +706,33 @@ class Fenetre(Gtk.Window):
             c.set_resizable(True)
             vue.append_column(c)
         d = Gtk.ScrolledWindow()
-        d.set_size_request(470, -1)
+        d.set_size_request(400, -1)
         d.add(vue)
         volet.pack2(d, False, False)
         self.puce = "api"
         self.schema.selection = "api"
-        GLib.timeout_add(300, self._table)
         self.l_aide = Gtk.Label(xalign=0, wrap=True)
         self.l_aide.set_margin_start(10)
         self.l_aide.set_margin_end(10)
         self.l_aide.set_margin_top(6)
         self.l_aide.set_margin_bottom(8)
-        self.l_aide.set_text("Cliquer une puce : ce qu elle fait, et toutes ses adresses a droite. Un registre qui change recoit ses electrons de la "
-                             "puce qui a produit la valeur ; il prend sa nouvelle valeur quand ils arrivent.")
+        self.l_aide.set_text("Cliquer une puce : ce qu elle fait, et toutes ses adresses a droite. Un registre qui change "
+                             "recoit ses electrons de la puce qui a produit la valeur ; il prend sa nouvelle valeur "
+                             "quand ils arrivent.")
         b.pack_start(self.l_aide, False, False, 0)
         GLib.timeout_add(500, self._etat)
-        self.connect("destroy", Gtk.main_quit)
+        GLib.timeout_add(300, self._table)
+        self.connect("map", lambda *_: setattr(self.sources, "actif", True))
+        self.connect("unmap", lambda *_: setattr(self.sources, "actif", False))
 
     def _etat(self):
-        self.l_etat.set_text("%s  ·  %d electrons" % (self.sources.etat, len(self.schema.electrons)))
+        if self.get_mapped():
+            self.l_etat.set_text("%s  ·  %d electrons" % (self.sources.etat, len(self.schema.electrons)))
         return True
 
     def _table(self):
+        if not self.get_mapped():
+            return True
         lignes = table(self.sources, self.puce)
         if len(lignes) != len(self.liste):
             self.liste.clear()
@@ -734,6 +750,14 @@ class Fenetre(Gtk.Window):
         self.l_aide.set_markup("<b>%s</b>%s\n%s" % (GLib.markup_escape_text(titre),
                                                    GLib.markup_escape_text(" - " + sous if sous else ""),
                                                    GLib.markup_escape_text(aide)))
+
+
+class Fenetre(Gtk.Window):
+    def __init__(self, instance):
+        super().__init__(title="IC - les puces du telephone (instance %d)" % instance)
+        self.set_default_size(1880, 1000)
+        self.add(Page(instance))
+        self.connect("destroy", Gtk.main_quit)
 
 
 def main():

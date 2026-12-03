@@ -111,6 +111,10 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from osmo_gtk_nav import NavOnglets, SectionRepliable, section  # noqa: E402
 from osmo_gtk_trames import PageTrames  # noqa: E402
 from osmo_gtk_fft import PageFft  # noqa: E402
+import importlib.util  # noqa: E402
+_ic = importlib.util.spec_from_file_location("ic_gtk", os.path.join(os.path.dirname(os.path.realpath(__file__)), "IC-gtk.py"))
+ic_gtk = importlib.util.module_from_spec(_ic)
+_ic.loader.exec_module(ic_gtk)       # tools/IC-gtk.py: the chips of the phone (page "Puces")
 
 GSM_ROOT = os.environ.get("GSM_ROOT", "/opt/GSM")
 RUN_SH = os.environ.get("RUN_SH", os.path.join(GSM_ROOT, "c54x_exe", "run.sh"))
@@ -1950,6 +1954,8 @@ class Fenetre(Gtk.Window):
         # [2026-12-03] the spectra of the console (its fft / spectres pages), in GTK too
         self.fft = PageFft(self.WEB_URL, lancer_service=self.trames.lancer_service)
         self.onglets.append_page(self.fft, Gtk.Label(label="FFT"))
+        # [2026-12-03] the chips of the phone, their registers and what flows between them
+        self.onglets.append_page(ic_gtk.Page(1), Gtk.Label(label="Puces"))
         for f, t in ((self._onglet_kconfig, "Kconfig"), (self._onglet_tests, "Tests"),
                      (self._onglet_firmware, "Firmware"), (self._onglet_mobile, "Mobile"), (self._onglet_reseau, "Reseau"),
                      (self._onglet_telephones, "Telephones"), (self._onglet_trunk, "Trunk SIP"),
@@ -5208,7 +5214,7 @@ class Fenetre(Gtk.Window):
 def main():
     ap = argparse.ArgumentParser(description="constellation : le banc (demarrage, air I/Q, coeur, mobile L23, installation)")
     ap.add_argument("--demo", action="store_true", help="rafales aleatoires, sans la chaine")
-    ap.add_argument("--onglet", help="onglet ouvert : Air, Core, L23, Journaux, Kconfig, Tests, Firmware, Trames, FFT, Mobile, Reseau, Telephones, Trunk SIP, Notebooks, Wiki, Infos, Installation, Etat, Console web, Network Monitor")
+    ap.add_argument("--onglet", help="onglet ouvert : Air, Core, L23, Journaux, Kconfig, Tests, Firmware, Trames, FFT, Puces, Mobile, Reseau, Telephones, Trunk SIP, Notebooks, Wiki, Infos, Installation, Etat, Console web, Network Monitor")
     a = ap.parse_args()
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     GLib.set_prgname("osmo-ms-pont.py")

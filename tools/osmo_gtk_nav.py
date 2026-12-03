@@ -27,7 +27,7 @@ GROUPES = (
     ("Banc", ("Air", "Etat", "Infos")),
     ("Reseau", ("Core", "Reseau", "Trunk SIP")),
     ("Telephones", ("L23", "Mobile", "Firmware", "Telephones", "Network Monitor")),
-    ("Observer", ("Trames", "FFT", "Journaux")),
+    ("Observer", ("Trames", "FFT", "Puces", "Journaux")),
     ("Construire", ("Kconfig", "Installation", "Tests")),
     ("Documentation", ("Notebooks", "Wiki")),
 )
@@ -46,6 +46,7 @@ RESUMES = {
     "Network Monitor": "l application telephone du banc (sa propre fenetre)",
     "Trames": "les trames du reseau en direct (GSMTAP, SCTP), leur decodage, l etat des cellules",
     "Journaux": "les journaux de la chaine, des demons et de la fenetre",
+    "Puces": "le schema du telephone : chaque puce, ses registres et leurs adresses, les electrons en direct",
     "FFT": "les spectres et waterfalls de l IQ du banc : air reconstruit (MS, BTS), entree du DSP, ecart",
     "Kconfig": "la configuration du demarrage et du noyau",
     "Installation": "les etapes de install.sh et leur etat sur cette machine",
