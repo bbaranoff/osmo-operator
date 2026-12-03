@@ -298,6 +298,34 @@ failed … rll_ready=no » au BSC. `run.sh` n'active le rattrapage (`CALYPSO_BSP
 retombe en retard d'une trentaine de trames toutes les quelques secondes (32 rattrapages en 170 s), et
 le premier LOCATION UPDATING de l'essai a été rejeté avant celui qui passe.
 
+**Magnetite seul : le « forbidden » une fois sur deux.** Capture A + Abis et écoute de l'anneau montant de
+l'instance (blocs déchiffrés hors ligne avec le Kc recalculé du RAND) : le téléphone répétait sa dernière
+trame I (AUTHENTICATION RESPONSE, CIPHERING MODE COMPLETE ou TMSI REALLOCATION COMPLETE selon l'essai)
+sans jamais recevoir d'acquittement, puis le MSC rejetait. Cause : le L1 TI surveille les voisines depuis
+le canal dédié (FB51/SB51, une tâche FB entre deux blocs SDCCH) ; `montant.c` prenait toute tâche FB pour
+une recherche de synchro et rendait TS0 au mobile, descendant coupé. Tant que des tâches montantes sont
+vues, le canal est gardé (`MONTANT_TI_FB_LIBERE=1` : ancien comportement). Résultat : 3 inscriptions sur
+3 en A5/1, un seul IMM ASS, DISC propre. La seconde chance SCH (`CALYPSO_BSP_SB_DOUBLE`) est coupée pour
+`MS_MAGNETITE` (BCCH verrouillé 0 fois avec, 6 et 17 fois sans, sur 150 s).
+
+**Magnetite seul : appel entrant.** État : paging, authentification, chiffrement, SETUP, CALL CONFIRMED,
+ASSIGNMENT COMMAND passent ; en A5/0 l'ASSIGNMENT COMPLETE puis l'ALERTING arrivent (2 essais de suite) ;
+en A5/1 l'ASSIGNMENT COMPLETE est arrivé une fois, le plus souvent Assignment Failure. Corrigé :
+- créneau du TCH : la fenêtre TPU ne le donne pas avec le L1 TI (TS6 lu pour un TCH sur TS3). `montant.c`
+  lit l'ASSIGNMENT COMMAND dans `a_cd`, là où la ROM le livre déchiffré (`MONTANT_TI_ASS=0` pour couper) ;
+- montant : le pont relaie les bursts de l'annexe sur le créneau que son BSP sert (`calypso_bsp_dedie`),
+  plus seulement celui de l'IMM ASS ;
+- vocodeur ROM et port voix coupés pour une image flash seule (`CALYPSO_TI_VOCODEUR_OFF=1`,
+  `CALYPSO_VSP=0`) : le vocodeur consommait tout le budget d'instructions, 40 ms par trame ;
+- plus aucun saut de rattrapage en mode dédié pour le firmware TI : son L1 ne se recale pas sur un canal
+  dédié, après un saut de 150 trames `a_a5fn` valait 141748 pour le burst 141898.
+Reste : sur le TCH le DSP émulé tourne à environ 60 % du temps réel même sans vocodeur (≈ 80 000
+instructions par trame contre 11 000 au repos), le retard croît de ~80 trames/s ; le téléphone rate
+parfois le paging ; l'écran ne montre pas l'appel entrant (pas de décroché au clavier). Pistes écartées :
+verrou de l'IRQ trame (ILR est déjà en front, sans effet) ; arrêt réel du vcpu quand le firmware coupe
+l'horloge ARM (QEMU de 100 % à 8 %, mais plus d'inscription : IMM ASS reçu, jamais de mode dédié).
+`CALYPSO_PONT_ATTENTE_TRACE=<n>` trace les attentes de l1_sync de n essais ou plus.
+
 **rssi : « Sync » une fois sur deux, puis pas de MCC/MNC/LAC (corrigé).** Mesuré avec six appuis sur
 OK : 3/6. Cause : le firmware osmocom place sa fenêtre SB à partir de la FB (`prim_fbsb.c`, `toa - 23`
 appliqué deux fois) ; le TOA de la ROM, 7 trames + 5 bits, devient 6 trames + 1209 bits, soit un

@@ -80,6 +80,29 @@ UL_RAW_DCCH_HOTE = os.environ.get("PONT_UL_RAW_DCCH_HOTE", "0") == "1"
 UL_TN_DEFAUT = int(os.environ["PONT_UL_TN_DEFAUT"]) if os.environ.get("PONT_UL_TN_DEFAUT", "") != "" else None
 
 
+_tn_dedie = {}      # annex directory -> (time of the read, timeslot)
+
+
+def tn_dedie_annexe(rep, defaut):
+    """Timeslot the annex instance itself serves (its calypso_bsp_dedie, "tn=<n> ..."), read at most
+    every 20 ms. The bridge only knows the SDCCH of the IMMEDIATE ASSIGNMENT: the ASSIGNMENT COMMAND
+    of a ciphered annex cannot be read from here (the Kc held is the bench mobile's). The instance
+    reads it in its own DSP (montant.c, a_cd) and arms its BSP on the TCH; its uplink bursts must
+    leave on that timeslot, else the BTS never sees the SABM on the FACCH (Assignment Failure)."""
+    t, tn = _tn_dedie.get(rep, (0.0, 0))
+    now = time.monotonic()
+    if now - t >= 0.02:
+        try:
+            with open(os.path.join(rep, "calypso_bsp_dedie")) as f:
+                txt = f.read(16)
+            if txt.startswith("tn="):          # empty while the BSP rewrites it: the last value stays
+                tn = int(txt[3:].split()[0])
+        except (OSError, ValueError, IndexError):
+            pass
+        _tn_dedie[rep] = (now, tn)
+    return tn if 1 <= tn <= 7 else defaut
+
+
 class RomTxRing:
     """Reader of calypso_tx_rom: (seq, fn, type, tsc, bits[148]) in write order.
     depuis_la_fin: what was in the ring before our first read is skipped (annex rings)."""
@@ -511,6 +534,8 @@ class UplinkDsp(Uplink):
                             dl_annexe.noter_rach_annexe(ra, rep)
                     else:
                         tn = dl_annexe.annexe_tn.get(rep, annexes_tn)
+                        if rep in dl_annexe.annexe_tn:
+                            tn = tn_dedie_annexe(rep, tn)
                         annexes_vu[rep] = time.monotonic()
                     self.tx_rom.trx.send_ul(tn, (fn + UL_RAW_DECAL) % gsm.HYPERFRAME, list(bits), False)
                     k = annexes_n[chemin] = annexes_n.get(chemin, 0) + 1

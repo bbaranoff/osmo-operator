@@ -183,6 +183,8 @@ run_sh() {   # run_sh VAR=value... -- run.sh arguments
         dspcpu="${cn%%,*}"; [ "$dspcpu" = "${OSMO_FW_CPUS:-$autres}" ] && dspcpu=""
         dspcpu="${OSMO_FW_CPU_DSP-$dspcpu}"
         [ -n "$dspcpu" ] && [ -z "${OSMO_FW_CPUS:-}" ] && isol+=("RT_CPUS_DSP=$dspcpu")
+        # OSMO_FW_CPUS_QEMU: its own cpus for QEMU (tests; see the flash mode in demarrer)
+        [ -n "${OSMO_FW_CPUS_QEMU:-}" ] && isol+=("RT_CPUS_QEMU=$OSMO_FW_CPUS_QEMU")
     fi
     env -u FIRMWARE_APP -u FIRMWARE_ELF -u FIRMWARE_BIN -u FIRMWARE_FLASH -u CALYPSO_LCD -u RT_CPUS_DSP -u RT_CPUS_QEMU \
         INSTANCE="$INST" MODE=dsp OSMO_TRX=0 ${isol[@]+"${isol[@]}"} ${vars[@]+"${vars[@]}"} bash "$RUN_SH" "$@"
@@ -257,6 +259,22 @@ demarrer() {
         # SABM seen, "lchan allocation failed ... rll_ready=no". With the catch-up the LOCATION
         # UPDATING goes through (2026-12-03 15:39:55, TMSI allocated).
         [ "$air" = 1 ] || commun+=("CALYPSO_BSP_RATTRAPE=${CALYPSO_BSP_RATTRAPE:-1}")
+        # NO VOCODER, NO VOICE PORT. A lone instance has no audio chain, and behind the classic BTS
+        # nothing slaves the network clock to its DSP: with the ROM vocoder running in the emulated
+        # DSP a TCH frame costs 40 ms (the whole instruction budget, every frame), and the modelled
+        # voice port adds 8000 sample interrupts a second. The instance fell 550 frames behind in
+        # 4 s and the BSC gave up the assignment. The call is signalling only.
+        commun+=("CALYPSO_TI_VOCODEUR_OFF=${CALYPSO_TI_VOCODEUR_OFF:-1}" "CALYPSO_VSP=${CALYPSO_VSP:-0}")
+        # THREE CPUS FOR THE TI FIRMWARE. Its ARM side never idles: QEMU's vcpu thread takes a whole
+        # cpu (96 %), and pinned to one cpu with its I/O thread and next to the DSP on the sibling
+        # hyperthread, the instance ran slower than real time (32 catch-up jumps in 170 s). QEMU on
+        # the two cpus of the core-network pair and the DSP on the last cpu of the bridge's pair:
+        # 4 to 9 jumps. No romload here (flash image), so the two-cpu stall of the osmocom loader
+        # does not apply.
+        if [ -r /run/c54x-isol.env ] && [ -z "${OSMO_FW_CPUS:-}" ]; then
+            export OSMO_FW_CPUS_QEMU="${OSMO_FW_CPUS_QEMU-$(. /run/c54x-isol.env; echo "${ISOL_CPUS_CN:-}")}"
+            export OSMO_FW_CPU_DSP="${OSMO_FW_CPU_DSP-$(. /run/c54x-isol.env; c="${ISOL_CPUS_PONT:-}"; echo "${c##*,}")}"
+        fi
         # THE SIM: the TI firmware registers by itself. Without CALYPSO_SIM_CFG the emulated SIM keeps
         # its default IMSI, without auth data in the HLR: LOCATION UPDATING REJECT, "Network
         # forbidden" on the screen. It takes the SIM of MS#2 (provisioned in the HLR, not the one of
