@@ -412,8 +412,8 @@ export OSMO_DEB_REFRESH
 # cache (osmocom-bb, osmo-gapk, srsran, open5gs, pmbootstrap...). With them
 # --fast compiles nothing. Empty (release without that list): the fixed
 # FAST_DEBS list below, as before. publish-fast-debs.yml writes the three pins.
-FAST_SUMS="30350d00ee58f7a6695e092c0cb3277f610b117fe57ba890edc944f77a1ec088"
-FAST_TAG="debs-05032026"
+FAST_SUMS="431a2d66180c8836dd408eca4121a156ca18b54bb263ee0affb86b1dc1198317"
+FAST_TAG="debs-23032026"
 FAST_URL="https://github.com/bbaranoff/osmo-operator/releases/download/${FAST_TAG}"
 FAST_DEBS=(
     # local name (in the cache)                          sha256
