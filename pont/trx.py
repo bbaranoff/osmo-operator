@@ -7,6 +7,7 @@ import threading
 import time
 
 from . import gsm
+from .demux import Demultiplexeur
 
 log = logging.getLogger("pont")
 
@@ -208,6 +209,38 @@ class Trx:
                            if p.isdigit() and int(p) != cfg.dsp_port]
         self.sk_copies = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) if self.dsp_copies else None
         self.copies_ul = os.environ.get("PONT_DSP_COPIES_UL", "1") != "0"
+        # THE SEED (pont/graine.py): every burst also goes to the air multiplexer, which serves the
+        # other Calypso instances. Set by Graine itself; None = no seed in this bridge.
+        self.graine = None
+        # THE DEMULTIPLEXER (pont/demux.py): everything that enters the bridge is sorted onto eight
+        # lanes, one per timeslot. run_data plugs the outputs of the downlink; send_ul asks it for
+        # the frame of every uplink burst (one burst per frame and per lane).
+        self.demux = Demultiplexeur()
+        stats.demux = self.demux
+
+    def brancher_sorties(self, raccorder):
+        """The outputs of the downlink, on the eight lanes, in the order they are served."""
+        d = self.demux
+        if self.cfg.dsp_port:
+            bsp = ("127.0.0.1", self.cfg.dsp_port)
+            sk = self.sk_data
+            d.brancher("bsp", lambda tn, fn, paquet, bits: sk.sendto(paquet, bsp))
+            if self.dsp_copies:
+                def copies(tn, fn, paquet, bits):
+                    for port in self.dsp_copies:
+                        try:
+                            self.sk_copies.sendto(paquet, ("127.0.0.1", port))
+                        except OSError:
+                            pass
+                d.brancher("copies", copies)
+
+        def graine(tn, fn, paquet, bits):
+            if paquet is not None and self.graine is not None:
+                self.graine.burst(paquet)
+        d.brancher("graine", graine)
+        raccorder(d)                 # the functions of the bridge, lane by lane (Downlink.raccorder)
+        for ligne in d.plan():
+            log.info("demux : %s", ligne)
 
     def run_ctrl(self):
         while True:
@@ -321,7 +354,9 @@ class Trx:
             log.warning("IND CLOCK : la BTS avait %d trames d'avance (pause demandee > %d, limite BTS 50)",
                         avance, CLCK_PAUSE_MAX)
 
-    def run_data(self, on_burst):
+    def run_data(self, raccorder):
+        self.brancher_sorties(raccorder)
+        demux = self.demux.descendant
         while True:
             data, addr = self.sk_data.recvfrom(2000)
             self.bts_data = addr
@@ -350,13 +385,14 @@ class Trx:
                     bits_dsp = self.cipher.apply(bits, fn, False)
                 hdr = bytes([tn & 0x07]) + struct.pack(">L", fn) + bytes([data[5] if len(data) > 5 else 0, 0, 0])
                 paquet = hdr + bytes(1 if b else 0 for b in bits_dsp)
-                self.sk_data.sendto(paquet, ("127.0.0.1", self.cfg.dsp_port))
-                for port in self.dsp_copies:
-                    try:
-                        self.sk_copies.sendto(paquet, ("127.0.0.1", port))
-                    except OSError:
-                        pass
-            on_burst(tn, fn, bits)
+            elif self.graine is not None and self.graine.ecoute():
+                # grgsm setup: no BSP of its own, the packet is built for the air alone
+                paquet = (bytes([tn & 0x07]) + struct.pack(">L", fn)
+                          + bytes([data[5] if len(data) > 5 else 0, 0, 0]) + bytes(1 if b else 0 for b in bits))
+            else:
+                paquet = None
+            # THE DEMULTIPLEXER: to the outputs of lane tn (the BSP, the copies, the seed, the bridge)
+            demux(tn, fn, paquet, bits)
 
     # Decipher the downlink before passing it to the BSP: yes for the gr-gsm
     # shunt, no in the DSP setup (TrxDsp) where the ROM does it itself.
@@ -396,7 +432,10 @@ class Trx:
             return base == plan.sdcch_dl[ss]
         return (fn - (m51 - base)) % 102 == plan.sacch_dl102[ss]
 
-    def send_ul(self, tn, fn, burst, cipher):
+    def send_ul(self, tn, fn, burst, cipher, source=1):
+        """An uplink burst to the BTS. source: 1 the bench mobile, N the instance N of the air."""
+        if not self.demux.montant(tn, fn, source):
+            return                             # another source holds this frame of the lane
         if self.bts_data is None:
             return
         if cipher:
@@ -407,13 +446,16 @@ class Trx:
         # The UPLINK also goes to the copies (PONT_DSP_COPIES), marked 0xA5 at byte 6: the BSP
         # (calypso_bsp.c, CALYPSO_AIR_NIVEAUX) files it separately and only plays it in a window tuned
         # to the uplink frequency (rssi, UL view). PONT_DSP_COPIES_UL=0 disables it.
-        if self.dsp_copies and self.copies_ul:
+        vers_air = self.graine is not None and self.graine.ecoute()
+        if self.copies_ul and (self.dsp_copies or vers_air):
             paquet = bytes([tn & 0x07]) + struct.pack(">L", fn) + bytes([0, 0xA5, 0]) + bytes(1 if b else 0 for b in burst)
             for port in self.dsp_copies:
                 try:
                     self.sk_copies.sendto(paquet, ("127.0.0.1", port))
                 except OSError:
                     pass
+            if vers_air:
+                self.graine.burst(paquet)      # the air gives it to every instance (UL view, rssi)
         if self.record:
             self.record.feed_ul(fn, tn, burst)
 

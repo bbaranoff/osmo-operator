@@ -285,17 +285,32 @@ cmd_hlr() {
         exiger_carte; read -r iccid imsi type <<<"$(carte_identite)"
         [ -n "$imsi" ] || die "IMSI illisible sur la carte"
     fi
-    if hlr_connait "$imsi"; then
-        ok "HLR : l abonne $imsi existe ($HLR_DB / VTY $HLR_VTY_PORT)"
-        return 0
-    fi
+    # --creer, IN TWO STEPS (2026-12-03), each in its own VTY session:
+    #   1. the subscriber: "subscriber imsi I create" (only if the HLR does not know it), then its number;
+    #   2. the key:        "subscriber imsi I update aud2g comp128v1 ki K", ALWAYS, even for a
+    #      subscriber that already exists - one created without its key (or with another one) is
+    #      refused at authentication: "Network forbidden" on the phone.
+    # The key is then read back in the database.
     if [ "$CREER" = 1 ]; then
+        local cree=0 lu
         ki="$(plan_ki)"
         command -v socat >/dev/null 2>&1 || die "socat absent : impossible d ecrire dans le VTY HLR"
-        vty "subscriber imsi $imsi create" "subscriber imsi $imsi update msisdn $(plan_msisdn)" \
-            "subscriber imsi $imsi update aud2g comp128v1 ki $ki" >/dev/null
-        hlr_connait "$imsi" && ok "HLR : abonne $imsi cree (COMP128v1, Ki ${ki:0:8}..., MSISDN $(plan_msisdn))" \
-                           || die "HLR : creation de $imsi echouee (osmo-hlr lance ? VTY $HLR_VTY_PORT ?)"
+        if ! hlr_connait "$imsi"; then
+            vty "subscriber imsi $imsi create" >/dev/null
+            hlr_connait "$imsi" || die "HLR : creation de $imsi echouee (osmo-hlr lance ? VTY $HLR_VTY_PORT ?)"
+            vty "subscriber imsi $imsi update msisdn $(plan_msisdn)" >/dev/null
+            cree=1
+        fi
+        vty "subscriber imsi $imsi update aud2g comp128v1 ki $ki" >/dev/null
+        if [ -r "$HLR_DB" ] && command -v sqlite3 >/dev/null 2>&1; then
+            lu="$(sqlite3 -readonly "$HLR_DB" "select a.ki from subscriber s join auc_2g a on a.subscriber_id=s.id where s.imsi='$imsi';" 2>/dev/null)"
+            [ "${lu,,}" = "${ki,,}" ] || die "HLR : la clef de $imsi n est pas celle du plan (lue : ${lu:-aucune}) - osmo-hlr lance ? VTY $HLR_VTY_PORT ?"
+        fi
+        ok "HLR : abonne $imsi $([ "$cree" = 1 ] && echo cree || echo "deja la"), puis clef mise (COMP128v1, Ki ${ki:0:8}..., MSISDN $(plan_msisdn))"
+        return 0
+    fi
+    if hlr_connait "$imsi"; then
+        ok "HLR : l abonne $imsi existe ($HLR_DB / VTY $HLR_VTY_PORT)"
         return 0
     fi
     if [ "$imsi" = "$(plan_imsi)" ]; then

@@ -268,6 +268,10 @@ demarrer() {
         # voice port adds 8000 sample interrupts a second. The instance fell 550 frames behind in
         # 4 s and the BSC gave up the assignment. The call is signalling only.
         commun+=("CALYPSO_TI_VOCODEUR_OFF=${CALYPSO_TI_VOCODEUR_OFF:-1}" "CALYPSO_VSP=${CALYPSO_VSP:-0}")
+        # [2026-12-03] the TI layer 1 reads DSP_EN back in a loop after setting it: QEMU shows it
+        # at least once (calypso_trx.c tpu_read), else the firmware hangs there now and then
+        # (keypad dead, DSP without frame interrupt)
+        commun+=("CALYPSO_TPU_DSP_EN_RELU=${CALYPSO_TPU_DSP_EN_RELU:-1}")
         # THREE CPUS FOR THE TI FIRMWARE. Its ARM side never idles: QEMU's vcpu thread takes a whole
         # cpu (96 %), and pinned to one cpu with its I/O thread and next to the DSP on the sibling
         # hyperthread, the instance ran slower than real time (32 catch-up jumps in 170 s). QEMU on
@@ -287,11 +291,34 @@ demarrer() {
         fi
         # THE SIM: the TI firmware registers by itself. Without CALYPSO_SIM_CFG the emulated SIM keeps
         # its default IMSI, without auth data in the HLR: LOCATION UPDATING REJECT, "Network
-        # forbidden" on the screen. It takes the SIM of MS#2 (provisioned in the HLR, not the one of
-        # the bench mobile); OSMO_FW_SIM_CFG=<mobile.cfg> for another one.
-        local sim="${OSMO_FW_SIM_CFG:-}" c
+        # forbidden" on the screen.
+        # ONE IDENTITY PER INSTANCE (2026-12-03): until then every lone firmware took the SIM of MS#2,
+        # so Magnetite in instance 2 and Magnetite in instance 4 were the same subscriber
+        # (001010001000002) twice on the cell. Instance N now gets the identity of MS number N of the
+        # bench plan (tools/osmo-sim.sh, tools/osmo-ms-ajouter.sh): IMSI 00101 <op on 4> <N on 6>,
+        # Ki ...dd <N> <op>, number node*100000 + op*100 + N. The file is the template of MS#2
+        # (mobile_faketrx*.cfg: sms-service-center and the rest) with those two lines replaced,
+        # written to /run/osmo-ms/sim-fw-N.cfg, and the subscriber is created in the HLR if it is
+        # not there yet. OSMO_FW_SIM_CFG=<mobile.cfg> for another SIM (nothing is created then).
+        local sim="${OSMO_FW_SIM_CFG:-}" c gab="" op="${OSMO_MS_OP:-1}" imsi_i ki_i
         if [ -z "$sim" ]; then
-            for c in "${OSMOCOM_HOME:-/root/.osmocom}"/bb/mobile_faketrx*.cfg; do [ -r "$c" ] && { sim="$c"; break; }; done
+            for c in "${OSMOCOM_HOME:-/root/.osmocom}"/bb/mobile_faketrx*.cfg; do [ -r "$c" ] && { gab="$c"; break; }; done
+            if [ -n "$gab" ]; then
+                imsi_i="$(printf '00101%04d%06d' "$op" "$INST")"
+                ki_i="$(printf '00 11 22 33 44 55 66 77 88 99 aa bb cc dd %02x %02x' "$INST" "$op")"
+                sim="/run/osmo-ms/sim-fw-$INST.cfg"
+                install -d -m755 /run/osmo-ms
+                sed -e "s|^\([[:space:]]*\)imsi [0-9]*\$|\1imsi $imsi_i|" \
+                    -e "s|^\([[:space:]]*\)ki comp128 .*\$|\1ki comp128 $ki_i|" "$gab" > "$sim"
+                if grep -q "^[[:space:]]*imsi $imsi_i\$" "$sim" && grep -q "^[[:space:]]*ki comp128 $ki_i\$" "$sim"; then
+                    bash "$HERE/osmo-sim.sh" hlr --creer --imsi "$imsi_i" --ms "$INST" --op "$op" 2>&1 | sed 's/^/    /'
+                        [ "${PIPESTATUS[0]}" = 0 ] \
+                        || dire "abonne $imsi_i non cree ou clef (Ki) non mise dans le HLR : le telephone sera refuse par le reseau"
+                else
+                    dire "gabarit inattendu ($gab) : pas de ligne imsi / ki a remplacer, SIM de MS#2 gardee"
+                    sim="$gab"
+                fi
+            fi
         fi
         if [ -n "$sim" ]; then
             commun+=("CALYPSO_SIM_CFG=$sim"); dire "SIM : $sim ($(sed -n 's/^ *imsi  *//p' "$sim" | head -1))"

@@ -2255,13 +2255,19 @@ class Fenetre(Gtk.Window):
         self.l23_l1.set_tooltip_text("QEMU : la cellule du banc, demarre avec --bts. fake_trx : le banc demarre avec --sidecar "
                                      "et FLOTTE_FAKETRX. virtphy : la cellule virtuelle, lancee au besoin.")
         l.pack_start(self.l23_l1, False, False, 0)
+        # [2026-12-03] THE VOCODER, when the layer 1 is QEMU and the program the mobile: the DSP ROM
+        # (voice port of the emulated Calypso) or gapk on the host (osmo-ms-ajouter.sh, 4th argument)
+        self.l23_voc = self._vocodeur_choix(l)
+        self.l23_l1.connect("changed", lambda *_: self._l23_voc_maj())
         l.pack_start(Gtk.Label(label="Programme"), False, False, 6)
         self.l23_app = Gtk.ComboBoxText()
         for i, t in (("mobile", "mobile (un telephone complet)"), ("ccch_scan", "ccch_scan (ecoute du CCCH)"),
                      ("bcch_scan", "bcch_scan (lecture du BCCH)"), ("cell_log", "cell_log (journal des cellules)")):
             self.l23_app.append(i, t)
         self.l23_app.set_active_id("mobile")
+        self.l23_app.connect("changed", lambda *_: self._l23_voc_maj())
         l.pack_start(self.l23_app, False, False, 0)
+        self._l23_voc_maj()
         self.l23_boutons = []
         for lab, tip, f in (("Lancer", "lance la MS avec cette couche 1 et ce programme ; si elle tourne deja, seul ce qui change est refait",
                              lambda: self._l23_commande("lancer")),
@@ -2314,6 +2320,26 @@ class Fenetre(Gtk.Window):
             return port_mobile()
         return 4247 + 100 * (n - 1) if self._l23_prog(n)[0] in ("mobile", "bcch_scan") else 0
 
+    @staticmethod
+    def _vocodeur_choix(boite):
+        """The "Vocodeur" list (rom | gapk), packed in boite."""
+        boite.pack_start(Gtk.Label(label="Vocodeur"), False, False, 6)
+        c = Gtk.ComboBoxText()
+        c.append("rom", "ROM du DSP")
+        c.append("gapk", "gapk (hote)")
+        c.set_active_id("rom")
+        c.set_tooltip_text("qui code la voix d un mobile sur QEMU : la ROM du DSP emule (port voix du Calypso, le defaut) "
+                           "ou gapk sur l hote (le mobile garde son io-handler gapk, port voix ferme)")
+        boite.pack_start(c, False, False, 0)
+        return c
+
+    def _l23_voc_maj(self):
+        """The vocoder only means something for a mobile on a QEMU layer 1."""
+        if getattr(self, "l23_voc", None) is None or getattr(self, "l23_app", None) is None:
+            return
+        self.l23_voc.set_sensitive((self.l23_l1.get_active_id() or "qemu") == "qemu"
+                                   and (self.l23_app.get_active_id() or "mobile") == "mobile")
+
     def l23_lister(self, doux=False):
         """Only what exists: a live L1CTL socket. doux (the timer): nothing is redone when the
         list has not changed, and the chosen instance stays chosen."""
@@ -2338,6 +2364,13 @@ class Fenetre(Gtk.Window):
         apres = avant if avant in ids else ("1" if "1" in ids else ids[0] if ids else None)
         if apres:
             self.l23_inst.set_active_id(apres)
+        jn = getattr(self, "l23_jn", None)
+        if jn is not None:                      # the same instances, by the name of their program
+            jn.remove_all()
+            for i, t in lignes:
+                jn.append(i, "%s (MS %s)" % (t.split(" - ", 1)[1], i))
+            if apres:
+                jn.set_active_id(apres)
         self._l23_gel = False
         if not ids:
             self.l23_l_etat.set_markup('<span foreground="#888888">●</span> aucune MS en marche : demarrer le banc, '
@@ -2346,10 +2379,21 @@ class Fenetre(Gtk.Window):
             self._l23_choisi()
         return False
 
+    def _l23_jn_choisi(self):
+        """The "Journal" list: the tab moves onto the instance of that log."""
+        n = self.l23_jn.get_active_id()
+        if not self._l23_gel and n and n != self.l23_inst.get_active_id():
+            self.l23_inst.set_active_id(n)      # -> _l23_choisi
+
     def _l23_choisi(self):
         """Another instance chosen: the state line, and the log below starts over on it."""
         if self._l23_gel:
             return
+        jn, n = getattr(self, "l23_jn", None), self.l23_inst.get_active_id()
+        if jn is not None and n and jn.get_active_id() != n:
+            self._l23_gel = True
+            jn.set_active_id(n)
+            self._l23_gel = False
         self._l23_etat()
         self.tic_journaux()
 
@@ -2379,7 +2423,8 @@ class Fenetre(Gtk.Window):
         app = self.l23_app.get_active_id() or "mobile"
         seule = 2 <= int(n) <= 5     # the MS this launcher starts and stops itself
         if quoi == "lancer":
-            argv = ["lancer", n, app, self.l23_l1.get_active_id() or "qemu"] if seule else ["changer", n, app]
+            voc = self.l23_voc.get_active_id() or "rom"
+            argv = ["lancer", n, app, self.l23_l1.get_active_id() or "qemu", voc] if seule else ["changer", n, app, voc]
         elif quoi == "liberer":
             argv = ["changer", n, "aucune"]
         elif seule:
@@ -2415,6 +2460,15 @@ class Fenetre(Gtk.Window):
         haut.pack_start(go, False, False, 0)
         haut.pack_start(stop, False, False, 0)
         haut.pack_start(self.l23_etat, False, False, 6)
+        # [2026-12-03] THE LOG SHOWN, one list right above it: "mobile (MS 1)", "ccch_scan (MS 2)"...
+        # It is the "MS" list of the section above (which may be folded) by the name of the program:
+        # picking a line moves the console and the log onto that instance, and each follows the other.
+        self.l23_jn = Gtk.ComboBoxText()
+        self.l23_jn.set_tooltip_text("le journal affiche en bas : celui du programme de couche 2/3 de chaque MS en marche "
+                                     "(mobile, ccch_scan, bcch_scan, cell_log)")
+        self.l23_jn.connect("changed", lambda *_: self._l23_jn_choisi())
+        haut.pack_end(self.l23_jn, False, False, 0)
+        haut.pack_end(Gtk.Label(label="Journal"), False, False, 0)
         p = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
         b.pack_start(p, True, True, 0)
         p.pack1(self._console(self._l23_port, RACCOURCIS_MOBILE), True, False)
@@ -2604,11 +2658,14 @@ class Fenetre(Gtk.Window):
         self.fw_instance = Gtk.ComboBoxText()
         for n in (2, 3, 4, 5, 6):               # [2026-12-03] the instances in order, not 4, 13, 14...
             self.fw_instance.append(str(n), "%d%s" % (n, " (par defaut)" if n == FW_INSTANCE else ""))
+        # [2026-12-03] "new": the first instance nothing runs in (2 to 6). The line is an action, not
+        # a state: picking it moves the list onto that instance, where Lancer starts the firmware.
+        self.fw_instance.append("new", "new (la premiere libre)")
         self.fw_instance.set_active_id(str(FW_INSTANCE))
         self.fw_instance.set_tooltip_text("l instance Calypso ou tourne ce firmware ; plusieurs firmwares seuls = plusieurs instances. "
                                           "2 et 3 sont aussi celles de la MS 2 et du telephone du TS1, 5 et 6 celles des "
-                                          "telephones ajoutes (onglet Mobile) : prendre une instance libre")
-        self.fw_instance.connect("changed", lambda *_: (self._fw_skin_change(), self.fw_etat_lire()))
+                                          "telephones ajoutes (onglet Mobile) : prendre une instance libre, ou « new » qui la choisit")
+        self.fw_instance.connect("changed", lambda *_: self._fw_instance_choisie())
         choix.pack_start(self.fw_instance, False, False, 0)
         self.fw_ecran_proc = None
         self.fw_skin = self._skin_choix(choix, self._fw_skin_change)
@@ -2808,7 +2865,20 @@ class Fenetre(Gtk.Window):
     def _fw_inst(self):
         """The instance chosen in the Firmware box (FW_INSTANCE while the box is not built)."""
         c = getattr(self, "fw_instance", None)
-        return (c.get_active_id() if c is not None else None) or str(FW_INSTANCE)
+        n = c.get_active_id() if c is not None else None
+        return n if n and n.isdigit() else str(FW_INSTANCE)
+
+    def _fw_instance_choisie(self):
+        """The instance list changed. "new" is replaced by the first free instance (no DSP alive
+        in it); when all five run, the list goes back to the default one and says so."""
+        if self.fw_instance.get_active_id() == "new":
+            libres = [n for n in (2, 3, 4, 5, 6) if not self._mo_vivant(n)]
+            self.fw_instance.set_active_id(str(libres[0] if libres else FW_INSTANCE))   # -> here again
+            if not libres and getattr(self, "fw_etat", None) is not None:
+                self.fw_etat.set_markup('<span foreground="#FFB86C">●</span> pas d instance libre : les instances 2 a 6 tournent toutes')
+            return
+        self._fw_skin_change()
+        self.fw_etat_lire()
 
     def _fw_etat_montrer(self, out):
         self._fw_lecture = False
@@ -3059,10 +3129,13 @@ class Fenetre(Gtk.Window):
             self.mo_app.append(i, t)
         self.mo_app.set_active_id("mobile")
         l.pack_start(self.mo_app, False, False, 0)
+        self.mo_voc = self._vocodeur_choix(l)       # these MS are QEMU chains
+        self.mo_app.connect("changed", lambda *_: self.mo_voc.set_sensitive((self.mo_app.get_active_id() or "mobile") == "mobile"))
         self.mo_b_x_lancer = Gtk.Button(label="Lancer cette MS")
         self.mo_b_x_lancer.set_tooltip_text("start.sh --ms-only X --<programme> : rien du banc n est relance")
         self.mo_b_x_lancer.connect("clicked", lambda *_: self._mo_commande(
-            ["lancer", self.mo_x.get_active_id() or "5", self.mo_app.get_active_id() or "mobile"]))
+            ["lancer", self.mo_x.get_active_id() or "5", self.mo_app.get_active_id() or "mobile", "qemu",
+             self.mo_voc.get_active_id() or "rom"]))
         l.pack_start(self.mo_b_x_lancer, False, False, 0)
         self.mo_b_x_arreter = Gtk.Button(label="Arreter cette MS")
         self.mo_b_x_arreter.set_tooltip_text("start.sh --ms-only X --stop : cette MS seulement")
@@ -3073,7 +3146,7 @@ class Fenetre(Gtk.Window):
         self.mo_b_x_changer = Gtk.Button(label="Changer le programme du telephone affiche")
         self.mo_b_x_changer.set_tooltip_text("remplace mobile / ccch_scan / ... sur le telephone affiche ci-dessous (ou, sans telephone affiche, sur la MS choisie) sans arreter sa chaine")
         self.mo_b_x_changer.connect("clicked", lambda *_: self._mo_commande(
-            ["changer", self._mo_cible(), self.mo_app.get_active_id() or "mobile"]))
+            ["changer", self._mo_cible(), self.mo_app.get_active_id() or "mobile", self.mo_voc.get_active_id() or "rom"]))
         l.pack_start(self.mo_b_x_changer, False, False, 0)
 
         b.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 4)
@@ -3165,8 +3238,12 @@ class Fenetre(Gtk.Window):
     def _mo_vivants(self):
         return [n for n in range(1, 17) if self._mo_vivant(n)], self._mg_pid() is not None
 
-    def mo_lister(self, doux=False):
-        """doux: called by the timer - the phone shown stays in place if it still runs."""
+    def mo_lister(self, doux=False, choisir=None):
+        """doux: called by the timer - the phone shown stays in place if it still runs.
+        choisir: the MS just launched ("Lancer cette MS") - it enters the Telephone menu and becomes
+        the phone shown. While a command runs (mo_occupe) the menu follows what starts, but no screen
+        is opened: the right pane shows the command, the screen comes when it has finished."""
+        choisir = choisir or getattr(self, "_mo_voulu", None)
         roles = {1: "la radio du banc (ou son mobile)", 2: "le mobile du banc", 3: "la 2e radio", 4: "le firmware seul",
                  13: "firmware seul", 14: "firmware seul", 15: "firmware seul", 16: "firmware seul"}
         avant = self.mo_qui.get_active_id()
@@ -3174,7 +3251,9 @@ class Fenetre(Gtk.Window):
         self.mo_qui.remove_all()
         vivants = [n for n in range(1, 17) if self._mo_vivant(n)]
         for n in vivants:
-            self.mo_qui.append(str(n), "%d - %s" % (n, roles.get(n, "telephone ajoute")))
+            # what really runs there (a mobile launched from here, a lone firmware), else its usual role
+            quoi = self._mo_occupant(n) if n in self.MO_INSTANCES else ""
+            self.mo_qui.append(str(n), "%d - %s" % (n, quoi or roles.get(n, "telephone ajoute")))
         if self._mg_pid() is not None:
             self.mo_qui.append("mg", "Magnetite C139")
         self._mo_gel = False
@@ -3185,13 +3264,26 @@ class Fenetre(Gtk.Window):
             else ("#888888", "aucun telephone ajoute")))
         self._mo_vivants_vu = (vivants, self._mg_pid() is not None)
         self._mo_x_remplir()
-        if ids and doux and avant in ids and self.mo_proc is not None and self.mo_proc.poll() is None:
+        if self.mo_occupe:
+            self._mo_gel = True                 # a command runs: the menu only, the screen afterwards
+            if ids:
+                self.mo_qui.set_active_id(choisir if choisir in ids else avant if avant in ids else ids[0])
+            self._mo_gel = False
+        elif choisir in ids:
+            self._mo_voulu = None
+            self._mo_gel = True
+            self.mo_qui.set_active_id(choisir)
+            self._mo_gel = False
+            self.mo_afficher()                  # even if it was already the active line: its screen is (re)opened
+        elif ids and doux and avant in ids and self.mo_proc is not None and self.mo_proc.poll() is None:
             self._mo_gel = True                 # same phone, still running: its screen is not redone
             self.mo_qui.set_active_id(avant)
             self._mo_gel = False
         elif ids:
             # the newest added phone first, else the bench's mobile, else what runs
             self.mo_qui.set_active_id(avant if avant in ids else str(ajoutes[-1]) if ajoutes else "2" if "2" in ids else ids[0])
+            if self.mo_proc is None:
+                self.mo_afficher()              # same line as before (no "changed"): its screen was closed by a command
         else:
             self._mo_fermer()
             self.mo_log_titre.set_text("Aucun telephone en marche : demarrer le banc, puis « Ajouter un telephone ».")
@@ -3276,7 +3368,9 @@ class Fenetre(Gtk.Window):
             self._mo_log_lire()
             # the instances followed: both lists (MS, Telephone) when one starts or stops
             self._mo_x_remplir()
-            if not self.mo_occupe and self._mo_vivants() != getattr(self, "_mo_vivants_vu", None):
+            # also while a command runs: the MS being launched enters the Telephone menu as soon as its
+            # chain is alive (mo_lister then touches the menu only)
+            if self._mo_vivants() != getattr(self, "_mo_vivants_vu", None):
                 self.mo_lister(doux=True)
         return True
 
@@ -3284,6 +3378,8 @@ class Fenetre(Gtk.Window):
         if self.mo_occupe:
             return
         self.mo_occupe = True
+        # the MS this command starts (lancer X, changer N): the one the Telephone menu must show next
+        self._mo_voulu = args[1] if len(args) > 1 and args[0] in ("lancer", "changer") and str(args[1]).isdigit() else None
         self._mo_boutons()
         self._mo_fermer()
         argv = ["bash", MS_AJOUTER] + args
@@ -3294,6 +3390,7 @@ class Fenetre(Gtk.Window):
         def apres(_rc):
             self.mo_occupe = False
             self.mo_lister()
+            self._mo_voulu = None       # launch failed: nothing to jump to later
         self.lancer([], argv=argv, cwd=REPO, ecrire=lambda t: self._ajouter_couleur(self.mo_log, t) and False,
                     root=True, env={"GSM_ROOT": GSM_ROOT}, apres=apres)
 

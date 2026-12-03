@@ -6,6 +6,7 @@ import threading
 import time
 
 from . import config as _config
+from . import graine
 from .cipher import Cipher
 from .downlink import Downlink, Feeder
 from .gsm import load_timeslots, plan_for
@@ -63,13 +64,14 @@ def main(argv=None):
     threads = [
         _guarded("ctrl", trx.run_ctrl),
         _guarded("clock", trx.run_clock),
-        _guarded("data", lambda: trx.run_data(downlink.dispatch)),
+        _guarded("data", lambda: trx.run_data(downlink.raccorder)),
         transmitter, uplink, scheduler,
         Reporter(stats, clock, dedicated, record),
     ]
     if record:
         signal.signal(signal.SIGUSR1, record.split)
         threads.append(record)
+    graine.demarrer(cfg, clock, trx)     # the air multiplexer subscribes there (pont/air.py --graine)
     for t in threads:
         t.start()
     while True:

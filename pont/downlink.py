@@ -3,7 +3,7 @@ import os
 import socket
 import struct
 
-from . import gsm
+from . import graine, gsm
 from .tchh import TchHRecepteur
 
 _dcch_gen = [0]   # generation of calypso_dcch_cfg (IMM ASS), see CHANNEL RELEASE
@@ -21,58 +21,9 @@ def noter_rach(ra):
 
 log = logging.getLogger("pont")
 
-# ANNEX INSTANCES (pont/dsp/uplink.py, PONT_UL_ANNEXES): another Calypso camping on the cell through
-# the downlink copy, e.g. the lone Magnetite of instance 4. Its RACHs are noted here with the
-# directory of its shared memory; the IMMEDIATE ASSIGNMENT answering one of them gives its dedicated
-# channel: written in ITS calypso_dcch_cfg (its montant.c and its BSP arm the SDCCH, e.g. SDCCH/8 on
-# TS1) and kept as the timeslot of its uplink normal bursts.
-_annexe_ra = []          # (ra, directory), the last ones
-annexe_tn = {}           # directory -> timeslot of the dedicated channel
-_annexe_retenue = {}     # directory -> time of the IMM ASS kept
-
-
-def noter_rach_annexe(ra, rep):
-    _annexe_ra.append((ra, rep))
-    del _annexe_ra[:-6]
-
-
-def liberer_annexe(rep):
-    from .state import ecrire_dcch, DCCH_RELEASED
-    if annexe_tn.pop(rep, None) is not None:
-        try:
-            ecrire_dcch(DCCH_RELEASED, 0, 0, os.path.join(rep, "calypso_dcch_cfg"))
-        except OSError:
-            pass
-        log.info("instance annexe %s : canal dedie libere (plus de burst montant)", rep)
-
-
-def imm_ass_annexe(l2, fn):
-    if not _annexe_ra or len(l2) < 8 or l2[1] != gsm.RR_PD:
-        return
-    cn = l2[4]
-    if (cn >> 5) == 0b001:
-        kind, ss = 0, (cn >> 3) & 3
-    elif (cn >> 6) == 0b01:
-        kind, ss = 1, (cn >> 3) & 7
-    else:
-        return
-    import time
-    for k, (ra, rep) in enumerate(_annexe_ra):
-        if ra == l2[7]:
-            # the mobile takes the FIRST one and ignores those answering its repeated RACHs
-            if time.monotonic() - _annexe_retenue.get(rep, 0.0) < IMM_ASS_GARDE_S:
-                return
-            _annexe_retenue[rep] = time.monotonic()
-            del _annexe_ra[:]
-            from .state import ecrire_dcch
-            try:
-                ecrire_dcch(kind, ss, cn, os.path.join(rep, "calypso_dcch_cfg"))
-            except OSError as e:
-                log.info("instance annexe %s : calypso_dcch_cfg non ecrit (%s)", rep, e)
-            annexe_tn[rep] = cn & 7
-            log.info("IMMEDIATE ASSIGNMENT (fn=%u) : SDCCH/%d TS%d SS%d pour RA 0x%02x -> instance annexe %s",
-                     fn, 8 if kind else 4, cn & 7, ss, ra, rep)
-            return
+# THE OTHER CALYPSO INSTANCES are served by the air multiplexer (pont/air.py --graine): their RACHs,
+# their IMMEDIATE ASSIGNMENT and their dedicated timeslot live there. The bridge only hands every
+# IMMEDIATE ASSIGNMENT to the seed (pont/graine.py).
 
 TCH_DL_PATH = "/dev/shm/calypso_tch_dl"
 TCH_DL_SLOTS = 16
@@ -141,20 +92,53 @@ class Downlink:
         self._deciphered = {}
         self.rx_h = None
 
+    # THE EIGHT LANES OF THE DEMULTIPLEXER (pont/demux.py), EACH ON ITS FUNCTIONS OF THE BRIDGE.
+    # What a lane carries is the phys_chan_config of its timeslot (osmo-bsc.cfg):
+    #   TS0 CCCH+SDCCH4   sch (SCH -> the mobile's clock), signalisation (BCCH, CCCH, SDCCH/4 and
+    #                     its SACCH, plan CCCH+SDCCH4), tch
+    #   SDCCH8            signalisation (plan SDCCH8), tch
+    #   TCH/F, TCH/H, ... tch
+    # "tch" is plugged on every lane: it only takes the bursts of the timeslot the ASSIGNMENT
+    # COMMAND gave (Tch.active_tn), and a dynamic timeslot may become one. The recording
+    # (PONT_RECORD) hears the eight lanes.
+    def fonctions(self, tn):
+        """(name, function) of lane tn: the function takes (tn, fn, burst)."""
+        plan = gsm.plan_for(self.timeslots.get(tn, ""))
+        noms = (["sch"] if tn == 0 else []) + (["signalisation"] if plan is not None else []) + ["tch"]
+        sch = tn == 0
+        tch, signalling, feed, actif = self._tch, self._signalling, self.feed, self.tch.active_tn
+
+        def voie(tn, fn, burst):
+            if sch and fn % 51 in gsm.SCH_SLOTS_51:
+                if gsm.sch_decode(burst):
+                    feed.sch(fn)
+            elif tn == actif():
+                tch(tn, fn, burst)
+            elif plan is not None:
+                signalling(tn, fn, burst, plan)
+        return "+".join(noms), voie
+
+    def raccorder(self, demux):
+        """Plugs every lane of the demultiplexer on its functions (Trx.run_data calls this)."""
+        demux.nommer(self.timeslots)
+        if self.record:
+            feed_dl = self.record.feed_dl
+            demux.brancher("enregistrement", lambda tn, fn, paquet, bits: feed_dl(fn, tn, bits))
+        self._voies = {}
+        for tn in range(8):
+            nom, f = self.fonctions(tn)
+            self._voies[tn] = f
+            # one output per lane: two lanes with the same functions do not share their plan
+            demux.brancher("%s(TS%d)" % (nom, tn), lambda tn, fn, paquet, bits, f=f: f(tn, fn, bits), 1 << tn)
+
     def dispatch(self, tn, fn, burst):
+        """A burst without the demultiplexer (tests): the same functions, by its timeslot."""
         if self.record:
             self.record.feed_dl(fn, tn, burst)
-        if tn == 0 and fn % 51 in gsm.SCH_SLOTS_51:
-            if gsm.sch_decode(burst):
-                self.feed.sch(fn)
-            return
-        if tn == self.tch.active_tn():
-            self._tch(tn, fn, burst)
-            return
-        phys = self.timeslots.get(tn, "")
-        plan = gsm.plan_for(phys)
-        if plan is not None:
-            self._signalling(tn, fn, burst, plan)
+        voies = getattr(self, "_voies", None)
+        if voies is None:
+            voies = self._voies = {t: self.fonctions(t)[1] for t in range(8)}
+        voies[tn & 7](tn, fn, burst)
 
     def _active_subchannel(self, tn, plan):
         ded = self.dedicated.plan()
@@ -215,7 +199,7 @@ class Downlink:
             self.cipher.release("IMMEDIATE ASSIGNMENT")
             if mt == gsm.RR_IMMEDIATE_ASSIGNMENT:
                 self._imm_ass_dcch(l2, fn0)
-                imm_ass_annexe(l2, fn0)
+                graine.imm_ass(l2, fn0)
         if mt in gsm.SI_TYPES:
             self.feed.l2(fn0, gsm.GSMTAP_BCCH, l2, tn)
         elif mt in gsm.CCCH_TYPES:

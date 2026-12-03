@@ -100,6 +100,9 @@ class Reporter(threading.Thread):
                      "-" if s.tch_rom_retard_min is None else s.tch_rom_retard_min,
                      "-" if s.tch_rom_retard_max is None else s.tch_rom_retard_max, s.sacch_t_rom_blocs,
                      self.record.summary() if self.record else "")
+            demux = getattr(s, "demux", None)
+            if demux is not None:
+                log.info("demux : %s", demux.resume())
             ded = self.dedicated.plan()
             if ded:
                 plan, ss, tn = ded

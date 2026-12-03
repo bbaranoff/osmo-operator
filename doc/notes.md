@@ -391,3 +391,90 @@ Hypothèse seulement : la copie fautive est gardée (`flash.img.ecran-blanc`), p
 **IC-gtk : la carte SIM.** Les accès s'arrêtaient à l'interface SIM. Un octet écrit dans DTX part vers la
 carte, un octet lu dans DRX en vient (caractère ISO 7816 sur le fil `sim_carte`) ; registres SIM nommés.
 Seul un firmware qui pilote la SIM en produit (Magnetite) ; le mobile osmocom du banc n'y touche pas.
+
+**Magnetite seul : appel entrant en A5/1 (2026-12-03, 19:32).** Appel de 100101 vers 100102 : SETUP 19:32:25,
+`Assignment Complete` 19:32:30 (TCH sur TS3, bursts montants de l'annexe relayés sur TS3), canal libéré à
+19:32:45. Pendant le TCH l'instance tourne à 7,9 ms par trame pour 4,615 (limite déjà notée : DSP émulé à
+~60 % du temps réel sur un TCH). Un seul essai.
+
+**Magnetite : « décroché » après l'appel (2026-12-03, 19:32).** Pas seulement de la lenteur : le DSP émulé
+part dans la mémoire vide pendant le TCH et finit bloqué. Journal de l'essai (`/tmp/c54x-pont4`) :
+`[trou-prog]` à l'instruction 85 281 732 — PROM0 `0xbc3b` (`MVDM 0x4367,AR1 ; LD *AR1+,A ; BC ; MVMD ;
+CALA A`) appelle A = `0x4183`, de la RAM vide, et le PC glisse dans les zéros ; puis écritures folles
+(`[garde-3d89]`, `[etat-tch] 3fba -> 1500`, `-> 30490`), `[imr0] IMR -> 0`, et à la fin de l'appel un
+remplissage de toute la RAM par `0x0013` depuis le PDROM `0xff67` (SP, XPC, API RAM compris). Ensuite le DSP
+consomme tout son budget à chaque trame (`insn=1481666 busy`) : 105 ms par trame, 588 rattrapages, téléphone
+perdu jusqu'au relancement. La liste de tâches du TCH (pointeur en `0x4367`, sondes `[liste-tache]`,
+`[base-tch]`) pointe hors de la ROM : cause non trouvée. À revoir : le « vocodeur qui consomme tout le
+budget » de l'après-midi avait le même symptôme (budget plein) et pouvait être ce même emballement.
+Pendant l'appel, avant le blocage : 7,9 ms par trame, dont 6,3 ms à attendre le `l1_sync` de l'ARM.
+
+**Vocodeur d'une MS sur QEMU : ROM ou gapk.** `osmo-ms-ajouter.sh lancer X APP L1 [rom|gapk]` et
+`changer N APP [rom|gapk]` ; gapk = `BANC_VOCODEUR=hote CALYPSO_VSP=0 PONT_UL_RAW_TCH=0`. Liste « Vocodeur »
+dans les onglets Mobile et Couche 2/3 (active pour un mobile sur QEMU). Pas essayé en appel.
+
+**Magnetite : les deux `PONT_RESET` dans la même trame (2026-12-03, 20 h).** Ce n'est pas l'émulation :
+le firmware relâche deux fois le reset du DSP. Point d'arrêt en écriture sur `CNTL_RST` (`0xFFFFFD04`),
+même suite aux fn 74420 et 78150 : bit 1 mis (`0x19d478`, appelé de `0x161aae`), relâché (`0x19d79a`,
+appelé du code en RAM `0x814720`), remis (`0x19d494`, de `0x814726`), relâché (`0x19d484`, de `0x81472c`).
+Le premier relâchement est annulé aussitôt par le second reset ; `c54x_exe` redémarre donc sa ROM deux
+fois de suite (« RESET #n » et « #n+1 » au même fn). Chaque reset est suivi d'une trame bloquée
+(« ARM l1_sync still not finished after 256 waits », puis 8192) : c'est ce blocage qui coûte, pas le
+doublon. Non corrigé.
+
+**Le pont est la graine, l'air le multiplexeur (2026-12-03).** `pont/graine.py` : une prise udp 6791
+par où le pont donne chaque burst de la BTS et reçoit le montant des autres instances.
+`pont/air.py --graine 6791` (lancé par le pont DSP, `PONT_AIR=0` pour le lancer à la main) sert les
+instances de `PONT_INSTANCES` : descendant vers leur BSP, anneau `calypso_tx_rom` lu, IMMEDIATE
+ASSIGNMENT et créneau dédié suivis par instance. Les deux se répondent (`AIR1?` / `PNT1!`) et
+survivent au redémarrage de l'autre. Le multiplex sort du pont (`PONT_UL_ANNEXES` n'existe plus,
+`PONT_DSP_COPIES` ne garde que les copies brutes, 6790). L'ancien relais entre deux Calypsos
+(`--a-ring … --b-ring …`, `AIR=1`) est gardé dans le même fichier. Essai hors banc : `python3
+pont/tests_air.py`, 11 points sur 11. Pas essayé sur le banc (il tournait) : suite dans
+`doc/TODO-air-pont.md`.
+
+**Démultiplexeur à l'entrée du pont (2026-12-03).** `pont/demux.py` : huit voies, TS0 à TS7, nommées
+par le `phys_chan_config` (TS0 `CCCH+SDCCH4`, `SDCCH8`, `TCH/F`…). Le descendant de la BTS est trié par
+voie vers ses sorties (`bsp`, `copies`, `graine`, puis les fonctions du pont : `sch`, `signalisation`,
+`tch`, raccordées par `Downlink.raccorder` selon le canal) ; le montant (mobile du banc, instances de
+l'air nommées par `AIR1N`) y prend sa trame : un burst par (voie, fn), le second est jeté et compté
+(`PONT_DEMUX_ARBITRE=0` pour le laisser passer). Essais hors banc seulement (`pont/tests_air.py`,
+15 sur 15) ; pas essayé sur le banc.
+
+**Firmware seul : une identité par instance.** Magnetite prenait toujours la SIM de la MS#2 : deux
+instances = deux fois l'abonné 001010001000002. `osmo-firmware-seul.sh` donne à l'instance N l'IMSI
+`…00000N` et son Ki du plan (`/run/osmo-ms/sim-fw-N.cfg`) et crée l'abonné au HLR ; abonnés 3 à 6
+créés (100103 à 100106). Pris en compte au prochain lancement du firmware.
+
+**Magnetite, appel entrant : saut du DSP en `0x4183` (essai du 3 décembre, 19:32).** Chaîne relue
+dans la ROM : l'IT de trame met la tâche TCH `0xbc27` en file (`0xb91d`, file `0xaa9f`) et pose les
+bases du répartiteur (`0x4366`, `0x4367`) ; le répartiteur `0xbc2c` les laisse en fin de liste. Deux
+IT de trame à 2 901 instructions d'écart (le plus court ailleurs : 50 585) ⇒ deux répartitions pour
+une base : `0xdf04 + 12×2 + 7 = 0xdf23` → DROM `0xf140` → PDROM `0x4183`, `CALA` en RAM vide, puis
+écritures folles et budget plein. Garde ajoutée dans `c54x_exe/src/pont.c` (`[fenetre-pendante]`,
+`PONT_TCH_FENETRE_PENDANTE=0` pour la couper) : sur le TCH, si la fenêtre NB de la trame précédente
+est encore armée à l'IT de trame, un effacement y est déposé et le DSP finit cette trame avant l'IT.
+**Essayée à 22:18 (instance 4, appel vers le 600) : coupée par défaut** (`PONT_TCH_FENETRE_PENDANTE=1`
+pour la remettre). Elle s'est déclenchée sur des trames consécutives d'un début de TCH sain (fenêtre
+encore armée après l'effacement) : c'est un cas normal, pas la panne. Sur cet appel le DSP a cessé
+d'exécuter vers la trame 16600 (0 instruction par trame, `d_fn` figé, pas de saut), T313 au MSC. Journal copié dans `~/claude-science/essai-20261203-1932/`.
+
+**`[chrono]` : « after DONE » est du temps du `c54x_exe`, pas de l'ARM.** `qemu` et `go` sont les
+attentes de l'ARM. Sur le TCH : 6,33 ms après le DONE, ARM à 0,9 ms. Le DSP y exécute ~38 000
+instructions par trame en moyenne (20,6 M entre les trames 8870 et 9414), et le cœur tourne à
+~14 M instructions/s (budget plein de 1 481 666 en 104 ms).
+
+**Deux firmwares seuls sur le même cœur ne s'inscrivent pas.** `osmo-firmware-seul.sh` met tout
+firmware seul sur la paire 6,7 (un cœur physique). Avec les instances 2 et 4 ensemble, la 4 prenait
+31 trames de retard sur la BTS et ratait ses assignations (« Searching ») ; seule, elle s'inscrit
+en une minute. Magnetite n'a pas la voix par réglage : `CALYPSO_TI_VOCODEUR_OFF=1`, `CALYPSO_VSP=0`.
+
+**Magnetite figé (clavier mort, DSP sans IT de trame) : attente de `DSP_EN`.** Le L1 de TI fait
+`TPU_CTRL |= 0x10; while (!(TPU_CTRL & 0x10));` (RAM `0x8125da`). Le TICK de QEMU consommait le
+bit entre l'écriture et la relecture : boucle sans fin, IT ouvertes (les trames continuent, plus
+aucune tâche : clavier, SIM, écran), et plus jamais de `DSP_EN`, donc DSP à 0 instruction par
+trame et `d_fn` figé — l'arrêt du TCH de 22:18 une seconde après l'assignation, et le clavier
+mort de 22:40 (PC=`0x8125e4` à chaque relevé, `TPU_CTRL=0x0400`). `calypso_trx.c` : un `DSP_EN`
+consommé avant relecture est montré une fois à la lecture suivante (`CALYPSO_TPU_DSP_EN_RELU=1`,
+posé par `osmo-firmware-seul.sh` pour Magnetite ; ligne `[tpu]` dans `qemu.log`). Compilé, pas
+encore essayé.

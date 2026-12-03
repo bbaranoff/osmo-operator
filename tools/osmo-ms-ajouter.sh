@@ -20,6 +20,9 @@
 #                                               [L1] = qemu (default) | faketrx
 #                                               | virtphy : the layer 1 under it
 #                                               (start.sh --ms-only X --APP --L1)
+#                                               [VOC] = rom (default) | gapk : the
+#                                               vocoder of a QEMU mobile (DSP ROM, or
+#                                               gapk on the host)
 #   osmo-ms-ajouter.sh arreter X                stop MS X only
 #   osmo-ms-ajouter.sh l1 N                     qemu | faketrx | virtphy | arret
 #   osmo-ms-ajouter.sh changer N APP            swap the layer-2/3 program of
@@ -184,8 +187,9 @@ ajouter() {
     cfg="$(cfg_ms "$n")"
     grep -q "imsi $(imsi "$n")" "$cfg" || { _err "gabarit inattendu ($GABARIT) : pas de ligne « imsi » a remplacer"; exit 1; }
     # its subscriber (nothing if the HLR already knows it)
-    bash "$REPO/tools/osmo-sim.sh" hlr --creer --imsi "$(imsi "$n")" --ms "$n" --op "$OP" 2>&1 | sed 's/^/    /' \
-        || _say "abonne non cree dans le HLR : le telephone s allumera mais sera refuse par le reseau"
+    bash "$REPO/tools/osmo-sim.sh" hlr --creer --imsi "$(imsi "$n")" --ms "$n" --op "$OP" 2>&1 | sed 's/^/    /'
+        [ "${PIPESTATUS[0]}" = 0 ] \
+        || _say "abonne non cree ou clef (Ki) non mise dans le HLR : le telephone s allumera mais sera refuse par le reseau"
     _say "telephone $n : IMSI $(imsi "$n"), numero $(msisdn "$n") - demarrage..."
     rm -f "/tmp/c54x-pont$n/firmware-seul"    # a phone of the Mobile tab, not a lone firmware (run.sh --stop)
     INSTANCE="$n" MODE=dsp AIR=1 OSMO_TRX=0 MOBILE_CFG="$cfg" FIRMWARE_APP= bash "$RUN" \
@@ -219,8 +223,20 @@ retirer() {
 #          refused while that one runs
 #   X = 5  free
 # The mobile of X >= 3 gets the SIM of MS number X (IMSI ...00000X).
+# THE VOCODER OF A QEMU MS (4th argument of lancer, 3rd of changer): rom = the DSP ROM vocodes
+# through the modelled voice port (run.sh's default profile); gapk = the host vocodes, the mobile
+# keeps its `io-handler gapk` block and the voice port stays closed. Only the mobile speaks.
+vocodeur_env() {   # vocodeur_env rom|gapk -> VAR=value words for run.sh
+    case "${1:-rom}" in
+        gapk) echo "BANC_VOCODEUR=hote CALYPSO_VSP=0 PONT_UL_RAW_TCH=0" ;;
+        rom)  echo "BANC_VOCODEUR=rom" ;;
+        *)    return 1 ;;
+    esac
+}
+
 lancer() {
-    local x="${1:-}" app="${2:-mobile}" cfg="" role
+    local x="${1:-}" app="${2:-mobile}" cfg="" role voc="${4:-rom}"
+    vocodeur_env "$voc" >/dev/null || { _err "vocodeur inconnu : $voc (rom | gapk)"; exit 1; }
     [ "$(id -u)" = 0 ] || exec sudo -E "$0" lancer "$@"
     [[ "$x" =~ ^[2-6]$ ]] || { _err "MS X : X de 2 a 6 (1 est la radio du banc, sur /tmp/osmocom_l2) - recu : ${x:-rien}"; exit 1; }
     case "$app" in mobile|ccch_scan|bcch_scan|cell_log) ;; *) _err "programme inconnu : $app (mobile | ccch_scan | bcch_scan | cell_log)"; exit 1 ;; esac
@@ -229,7 +245,7 @@ lancer() {
     cur="$(l1_de "$x")"; cur="${cur:-qemu}"
     # already running: same layer 1 = only the program changes; another one = the MS is redone
     if [ "$cur" != qemu ] || { vivant "$x" && ! grep -aq 'BTS MODE' "/tmp/c54x-pont$x/osmocon.log" 2>/dev/null; }; then
-        if [ "$cur" = "$l1" ]; then changer "$x" "$app"; return; fi
+        if [ "$cur" = "$l1" ]; then changer "$x" "$app" "$voc"; return; fi
         _say "MS $x : couche 1 $cur -> $l1"
         arreter "$x" >/dev/null
     fi
@@ -248,8 +264,9 @@ lancer() {
         cfg="$(cfg_ms 2 sim-du-banc)"
     elif [ "$app" = mobile ]; then
         cfg="$(cfg_ms "$x")"
-        bash "$REPO/tools/osmo-sim.sh" hlr --creer --imsi "$(imsi "$x")" --ms "$x" --op "$OP" 2>&1 | sed 's/^/    /' \
-            || _say "abonne non cree dans le HLR : le mobile sera refuse par le reseau"
+        bash "$REPO/tools/osmo-sim.sh" hlr --creer --imsi "$(imsi "$x")" --ms "$x" --op "$OP" 2>&1 | sed 's/^/    /'
+            [ "${PIPESTATUS[0]}" = 0 ] \
+            || _say "abonne non cree ou clef (Ki) non mise dans le HLR : le mobile sera refuse par le reseau"
     fi
     # WHICH AIR. --bts: the radio is the Calypso of instance 1, air.py links
     # MS X to it, both ways. CLASSIC BTS (osmo-bts-trx + bridge): instance 1 is
@@ -257,8 +274,25 @@ lancer() {
     # copies its DOWNLINK to the BSP of instance 4 (PONT_DSP_COPIES, udp 6762).
     # So there: X = 4 and a listener, nothing else (tried on 2 December: MS 3
     # started, its air relayed 0 burst, bcch_scan stayed at arfcn=-1).
-    local air=1
-    if ! radio; then
+    # [2026-12-03] THE BRIDGE NOW HAS ITS OWN AIR (pont/air.py --graine, child of pont_dsp.py): it
+    # serves the instances 2 to 6, downlink and uplink, whatever runs in them. With it alive any
+    # X works under a classic BTS, without an air of its own. And off the bench's cores, without
+    # real time, as a lone firmware (osmo-firmware-seul.sh): QEMU on the last core-network cpu,
+    # the DSP on the first. OSMO_MS_CPUS / OSMO_MS_CPU_DSP to choose (a lone firmware already on
+    # that pair leaves no time for a second instance: it then runs late and misses the cell).
+    local air=1 isol=()
+    if ! radio && pgrep -f 'pont/air\.py --graine' >/dev/null 2>&1; then
+        air=0
+        _say "BTS classique : MS $x servie par l air du pont (pont/air.py --graine)"
+        if [ -r /run/c54x-isol.env ]; then
+            local cn qcpu dcpu
+            cn="$(. /run/c54x-isol.env; echo "${ISOL_CPUS_CN:-}")"
+            qcpu="${OSMO_MS_CPUS:-${cn##*,}}"; dcpu="${OSMO_MS_CPU_DSP-${cn%%,*}}"
+            [ -n "$qcpu" ] && isol=("RT_CPUS=$qcpu" "RT_FIFO=" "RT_CPUS_PONT=$qcpu")
+            [ -n "$qcpu" ] && [ -n "$dcpu" ] && [ "$dcpu" != "$qcpu" ] && isol+=("RT_CPUS_DSP=$dcpu")
+            [ -n "$qcpu" ] && _say "MS $x : QEMU sur le cpu $qcpu, DSP sur le cpu ${dcpu:-$qcpu}, sans temps reel"
+        fi
+    elif ! radio; then
         if [ "$x" = 4 ] && [ "$app" != mobile ]; then
             air=0
             _say "BTS classique : MS 4 en ecoute seule (descendant copie par le pont)"
@@ -270,8 +304,9 @@ lancer() {
     fi
     _say "MS $x : $app sur /tmp/osmocom_l2_$x, meme BTS, meme ARFCN - demarrage..."
     rm -f "/tmp/c54x-pont$x/firmware-seul"    # a phone of the Mobile tab, not a lone firmware (run.sh --stop)
-    INSTANCE="$x" MODE=dsp AIR="$air" OSMO_TRX=0 FIRMWARE_APP= CALYPSO_L2_CLIENT="$app" L2_SOCK="/tmp/osmocom_l2_$x" \
-        ${cfg:+MOBILE_CFG="$cfg"} bash "$RUN" \
+    [ "$app" = mobile ] && _say "MS $x : vocodeur $voc"
+    env -u RT_CPUS_DSP -u RT_CPUS_QEMU $(vocodeur_env "$voc") INSTANCE="$x" MODE=dsp AIR="$air" OSMO_TRX=0 FIRMWARE_APP= CALYPSO_L2_CLIENT="$app" L2_SOCK="/tmp/osmocom_l2_$x" \
+        ${isol[@]+"${isol[@]}"} ${cfg:+MOBILE_CFG="$cfg"} bash "$RUN" \
         || { _err "MS $x n a pas demarre (journaux : /tmp/c54x-pont$x)"; exit 1; }
     _ok "MS $x : $app en marche sur /tmp/osmocom_l2_$x (journal /tmp/c54x-pont$x/mobile.log)"
 }
@@ -307,7 +342,8 @@ l23() {   # what holds the socket of instance N
 }
 
 changer() {
-    local n="${1:-}" app="${2:-}" d p cfg=""
+    local n="${1:-}" app="${2:-}" d p cfg="" voc="${3:-rom}"
+    vocodeur_env "$voc" >/dev/null || { _err "vocodeur inconnu : $voc (rom | gapk)"; exit 1; }
     [ "$(id -u)" = 0 ] || exec sudo -E "$0" changer "$@"
     [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge 2 ] && [ "$n" -le 16 ] || { _err "changer N APP : N de 2 a 16"; exit 1; }
     case "$app" in mobile|ccch_scan|bcch_scan|cell_log|aucune) ;; *) _err "programme inconnu : ${app:-rien} (mobile | ccch_scan | bcch_scan | cell_log | aucune)"; exit 1 ;; esac
@@ -341,7 +377,7 @@ changer() {
         fi
         [ -s "$cfg" ] || cfg=""
     fi
-    INSTANCE="$n" MODE=dsp OSMO_TRX=0 FIRMWARE_APP= CALYPSO_L2_CLIENT="$app" L2_SOCK="/tmp/osmocom_l2_$n" \
+    env $(vocodeur_env "$voc") INSTANCE="$n" MODE=dsp OSMO_TRX=0 FIRMWARE_APP= CALYPSO_L2_CLIENT="$app" L2_SOCK="/tmp/osmocom_l2_$n" \
         ${cfg:+MOBILE_CFG="$cfg"} bash "$RUN" --step 4 \
         || { _err "instance $n : $app n a pas demarre (voir $d/mobile.log)"; exit 1; }
     _ok "instance $n : $app tient maintenant /tmp/osmocom_l2_$n"

@@ -26,6 +26,7 @@ import time
 
 from .. import _guarded
 from .. import config as _config
+from .. import graine
 from ..cipher import Cipher
 from ..gsm import load_timeslots, plan_for
 from ..record import Recorder
@@ -91,20 +92,25 @@ def main(argv=None):
     log.info("QEMU : pas de GSMTAP 4730/4731 (couche 1 gr-gsm desactivee) ; tap GSMTAP %s",
              ("udp/%d" % cfg.tap_port) if cfg.tap else "coupe")
 
-    def _dl(tn, fn, bits):
-        clock.note_dl(fn)       # real advance of the BTS, see dsp/clock.py
-        downlink.dispatch(tn, fn, bits)
+    def _raccorder(demux):
+        # real advance of the BTS, see dsp/clock.py: heard on the eight lanes, before the functions
+        demux.brancher("horloge", lambda tn, fn, paquet, bits: clock.note_dl(fn))
+        downlink.raccorder(demux)
 
     threads = [
         _guarded("ctrl", trx.run_ctrl),
         _guarded("clock", trx.run_clock),
-        _guarded("data", lambda: trx.run_data(_dl)),
+        _guarded("data", lambda: trx.run_data(_raccorder)),
         transmitter, uplink, scheduler,
         Reporter(stats, clock, dedicated, record),
     ]
     if record:
         signal.signal(signal.SIGUSR1, record.split)
         threads.append(record)
+    # THE SEED AND ITS AIR: every other Calypso instance (PONT_INSTANCES) is served by pont/air.py,
+    # which subscribes to the seed; the bridge launches it (PONT_AIR=0: by hand).
+    if graine.demarrer(cfg, clock, trx) is not None:
+        graine.lancer_air(os.environ.get("PONT_INSTANCES", "").replace(",", " ").split())
     for t in threads:
         t.start()
     while True:

@@ -80,29 +80,6 @@ UL_RAW_DCCH_HOTE = os.environ.get("PONT_UL_RAW_DCCH_HOTE", "0") == "1"
 UL_TN_DEFAUT = int(os.environ["PONT_UL_TN_DEFAUT"]) if os.environ.get("PONT_UL_TN_DEFAUT", "") != "" else None
 
 
-_tn_dedie = {}      # annex directory -> (time of the read, timeslot)
-
-
-def tn_dedie_annexe(rep, defaut):
-    """Timeslot the annex instance itself serves (its calypso_bsp_dedie, "tn=<n> ..."), read at most
-    every 20 ms. The bridge only knows the SDCCH of the IMMEDIATE ASSIGNMENT: the ASSIGNMENT COMMAND
-    of a ciphered annex cannot be read from here (the Kc held is the bench mobile's). The instance
-    reads it in its own DSP (montant.c, a_cd) and arms its BSP on the TCH; its uplink bursts must
-    leave on that timeslot, else the BTS never sees the SABM on the FACCH (Assignment Failure)."""
-    t, tn = _tn_dedie.get(rep, (0.0, 0))
-    now = time.monotonic()
-    if now - t >= 0.02:
-        try:
-            with open(os.path.join(rep, "calypso_bsp_dedie")) as f:
-                txt = f.read(16)
-            if txt.startswith("tn="):          # empty while the BSP rewrites it: the last value stays
-                tn = int(txt[3:].split()[0])
-        except (OSError, ValueError, IndexError):
-            pass
-        _tn_dedie[rep] = (now, tn)
-    return tn if 1 <= tn <= 7 else defaut
-
-
 class RomTxRing:
     """Reader of calypso_tx_rom: (seq, fn, type, tsc, bits[148]) in write order.
     depuis_la_fin: what was in the ring before our first read is skipped (annex rings)."""
@@ -368,17 +345,8 @@ class UplinkDsp(Uplink):
         if not UL_RAW:
             return Uplink.run(self)
         ring = RomTxRing()
-        # ANNEX RINGS (PONT_UL_ANNEXES, paths separated by spaces): the uplink of OTHER Calypso
-        # instances listening to the cell through the downlink copy (PONT_DSP_COPIES), e.g. the lone
-        # firmware of instance 4 (Magnetite). Their bursts are multiplexed towards the BTS at their
-        # fn: RACH on TS0, normal bursts on PONT_UL_ANNEXES_TN (0: the SDCCH/4 of TS0). Nothing of
-        # the bridge's own dedicated state (IMM ASS reference, TCH, A5) follows them.
-        annexes = [(c, RomTxRing(c, depuis_la_fin=True)) for c in os.environ.get("PONT_UL_ANNEXES", "").split()
-                   if c != SB_TX_ROM]
-        annexes_tn = int(os.environ.get("PONT_UL_ANNEXES_TN", "0") or 0)
-        annexes_n = {}
-        annexes_vu = {}
-        from .. import downlink as dl_annexe
+        # The rings of the OTHER Calypso instances are read by the air multiplexer (pont/air.py
+        # --graine), which hands their bursts back through the seed (pont/graine.py).
         n = {0: 0, 1: 0, 2: 0}
         attente = collections.deque()
         perdus = 0
@@ -524,25 +492,4 @@ class UplinkDsp(Uplink):
                     attente.append((seq, fn, typ, tsc, bits, a5, time.monotonic()))
                     continue
                 envoyer(seq, fn, typ, tsc, bits, tn, a5)
-            for chemin, annexe in annexes:
-                for seq, fn, typ, tsc, bits, a5 in annexe.nouveaux():
-                    rep = os.path.dirname(chemin)
-                    if typ == 1:
-                        tn = 0
-                        ra = gsm.rach_ra(bits, self.cfg.bsic)
-                        if ra is not None:
-                            dl_annexe.noter_rach_annexe(ra, rep)
-                    else:
-                        tn = dl_annexe.annexe_tn.get(rep, annexes_tn)
-                        if rep in dl_annexe.annexe_tn:
-                            tn = tn_dedie_annexe(rep, tn)
-                        annexes_vu[rep] = time.monotonic()
-                    self.tx_rom.trx.send_ul(tn, (fn + UL_RAW_DECAL) % gsm.HYPERFRAME, list(bits), False)
-                    k = annexes_n[chemin] = annexes_n.get(chemin, 0) + 1
-                    if k <= 5 or k % 1000 == 0:
-                        log.info("anneau annexe %s : burst #%d %s fn=%u TS%d (%d emis)", chemin, seq,
-                                 "RACH" if typ == 1 else "NB", fn, tn, k)
-            for rep in [r for r, t in annexes_vu.items() if time.monotonic() - t > 3.0]:
-                del annexes_vu[rep]          # no SACCH for 3 s: the instance left its channel
-                dl_annexe.liberer_annexe(rep)
             time.sleep(POLL)
