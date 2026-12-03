@@ -1955,7 +1955,8 @@ class Fenetre(Gtk.Window):
         self.fft = PageFft(self.WEB_URL, lancer_service=self.trames.lancer_service)
         self.onglets.append_page(self.fft, Gtk.Label(label="FFT"))
         # [2026-12-03] the chips of the phone, their registers and what flows between them
-        self.onglets.append_page(ic_gtk.Page(1), Gtk.Label(label="Puces"))
+        self.onglets.append_page(ic_gtk.Page(1, racine=lambda argv, ligne, fin: self.lancer(
+            [], argv=argv, ecrire=ligne, apres=fin, root=True)), Gtk.Label(label="Puces"))
         for f, t in ((self._onglet_kconfig, "Kconfig"), (self._onglet_tests, "Tests"),
                      (self._onglet_firmware, "Firmware"), (self._onglet_mobile, "Mobile"), (self._onglet_reseau, "Reseau"),
                      (self._onglet_telephones, "Telephones"), (self._onglet_trunk, "Trunk SIP"),

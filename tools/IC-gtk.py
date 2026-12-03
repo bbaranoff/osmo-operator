@@ -201,6 +201,7 @@ class Sources:
         self.v = {}
         self.brut = {"reg": {}, "mem": {}, "rf": []}             # for the table of the chip clicked
         self.etat = "en attente"
+        self.sonde_t = 0.0                    # last answer of the monitor
         self.api = None
         self.loquet = {}                      # key -> (value, time)
         self.fin = False
@@ -282,6 +283,27 @@ class Sources:
         finally:
             s.close()
 
+    def analyser(self, txt):
+        """The answer of the QEMU monitor to COMMANDES (read here, or by the root probe)."""
+        v = self.v
+        self.etat = "en direct"
+        self.sonde_t = time.time()
+        reg = dict((a, int(b, 16)) for a, b in re.findall(r"(R\d\d|PSR)=([0-9a-f]{8})", txt))
+        mem = dict((int(a, 16), [int(x, 16) for x in b.split()])
+                   for a, b in re.findall(r"^0*([0-9a-f]{8}): ((?:0x[0-9a-f]{4} ?)+)", txt, re.M))
+        self.brut["reg"], self.brut["mem"] = reg, mem
+        if "R15" in reg:
+            v["arm.pc"] = v["mem.adr"] = reg["R15"]
+            v["arm.lr"], v["arm.sp"], v["arm.psr"] = reg["R14"], reg["R13"], reg.get("PSR", 0)
+        if 0xfffffa00 in mem:
+            v["inth.pend"] = mem[0xfffffa00][0]
+        if 0xfffffa08 in mem:
+            v["inth.mask"] = mem[0xfffffa08][0]
+        if len(mem.get(0xffff1000, [])) >= 8:
+            v["tpu.offset"], v["tpu.synchro"] = mem[0xffff1000][6], mem[0xffff1000][7]
+        if len(mem.get(0xfffe4800, [])) >= 6:
+            v["armio.out"], v["armio.kbr"] = mem[0xfffe4800][1], mem[0xfffe4800][5]
+
     def _fil_lent(self):
         while not self.fin:
             if not self.actif:
@@ -324,29 +346,12 @@ class Sources:
                 v["uart.n"] = v["hote.n"] = os.path.getsize(self.osmocon) & 0xffffff
             except OSError:
                 pass
-            txt = self._moniteur(["info registers", "xp /2hx 0xfffffa00", "xp /2hx 0xfffffa08", "xp /8hx 0xffff1000",
-                                  "xp /8hx 0xfffe4800"])
+            txt = self._moniteur(COMMANDES)
             if txt is None:
-                self.etat = "QEMU absent (%s)" % self.moniteur
+                if time.time() - self.sonde_t > 1.5:             # nor the root probe of osmo-gtk
+                    self.etat = "QEMU absent ou reserve a root (%s)" % self.moniteur
             else:
-                self.etat = "en direct"
-                reg = dict((a, int(b, 16)) for a, b in re.findall(r"(R\d\d|PSR)=([0-9a-f]{8})", txt))
-                mem = {}
-                self.brut["reg"], self.brut["mem"] = reg, mem
-                if "R15" in reg:
-                    v["arm.pc"] = v["mem.adr"] = reg["R15"]
-                    v["arm.lr"], v["arm.sp"], v["arm.psr"] = reg["R14"], reg["R13"], reg.get("PSR", 0)
-                mem = dict((int(a, 16), [int(x, 16) for x in b.split()])
-                           for a, b in re.findall(r"^0*([0-9a-f]{8}): ((?:0x[0-9a-f]{4} ?)+)", txt, re.M))
-                self.brut["mem"] = mem
-                if 0xfffffa00 in mem:
-                    v["inth.pend"] = mem[0xfffffa00][0]
-                if 0xfffffa08 in mem:
-                    v["inth.mask"] = mem[0xfffffa08][0]
-                if len(mem.get(0xffff1000, [])) >= 8:
-                    v["tpu.offset"], v["tpu.synchro"] = mem[0xffff1000][6], mem[0xffff1000][7]
-                if len(mem.get(0xfffe4800, [])) >= 6:
-                    v["armio.out"], v["armio.kbr"] = mem[0xfffe4800][1], mem[0xfffe4800][5]
+                self.analyser(txt)
             time.sleep(0.12)
 
 
@@ -412,6 +417,27 @@ def table(src, puce):
             if p == puce:
                 out.append((adr, label, _texte(src.v.get(cle), fmt)))
     return out
+
+
+COMMANDES = ["info registers", "xp /2hx 0xfffffa00", "xp /2hx 0xfffffa08", "xp /8hx 0xffff1000", "xp /8hx 0xfffe4800"]
+
+
+def sonde(chemin, duree=20.0):
+    """--sonde: the QEMU monitor belongs to root. Run as root (by the root helper of osmo-gtk), this
+    prints the monitor's answers, one block ended by @@FIN every 150 ms, for `duree` seconds: the
+    page asks for it again while it is shown."""
+    src = Sources.__new__(Sources)
+    src.moniteur = chemin
+    fin = time.time() + duree
+    while time.time() < fin:
+        txt = src._moniteur(COMMANDES)
+        if txt is None:
+            print("@@ABSENT", flush=True)
+            time.sleep(1)
+            continue
+        print("\n".join(l for l in txt.replace("\r", "").split("\n") if re.match(r"R\d\d=|PSR=|0*[0-9a-f]{8}: ", l)))
+        print("@@FIN", flush=True)
+        time.sleep(0.15)
 
 
 def _signe(v):
@@ -677,9 +703,13 @@ class Page(Gtk.Box):
     """The schematic, its bar and the table of addresses: a widget, for the window below and
     for the page « Puces » of osmo-gtk. Nothing is read while it is not shown."""
 
-    def __init__(self, instance=1):
+    def __init__(self, instance=1, racine=None):
+        """racine(argv, ligne, fin): runs argv as root, each line of output to ligne(txt), fin(rc)
+        at the end (osmo-gtk's root helper); used when the QEMU monitor is root's."""
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.sources = Sources(instance)
+        self.racine, self.sonde_active, self.bloc = racine, False, []
+        GLib.timeout_add(1000, self._sonde)
         b = self
         barre = Gtk.Box(spacing=8)
         barre.set_border_width(6)
@@ -725,6 +755,24 @@ class Page(Gtk.Box):
         self.connect("map", lambda *_: setattr(self.sources, "actif", True))
         self.connect("unmap", lambda *_: setattr(self.sources, "actif", False))
 
+    def _sonde(self):
+        s = self.sources
+        if (self.racine and not self.sonde_active and self.get_mapped() and os.path.exists(s.moniteur)
+                and not os.access(s.moniteur, os.W_OK) and time.time() - s.sonde_t > 1.5):
+            self.sonde_active = True
+            self.racine(["/usr/bin/python3", os.path.realpath(__file__), "--sonde", s.moniteur], self._sonde_ligne,
+                        lambda *_: setattr(self, "sonde_active", False))
+        return True
+
+    def _sonde_ligne(self, txt):
+        for l in txt.split("\n"):
+            if l.startswith("@@FIN"):
+                self.sources.analyser("\n".join(self.bloc))
+                self.bloc = []
+            elif l and not l.startswith(("@@", "[fin")):
+                self.bloc.append(l)
+        return False
+
     def _etat(self):
         if self.get_mapped():
             self.l_etat.set_text("%s  ·  %d electrons" % (self.sources.etat, len(self.schema.electrons)))
@@ -763,7 +811,11 @@ class Fenetre(Gtk.Window):
 def main():
     ap = argparse.ArgumentParser(description="Les puces du telephone Calypso et leurs registres, en direct.")
     ap.add_argument("--instance", type=int, default=1, help="1 : le banc (defaut) ; 4 : le firmware seul ; ...")
+    ap.add_argument("--sonde", metavar="SOCKET", help=argparse.SUPPRESS)
     a = ap.parse_args()
+    if a.sonde:
+        sonde(a.sonde)
+        return
     Fenetre(a.instance).show_all()
     Gtk.main()
 
