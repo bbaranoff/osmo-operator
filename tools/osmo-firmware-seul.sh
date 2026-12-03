@@ -223,6 +223,12 @@ demarrer() {
         pirelli_dpl10) ecran=s6b33b1x ;;    # Pirelli DP-L10, on CS4
         se_k2xx)       ecran=k2xx ;;        # Sony Ericsson K200i/K220i, on CS3
     esac
+    # THE KEYPAD WIRING of the model (qosmo calypso_armio.c, one table per keymap.h of osmocom-bb):
+    # with the Compal table the Pirelli and the K2xx answered another key to every button.
+    case "$modele" in
+        pirelli_dpl10) commun+=("CALYPSO_CLAVIER=${CALYPSO_CLAVIER:-pirelli}") ;;
+        se_k2xx)       commun+=("CALYPSO_CLAVIER=${CALYPSO_CLAVIER:-se_k2xx}") ;;
+    esac
     [ -n "${CALYPSO_LCD:-}" ] && ecran="$CALYPSO_LCD"
     [ -n "$ecran" ] && { commun+=("CALYPSO_LCD=$ecran"); dire "ecran du modele : $ecran"; }
     dire "$modele $fichier : instance $INST, $([ "$air" = 1 ] && echo "sur l air du banc" || echo "sans air.py (BTS classique ou AIR=0)"), ARFCN ${CALYPSO_FAUX_AIR:-${arfcn:-?}}"
