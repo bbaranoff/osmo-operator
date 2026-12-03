@@ -145,8 +145,24 @@ run_sh() {   # run_sh VAR=value... -- run.sh arguments
     local vars=()
     while [ "$#" -gt 0 ] && [ "$1" != -- ]; do vars+=("$1"); shift; done
     [ "$#" -gt 0 ] && shift
-    env -u FIRMWARE_APP -u FIRMWARE_ELF -u FIRMWARE_BIN -u FIRMWARE_FLASH -u CALYPSO_LCD \
-        INSTANCE="$INST" MODE=dsp OSMO_TRX=0 ${vars[@]+"${vars[@]}"} bash "$RUN_SH" "$@"
+    # [2026-12-03] NOT ON THE BENCH'S CORES. With the isolation on (/run/c54x-isol.env), run.sh
+    # gave any other instance the whole reserved set at SCHED_FIFO: a firmware that never idles
+    # (gta0x rssi: QEMU at 100 %) then sat, in real time, on the cores of the bench's DSP and
+    # QEMU, and the bench's mobile lost the cell (FBSB 255, bridge "horloge lente"). The lone
+    # firmware runs WITHOUT real-time priority on the cores of the core network
+    # (ISOL_CPUS_CN, lightly loaded). Not ISOL_CPUS_RESTE: on this machine it is the hyperthread
+    # SIBLING of the DSP's core, and a busy QEMU there gave the bench 60 bit errors per frame. Not
+    # the ordinary cores either: with the desktop on them the romload stalled at 1 %.
+    # ONE core only (the last of the list): given two cores without real time, the romload
+    # stalled at 1 % on every try; on one it passes. Tried 2026-12-03: gta0x rssi on cpu 7, the
+    # bench's mobile keeps its cell (BER 0). OSMO_FW_CPUS to choose.
+    local isol=()
+    if [ -r /run/c54x-isol.env ]; then
+        local autres; autres="$(. /run/c54x-isol.env; c="${ISOL_CPUS_CN:-${ISOL_AUTRES:-}}"; echo "${c##*,}")"
+        [ -n "${OSMO_FW_CPUS:-$autres}" ] && isol=("RT_CPUS=${OSMO_FW_CPUS:-$autres}" "RT_FIFO=" "RT_CPUS_PONT=${OSMO_FW_CPUS:-$autres}")
+    fi
+    env -u FIRMWARE_APP -u FIRMWARE_ELF -u FIRMWARE_BIN -u FIRMWARE_FLASH -u CALYPSO_LCD -u RT_CPUS_DSP -u RT_CPUS_QEMU \
+        INSTANCE="$INST" MODE=dsp OSMO_TRX=0 ${isol[@]+"${isol[@]}"} ${vars[@]+"${vars[@]}"} bash "$RUN_SH" "$@"
 }
 
 arreter() {
