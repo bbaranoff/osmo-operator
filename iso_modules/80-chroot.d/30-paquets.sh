@@ -164,6 +164,9 @@ if [ "${OSMO_VIA_OBS:-0}" = 1 ]; then
     for u in /usr/lib/systemd/system/osmo-*.service; do
         [ -e "$u" ] && systemctl disable "$(basename "$u")" >/dev/null 2>&1 || true
     done
+    # Root only (52-qemu.sh): the freshly unpacked units say User=osmocom again.
+    sed -i -e 's/^User=osmocom$/User=root/' -e 's/^Group=osmocom$/Group=root/' \
+        /usr/lib/systemd/system/osmo-*.service 2>/dev/null || true
     install -d /etc/osmocom
     # package version sha256 (of the .deb, from the repository index)
     dpkg-query -W -f '${Package} ${Version}\n' 'osmo-*' 'libosmo*' 2>/dev/null | while read -r p v; do

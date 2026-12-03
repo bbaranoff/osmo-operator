@@ -57,7 +57,9 @@ fi
 #   rootfs ok + squashfs bad  -> mksquashfs or the read-back
 #
 # Excluded (modified by the build on purpose): /opt and /root (sources and
-# venv), /usr/local, MongoDB, osmo-* units, calamares.desktop (NoDisplay),
+# venv), /usr/local, MongoDB, osmo-* units (under usr/lib/ AND lib/: the OBS
+# packages of the --fast stack record them as lib/systemd/system/osmo-*.service,
+# and the build lays the bench's units over them), calamares.desktop (NoDisplay),
 # live-boot (toram), os-release, usr/bin/screenfetch (patched by
 # 86-finitions.sh), and the ldd-closure libs of step 8b ($WORK/closure.list).
 # Deleted files (docs, locales) do not count.
@@ -75,7 +77,7 @@ _vfy_paquets() {   # $1 = label (rootfs|squashfs), $2 = root to check
     [ -s "$_skip" ] || _skip=/dev/null
     _vfy_out="/var/tmp/osmo-iso-verify-${_vfy_stamp}-${_k}.failed"
     ( cd "$_r" && cat var/lib/dpkg/info/*.md5sums 2>/dev/null \
-        | grep -vE '^[0-9a-f]{32}  (opt/|root/|usr/local/|mongodb|usr/lib/systemd/system/osmo-|usr/share/applications/calamares\.desktop$|lib/live/boot/|usr/lib/os-release$|usr/bin/screenfetch$)' \
+        | grep -vE '^[0-9a-f]{32}  (opt/|root/|usr/local/|mongodb|(usr/)?lib/systemd/system/osmo-|usr/share/applications/calamares\.desktop$|lib/live/boot/|usr/lib/os-release$|usr/bin/screenfetch$)' \
         | awk -v skip="$_skip" 'BEGIN{while((getline l < skip)>0) s[l]=1} !(substr($0,35) in s)' \
         | md5sum -c --quiet 2>/dev/null | grep -v 'open or read' \
         | sed 's/: FAILED$//' ) > "$_vfy_out" || true
