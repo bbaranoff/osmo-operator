@@ -98,6 +98,15 @@ unset _f
 
 # PPP pmOS kernel missing from the cache: fetch it from the GitHub release
 # « pmos-image » (build-pmos-image.yml) into the host cache and the rootfs.
+# A kernel of ANOTHER branch (the old edge 7.2.3 of the .deb cache, apk.info
+# « edge ... ») counts as missing: its pmaports cannot be embedded and
+# osmo-pmos-build would recompile it. dpkg -i replaces it (same package).
+_kb="$(cut -d' ' -f1 "$ROOTFS/opt/user_interface/kernel/pmos/apk.info" 2>/dev/null || true)"; _kb="${_kb#systemd-}"
+if [ -e "$ROOTFS/opt/user_interface/kernel/pmos/APKINDEX.tar.gz" ] && [ "$_kb" != "${OSMO_PMOS_BRANCH:-v26.06}" ]; then
+    echo -e "  ${YELLOW}!${NC} noyau pmOS PPP du cache sur « ${_kb:-?} », pas ${OSMO_PMOS_BRANCH:-v26.06} : remplace par celui de la release"
+    rm -f "$ROOTFS"/opt/user_interface/kernel/pmos/linux-postmarketos-stable-*.apk "$ROOTFS/opt/user_interface/kernel/pmos/APKINDEX.tar.gz"
+fi
+unset _kb
 if [ ! -e "$ROOTFS/opt/user_interface/kernel/pmos/APKINDEX.tar.gz" ]; then
     _kurl="${OSMO_PMOS_KERNEL_URL:-https://github.com/bbaranoff/osmo-operator/releases/download/pmos-image/osmo-build-pmos-kernel_${OSMO_PMOS_BRANCH:-v26.06}_amd64.deb}"
     _kdeb="${OSMO_DEB_CACHE:-/var/cache/osmo-debs}/$(basename "$_kurl")"

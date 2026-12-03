@@ -300,13 +300,35 @@ if [ "$DESKTOP" = 1 ]; then
 else
     DESK=(BUILD_DESKTOP=no)
 fi
+# ── The Armbian apt repo: fallback mirror when apt.armbian.com is down ─────
+# [2026-12-03] apt.armbian.com answered « 502 Bad Gateway » for the whole run:
+# the seven boards died in apt-get update (bcm2711.conf / post_repo_apt_update).
+# Probed once here; on a 5xx or no answer, compile.sh gets LOCAL_MIRROR= the
+# first official mirror that serves noble (Armbian writes it in the image's
+# armbian.sources too). OSMO_ARMBIAN_MIRROR=host/path forces one, =none disables.
+MIRROR=()
+_am_ok() { local c; c=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "http://$1/dists/$RELEASE/InRelease" 2>/dev/null); [ -n "$c" ] && [ "$c" != 000 ] && [ "$c" -lt 500 ]; }
+case "${OSMO_ARMBIAN_MIRROR:-}" in
+    none) ;;
+    "") if [ "$PREPARE" != 1 ] && [ "$DRY" != 1 ] && ! _am_ok apt.armbian.com; then
+            for m in mirrors.dotsrc.org/armbian-apt armbian.hosthatch.com/apt mirrors.tuna.tsinghua.edu.cn/armbian; do
+                c=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "http://$m/dists/$RELEASE/InRelease" 2>/dev/null)
+                if [ "$c" = 200 ]; then MIRROR=("LOCAL_MIRROR=$m"); break; fi
+            done
+            [ ${#MIRROR[@]} -gt 0 ] && warn "apt.armbian.com en panne : depot Armbian pris sur ${MIRROR[0]#LOCAL_MIRROR=}" \
+                || warn "apt.armbian.com en panne et aucun miroir ne repond : compile.sh va sans doute echouer"
+        fi ;;
+    *) MIRROR=("LOCAL_MIRROR=$OSMO_ARMBIAN_MIRROR") ;;
+esac
+unset -f _am_ok
+
 IMGS=()
 for b in $BOARDS; do
     br=$(board_branch "$b")
     if [ "$KERNEL_ONLY" = 1 ]; then
-        CMD=(./compile.sh kernel "BOARD=$b" "BRANCH=$br" "RELEASE=$RELEASE" KERNEL_CONFIGURE=no)
+        CMD=(./compile.sh kernel "BOARD=$b" "BRANCH=$br" "RELEASE=$RELEASE" KERNEL_CONFIGURE=no "${MIRROR[@]}")
     else
-        CMD=(./compile.sh build "BOARD=$b" "BRANCH=$br" "RELEASE=$RELEASE" BUILD_MINIMAL=no "${DESK[@]}" KERNEL_CONFIGURE=no COMPRESS_OUTPUTIMAGE=sha,img)
+        CMD=(./compile.sh build "BOARD=$b" "BRANCH=$br" "RELEASE=$RELEASE" BUILD_MINIMAL=no "${DESK[@]}" KERNEL_CONFIGURE=no COMPRESS_OUTPUTIMAGE=sha,img "${MIRROR[@]}")
     fi
     case "$(board_file "$b" 2>/dev/null)" in *.conf|"") ;; *) CMD+=(EXPERT=yes) ;; esac
     if [ "$PREPARE" = 1 ] || [ "$DRY" = 1 ]; then
