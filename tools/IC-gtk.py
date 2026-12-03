@@ -296,11 +296,19 @@ class Sources:
             d = self._lire("calypso_tx_rom", 4)
             if len(d) == 4:
                 v["iota.bul"] = v["pa.tx"] = v["ant.tx"] = struct.unpack("<I", d)[0] & 0xffff
-            for nom, cles in (("calypso_pcm_dl", ("iota.vdl", "audio.dl")), ("calypso_pcm_ul", ("iota.vul",))):
-                d = self._lire(nom, 4)
-                if len(d) == 4:
-                    for c in cles:
-                        v[c] = (struct.unpack("<I", d)[0] // 160) & 0xffff
+            # THE VOICE. The audio bridge of the bench (run.sh step 5b) fills calypso_pcm_ul from
+            # the microphone ALL THE TIME, call or not; the DSP only takes these samples on a
+            # traffic channel, and only then writes calypso_pcm_dl. The microphone is therefore
+            # shown flowing only while the downlink voice advances: during a call.
+            d = self._lire("calypso_pcm_dl", 4)
+            if len(d) == 4:
+                dl = struct.unpack("<I", d)[0]
+                if dl != getattr(self, "_dl", None):
+                    self._dl, self._dl_t = dl, time.time()
+                v["iota.vdl"] = v["audio.dl"] = (dl // 160) & 0xffff
+            d = self._lire("calypso_pcm_ul", 4)
+            if len(d) == 4 and time.time() - getattr(self, "_dl_t", 0) < 1.0:
+                v["iota.vul"] = (struct.unpack("<I", d)[0] // 160) & 0xffff
             d = self._lire("calypso_lcd", 20)
             if len(d) >= 20:
                 v["lcd.seq"] = v["uwire.n"] = struct.unpack_from("<I", d, 16)[0] & 0xffff
