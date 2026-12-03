@@ -132,7 +132,8 @@ BANC_ARGS = os.path.join(REPO, "tools", "osmo-banc-args.sh")     # ... and the W
 C123_GTK = os.path.join(REPO, "tools", "osmo-c123-gtk.py")
 # display names of the osmocom-bb boards (the LIST of boards is read from the disk; a board
 # missing here is shown under its directory name)
-FW_MODELES = {"compal_e88": "Motorola C115/C117/C118/C121/C123", "compal_e86": "Motorola C139/C140",
+FW_MODELES = {"magnetite": "FreeCalypso Magnetite (vrai firmware TI du Motorola C139)",
+              "compal_e88": "Motorola C115/C117/C118/C121/C123", "compal_e86": "Motorola C139/C140",
               "compal_e99": "Motorola C155", "gta0x": "Openmoko GTA01/GTA02", "pirelli_dpl10": "Pirelli DP-L10",
               "se_j100": "Sony Ericsson J100i", "fcdev3b": "FreeCalypso FCDEV3B", "gtm900b": "Huawei GTM900-B",
               "mt62xx": "MediaTek MT62xx"}
@@ -2538,9 +2539,18 @@ class Fenetre(Gtk.Window):
         b.pack_start(self.fw_l23_note, False, False, 0)
 
         b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        # [2026-12-03] Magnetite is no longer a launcher apart: it is the model "magnetite" of the
+        # list above (osmo-firmware-seul.sh), with the DSP and the air of the bench. This box is
+        # built but not shown; only "Installer Magnetite" remains, while the image is missing.
         s = SectionRepliable("FreeCalypso Magnetite - le vrai firmware du Motorola C139", cle="fw-magnetite")
         s.add(b)
-        page.pack_start(s, False, False, 0)
+        self.mg_b_installer2 = Gtk.Button(label="Installer FreeCalypso Magnetite (le vrai firmware du C139)")
+        self.mg_b_installer2.set_tooltip_text("addition.sh --magnetite : Wine, compilateur TI, compilation ; long, une seule fois. "
+                                              "Il apparait ensuite dans la liste des telephones.")
+        self.mg_b_installer2.set_halign(Gtk.Align.START)
+        self.mg_b_installer2.set_no_show_all(True)
+        self.mg_b_installer2.connect("clicked", lambda *_: self.mg_installer())
+        page.pack_start(self.mg_b_installer2, False, False, 0)
         mg = Gtk.Box(spacing=6)
         b.pack_start(mg, False, False, 0)
         self.mg_b_installer = Gtk.Button(label="Installer Magnetite")
@@ -2593,6 +2603,7 @@ class Fenetre(Gtk.Window):
             if len(c) >= 5:
                 elfs.setdefault(c[0], []).append((os.path.basename(c[3]), c[1], c[2], c[4] == "oui", c[5] if len(c) > 5 else ""))
         avant = self.fw_modele.get_active_id()
+        self.mg_b_installer2.set_visible("magnetite" not in elfs)
         self.fw_elfs = elfs
         self.fw_modele.remove_all()
         for m in sorted(elfs):
@@ -2612,7 +2623,8 @@ class Fenetre(Gtk.Window):
         liste = self.fw_elfs.get(self.fw_modele.get_active_id() or "", [])
         self.fw_fichier.remove_all()
         for fichier, app, variante, ok, _note in liste:
-            self.fw_fichier.append(fichier, "%s (%s)%s" % (app, variante or "?", "" if ok else "  -  non lancable ici"))
+            self.fw_fichier.append(fichier, fichier if variante == "flash" else
+                                   "%s (%s)%s" % (app, variante or "?", "" if ok else "  -  non lancable ici"))
         noms = [f[0] for f in liste]
         lancables = [f[0] for f in liste if f[3]]
         # the application "that works" first, else the first one the bench can load
@@ -2755,7 +2767,11 @@ class Fenetre(Gtk.Window):
         sends as « got N bytes from modem, data looks like: 4c 61 ... »: those bytes are
         put back into text, the other lines (osmocon's own) are shown as they are."""
         self._fw_suivi_arreter()
-        chemin = os.path.join("/tmp", "c54x-pont" if str(inst) == "1" else "c54x-pont%s" % inst, "osmocon.log")
+        d = os.path.join("/tmp", "c54x-pont" if str(inst) == "1" else "c54x-pont%s" % inst)
+        c = self._fw_choisi()
+        # Magnetite has no osmocon: its RVTMUX traces (rvinterf, when installed), else QEMU's log
+        noms = ("rvinterf.log", "qemu.log") if c and c[0] == "magnetite" else ("osmocon.log",)
+        chemin = next((os.path.join(d, n) for n in noms if os.path.exists(os.path.join(d, n))), os.path.join(d, noms[-1]))
         self._fw_ecrire("\n── console du firmware : %s ──\n" % chemin)
         s = {"chemin": chemin, "pos": 0, "reste": b"", "ligne": ""}
         s["source"] = GLib.timeout_add(400, self._fw_suivi_tic, s)
@@ -2827,7 +2843,7 @@ class Fenetre(Gtk.Window):
     # one skin per board (the osmocom-bb directory of the firmware): « selon le firmware »
     # shows the phone the firmware was built for, when its photo is in data/
     FW_SKINS = {"compal_e88": "c123", "compal_e86": "c139", "compal_e99": "c155", "pirelli_dpl10": "dpl10",
-                "se_j100": "j100", "se_k2xx": "k220"}
+                "se_j100": "j100", "se_k2xx": "k220", "magnetite": "c139"}
 
     def _fw_skin_voulu(self):
         k = self.fw_skin.get_active_id() or "auto"

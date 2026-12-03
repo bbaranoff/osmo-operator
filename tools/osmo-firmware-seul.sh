@@ -38,6 +38,7 @@
 set -u
 GSM_ROOT="${GSM_ROOT:-/opt/GSM}"
 BOARDS="${FIRMWARE_BOARDS:-$GSM_ROOT/firmware/board}"
+MAGNETITE="${FIRMWARE_MAGNETITE:-$GSM_ROOT/firmware/magnetite}"    # FreeCalypso Magnetite flash images (*.img)
 RUN_SH="${RUN_SH:-$GSM_ROOT/c54x_exe/run.sh}"
 INST="${OSMO_FW_INSTANCE:-4}"
 RUNDIR_I="/tmp/c54x-pont$INST"
@@ -96,6 +97,14 @@ lister() {
                 "$([ "$MODE" = non ] && echo non || echo oui)" "$NOTE"
         done
     done
+    # [2026-12-03] MAGNETITE IS ONE OF THEM: the real firmware of the C139 (FreeCalypso, a 4 MiB
+    # flash image, not an .elf) is a model like the others, "magnetite", launched by the same
+    # run.sh (FIRMWARE_FLASH: the DSP and the air of the bench, where the standalone
+    # scripts/magnetite-c139.sh had neither and searched for ever).
+    for f in "$MAGNETITE"/*.img; do
+        [ -f "$f" ] || continue
+        printf 'magnetite\tmagnetite\tflash\t%s\toui\t%s\n' "$f" "vrai firmware TI en flash : pile et interface dans le firmware, ecran couleur du C139"
+    done
 }
 
 # pid of step $1 of the instance if it lives (root or not: /proc, not kill -0)
@@ -118,7 +127,9 @@ etat() {
     local n p elf
     if en_marche; then
         elf="$(elf_en_cours)"
-        if [ -n "$elf" ]; then
+        if [ -z "$elf" ] && tr '\0' '\n' < "/proc/$(pid_vivant qemu)/cmdline" 2>/dev/null | grep -q 'flash\.img'; then
+            dire "en marche : magnetite $(basename "$(cat "$RUNDIR_I/flash.src" 2>/dev/null || echo c139-flash.img)") (instance $INST)"
+        elif [ -n "$elf" ]; then
             elf="$(readlink -f "$elf" 2>/dev/null || echo "$elf")"
             dire "en marche : $(basename "$(dirname "$elf")") $(basename "$elf") (instance $INST)"
         else
@@ -175,9 +186,10 @@ demarrer() {
     [ -n "$modele" ] && [ -n "$fichier" ] || rater "usage : $0 start MODELE FICHIER.elf (voir : $0 liste)"
     case "$modele$fichier" in */*) rater "MODELE et FICHIER sont des noms, sans chemin (voir : $0 liste)" ;; esac
     chemin="$BOARDS/$modele/$fichier"
+    [ "$modele" = magnetite ] && chemin="$MAGNETITE/$fichier"
     [ -f "$chemin" ] || rater "firmware absent : $chemin"
     [ -r "$RUN_SH" ] || rater "run.sh absent : $RUN_SH"
-    classer "$modele" "$fichier"
+    if [ "$modele" = magnetite ]; then MODE=flash APP=magnetite NOTE=""; else classer "$modele" "$fichier"; fi
     [ "$MODE" = non ] && { printf '[firmware seul] NON LANCABLE : %s %s : %s\n' "$modele" "$fichier" "$NOTE" >&2; exit 3; }
     if en_marche; then
         dire "un firmware tourne deja dans l instance $INST : arret d abord"
@@ -193,7 +205,7 @@ demarrer() {
     # names the one of the firmware. compal_e88 keeps the C123 ST7558 (no variable).
     local ecran=""
     case "$modele" in
-        compal_e86)    ecran=c139 ;;        # TD014, the panel of the C139/C140
+        compal_e86|magnetite) ecran=c139 ;; # TD014, the panel of the C139/C140
         compal_e99)    ecran=ssd1783 ;;     # Motorola C155
         se_j100)       ecran=ssd1963 ;;     # Sony Ericsson J100i
         pirelli_dpl10) ecran=s6b33b1x ;;    # Pirelli DP-L10, on CS4
@@ -203,7 +215,13 @@ demarrer() {
     [ -n "$ecran" ] && { commun+=("CALYPSO_LCD=$ecran"); dire "ecran du modele : $ecran"; }
     dire "$modele $fichier : instance $INST, $([ "$air" = 1 ] && echo "sur l air du banc" || echo "sans air.py (BTS classique ou AIR=0)"), ARFCN ${CALYPSO_FAUX_AIR:-${arfcn:-?}}"
     [ -n "$NOTE" ] && dire "attention : $NOTE"
-    if [ "$MODE" = app ]; then
+    if [ "$MODE" = flash ]; then
+        # the flash image: steps 1 (DSP), 2 (QEMU on the flash), 3 (rvinterf when installed), air
+        for e in 1 2 3 $([ "$air" = 1 ] && echo a); do
+            run_sh "FIRMWARE_FLASH=$chemin" "${commun[@]}" -- --step "$e" \
+                || { dire "l etape $e a echoue : nettoyage de l instance $INST"; arreter; exit 1; }
+        done
+    elif [ "$MODE" = app ]; then
         # exactly banc-rssi, with the chosen application
         run_sh "FIRMWARE_APP=$APP" "${commun[@]}" -- \
             || { dire "le lancement a echoue : nettoyage de l instance $INST"; arreter; exit 1; }
