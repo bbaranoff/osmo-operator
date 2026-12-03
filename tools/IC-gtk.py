@@ -20,6 +20,7 @@
 #
 #   IC-gtk.py [--instance N]     N = 1: the bench; 4: the lone firmware; ...
 import argparse
+import collections
 import math
 import mmap
 import os
@@ -157,6 +158,13 @@ FILS = {
     "iota_audio": ([(330, 680), (330, 740)], "ecouteur", (0.6, 0.6, 0.9)),
     "audio_iota": ([(420, 740), (420, 680)], "micro", (0.6, 0.6, 0.9)),
     "sim_carte": ([(750, 710), (750, 850)], "IO / CLK / RST", (0.6, 0.6, 0.4)),
+    # the internal bus of the ARM towards each peripheral (strobes of the RHEA bridge)
+    "arm_inth": ([(1570, 236), (1600, 236), (1600, 372), (1570, 372)], "", (0.6, 0.6, 0.7)),
+    "arm_armio": ([(1570, 244), (1608, 244), (1608, 492), (1570, 492)], "", (0.6, 0.6, 0.7)),
+    "arm_uwire": ([(1570, 252), (1616, 252), (1616, 596), (1570, 596)], "", (0.6, 0.6, 0.7)),
+    "arm_uart": ([(1570, 260), (1624, 260), (1624, 696), (1570, 696)], "bus RHEA", (0.6, 0.6, 0.7)),
+    "arm_iota": ([(1280, 258), (1272, 258), (1272, 600), (535, 600), (535, 625), (520, 625)], "SPI", (0.6, 0.6, 0.7)),
+    "arm_sim": ([(1280, 264), (1276, 264), (1276, 610), (922, 610), (922, 675), (900, 675)], "", (0.6, 0.6, 0.7)),
 }
 RX = [("ant_asm", 1), ("asm_trf", 1), ("trf_iota", 1), ("iota_dsp", 1)]
 TX = [("dsp_iota", 1), ("iota_trf", 1), ("trf_pa", 1)]
@@ -214,6 +222,271 @@ REGISTRES = [
 ]
 
 
+# ── the bus ring: what the firmware really does to the chips ────────────────────────────────
+# (low, high, chip, name, path of a STORE: ARM -> chip; a LOAD travels the other way)
+ADRESSES = [
+    (0xFFD00000, 0xFFD0FFFF, "api", "API", [("api_arm", -1)]),
+    (0xFFFE0000, 0xFFFE07FF, "sim", "SIM", [("arm_sim", 1)]),
+    (0xFFFE1800, 0xFFFE1FFF, "arm", "RTC", []),
+    (0xFFFE2800, 0xFFFE2FFF, "uwire", "I2C", [("arm_uwire", 1)]),
+    (0xFFFE3000, 0xFFFE37FF, "iota", "SPI", [("arm_iota", 1)]),
+    (0xFFFE3800, 0xFFFE3FFF, "arm", "TIMER", []),
+    (0xFFFE4000, 0xFFFE47FF, "uwire", "UWIRE", [("arm_uwire", 1)]),
+    (0xFFFE4800, 0xFFFE4FFF, "armio", "ARMIO", [("arm_armio", 1)]),
+    (0xFFFEF000, 0xFFFEF0FF, "arm", "CONF", []),
+    (0xFFFF1000, 0xFFFF1FFF, "tpu", "TPU", [("arm_tpu", 1)]),
+    (0xFFFF5000, 0xFFFF57FF, "uart", "UART_IRDA", [("arm_uart", 1)]),
+    (0xFFFF5800, 0xFFFF5FFF, "uart", "UART_MODEM", [("arm_uart", 1)]),
+    (0xFFFF9000, 0xFFFF97FF, "tpu", "TPU_RAM", [("arm_tpu", 1)]),
+    (0xFFFF9800, 0xFFFF98FF, "arm", "DPLL", []),
+    (0xFFFFF800, 0xFFFFF8FF, "arm", "WDOG", []),
+    (0xFFFFF900, 0xFFFFF9FF, "arm", "RHEA", []),
+    (0xFFFFFA00, 0xFFFFFAFF, "inth", "INTH", [("arm_inth", 1)]),
+    (0xFFFFFB00, 0xFFFFFBFF, "mem", "MEMIF", [("arm_mem", 1)]),
+    (0xFFFFFC00, 0xFFFFFCFF, "arm", "DMA", []),
+    (0xFFFFFD00, 0xFFFFFDFF, "arm", "CLKM", []),
+]
+NOMS_REG = {
+    "TPU": {0: "CTRL", 2: "INT_CTRL", 4: "INT_STAT", 0xC: "OFFSET", 0xE: "SYNCHRO", 0x20: "IT_DSP_PG"},
+    "INTH": {0: "IT_REG1", 2: "IT_REG2", 8: "MASK1", 0xA: "MASK2", 0x10: "IRQ_NUM", 0x12: "FIQ_NUM", 0x14: "IRQ_CTRL"},
+    "ARMIO": {0: "LATCH_IN", 2: "LATCH_OUT", 4: "IO_CNTL", 0xA: "KBR_LATCH", 0xC: "KBC", 0xE: "BUZZ_LEVEL",
+              0x10: "LIGHT_LEVEL", 0x16: "KBD_GPIO_INT", 0x18: "KBD_GPIO_MASKIT"},
+    "SPI": {0: "SET1", 2: "SET2", 4: "CTRL", 6: "STATUS", 8: "TX_LSB", 0xA: "TX_MSB", 0xC: "RX_LSB", 0xE: "RX_MSB"},
+    "UWIRE": {0: "DATA", 2: "CSR", 4: "SR1", 6: "SR2", 8: "SR3"},
+    "UART_MODEM": {0: "RHR/THR", 1: "IER", 2: "IIR/FCR", 3: "LCR", 4: "MCR", 5: "LSR", 6: "MSR", 7: "SPR", 8: "MDR1"},
+    "UART_IRDA": {0: "RHR/THR", 1: "IER", 2: "IIR/FCR", 3: "LCR", 4: "MCR", 5: "LSR", 6: "MSR", 7: "SPR", 8: "MDR1"},
+    "CLKM": {0: "CNTL_ARM_CLK", 2: "CNTL_CLK", 4: "CNTL_RST", 8: "CNTL_ARM_DIV"},
+}
+TPU_MOVE = {0: "TSP_CTRL1", 1: "TSP_CTRL2", 4: "TX_1", 3: "TX_2", 2: "TX_3", 5: "TX_4", 6: "TSP_ACT_L", 7: "TSP_ACT_U",
+            9: "TSP_SET1", 0xA: "TSP_SET2", 0xB: "TSP_SET3", 0x10: "DSP_INT_PG", 0x11: "GAUGING_EN"}
+TRF_REG = {0: "RX (gain)", 1: "PLL (canal)", 2: "PWR (mode)", 3: "CFG"}
+
+
+def nom_adresse(addr):
+    """(chip, name, path of a store) of a peripheral address."""
+    for bas, haut, puce, nom, chemin in ADRESSES:
+        if bas <= addr <= haut:
+            d = addr - bas
+            if nom == "API":
+                i = d // 2
+                if i < 80:
+                    page, noms = (("W0", NOMS_W), ("W1", NOMS_W), ("R0", NOMS_R), ("R1", NOMS_R))[i // 20]
+                    return puce, "API %s %s" % (page, noms[i % 20]), chemin
+                return puce, "API NDB+%03x (DSP %04x)" % (d - 160, 0x800 + i), chemin
+            if nom == "INTH" and 0x20 <= d < 0x60:
+                return puce, "INTH ILR%d" % ((d - 0x20) // 2), chemin
+            if nom == "TPU_RAM":
+                return puce, "TPU RAM[%d]" % (d // 2), chemin
+            r = NOMS_REG.get(nom, {}).get(d)
+            return puce, "%s %s" % (nom, r) if r else "%s+%02x" % (nom, d), chemin
+    return "arm", "%08X" % addr, []
+
+
+class Message:
+    """One thing a chip sent to another: a bus access of the ARM (from the ring), or what follows
+    from it on a serial line (TSP word, UART character, I2C byte) - `derive` then."""
+    __slots__ = ("n", "t", "pc", "addr", "val", "taille", "ecrit", "repete", "puce", "nom", "chemin", "bits",
+                 "texte", "derive", "detail")
+
+    def court(self):
+        if self.derive:
+            return self.texte
+        return "%s %s %s %0*x" % ("W" if self.ecrit else "R", self.nom, "<-" if self.ecrit else "->",
+                                  2 * self.taille, self.val)
+
+
+class Bus:
+    """Reads the ring of busring.c (qosmo/tools/qosmo-tbring): /dev/shm/calypso_bus and its table
+    of instructions calypso_bus.asm. journal: the last messages, oldest first."""
+
+    def __init__(self, shm):
+        self.chemin = os.path.join(shm, "calypso_bus")
+        self.m, self.lu, self.entrees = None, 0, 0
+        self.asm, self.asm_pos = {}, 0              # pc -> [size, bytes, text]
+        self.journal = collections.deque(maxlen=30000)
+        self.frais = {}                             # path key -> newest message not yet shown
+        self.debit, self.total, self.n = 0, 0, 0
+        self._c0, self._t0 = 0, 0.0
+        self.tsp = {"tx": [0, 0, 0, 0], "ctrl1": 0}
+        self.actif, self.fin, self.present = False, False, False
+        threading.Thread(target=self._fil, daemon=True).start()
+
+    def _ouvrir(self):
+        try:
+            with open(self.chemin, "rb") as f:
+                m = mmap.mmap(f.fileno(), 0, prot=mmap.PROT_READ)
+            if m[:8] != b"BUSRNG01":
+                return False
+            self.m = m
+            self.entrees, compte = struct.unpack_from("<QQ", m, 8)
+            self.lu = max(0, compte - 2000)
+            self.ino = os.stat(self.chemin).st_ino
+            self.asm, self.asm_pos = {}, 0
+            return True
+        except (OSError, ValueError, struct.error):
+            return False
+
+    def _table_asm(self):
+        try:
+            with open(self.chemin + ".asm", "rb") as f:
+                f.seek(self.asm_pos)
+                bloc = f.read()
+        except OSError:
+            return
+        fin = bloc.rfind(b"\n")
+        if fin < 0:
+            return
+        self.asm_pos += fin + 1
+        neufs = []
+        for l in bloc[:fin].decode("latin1").split("\n"):
+            c = l.split("\t")
+            if len(c) >= 3:
+                try:
+                    pc = int(c[0], 16)
+                    self.asm[pc] = [int(c[1] or 0), bytes.fromhex(c[2]), c[3].strip() if len(c) > 3 else ""]
+                except ValueError:
+                    continue
+                if not self.asm[pc][2]:
+                    neufs.append(pc)
+        if neufs:
+            self._desassembler(neufs)
+
+    def _desassembler(self, pcs):
+        """QEMU built without capstone gives no text: objdump on the bytes, ARM and Thumb apart."""
+        import subprocess
+        import tempfile
+        for pouce in (False, True):
+            lot = [pc for pc in pcs if (self.asm[pc][0] == 2) == pouce]
+            if not lot:
+                continue
+            pas = 2 if pouce else 4
+            try:
+                with tempfile.NamedTemporaryFile(suffix=".bin") as f:
+                    f.write(b"".join(self.asm[pc][1][:pas].ljust(pas, b"\0") for pc in lot))
+                    f.flush()
+                    out = subprocess.run(["arm-none-eabi-objdump", "-D", "-b", "binary", "-marm"]
+                                         + (["-Mforce-thumb"] if pouce else []) + [f.name],
+                                         capture_output=True, text=True, timeout=20).stdout
+            except (OSError, subprocess.SubprocessError):
+                return
+            for l in out.split("\n"):
+                c = l.split("\t")
+                if len(c) >= 3 and c[0].strip().endswith(":"):
+                    try:
+                        i = int(c[0].strip()[:-1], 16) // pas
+                    except ValueError:
+                        continue
+                    if i < len(lot):
+                        t = " ".join(x.strip() for x in c[2:])
+                        self.asm[lot[i]][2] = re.sub(r"\s*[;@].*$", "", t)
+
+    def instruction(self, pc):
+        a = self.asm.get(pc)
+        return (a[2] or a[1].hex()) if a else "?"
+
+    def _message(self, t, pc, addr, val, taille, ecrit, repete):
+        m = Message()
+        self.n += 1
+        m.n, m.t, m.pc, m.addr, m.val, m.taille, m.ecrit, m.repete = self.n, t, pc, addr, val, taille, ecrit, repete
+        m.puce, m.nom, ch = nom_adresse(addr)
+        m.chemin = ch if ecrit else [(f, -s) for f, s in reversed(ch)]
+        m.bits = [(val >> k) & 1 for k in range(8 * taille - 1, -1, -1)]
+        m.texte, m.derive, m.detail = "", False, ""
+        return m
+
+    def _derive(self, m, chemin, bits, texte, detail):
+        d = Message()
+        self.n += 1
+        d.n, d.t, d.pc, d.addr, d.val, d.taille, d.ecrit, d.repete = self.n, m.t, m.pc, m.addr, m.val, m.taille, m.ecrit, 0
+        d.puce, d.nom, d.chemin, d.bits, d.texte, d.derive, d.detail = m.puce, m.nom, chemin, bits, texte, True, detail
+        return d
+
+    def _suites(self, m):
+        """What an access puts on a serial line, by the rules of the chip addressed."""
+        out = []
+        if m.nom.startswith("TPU RAM") and m.ecrit:
+            op, v = (m.val >> 13) & 7, m.val & 0x1FFF
+            if op == 4:
+                reg, data = m.val & 0x1F, (m.val >> 5) & 0xFF
+                m.detail = "instruction TPU : MOVE %s <- 0x%02x" % (TPU_MOVE.get(reg, "reg 0x%02x" % reg), data)
+                tsp = self.tsp
+                if reg in (4, 3, 2, 5):
+                    tsp["tx"][(4, 3, 2, 5).index(reg)] = data
+                elif reg == 0:
+                    tsp["ctrl1"] = data
+                elif reg == 1 and data & 2:
+                    dev, n = (tsp["ctrl1"] >> 5) & 7, (tsp["ctrl1"] & 0x1F) + 1
+                    mot = 0
+                    for k in range((n + 7) // 8):
+                        mot = (mot << 8) | tsp["tx"][k]
+                    mot &= (1 << n) - 1
+                    bits = [(mot >> k) & 1 for k in range(n - 1, -1, -1)]
+                    if dev in (1, 2):
+                        quoi = "TRF6151 %s" % TRF_REG.get(mot & 7, "reg %d" % (mot & 7))
+                        ch = [("tpu_tsp", 1), ("tsp_trf", 1)]
+                    else:
+                        quoi, ch = ("Iota (TWL3025)" if dev == 0 else "peripherique %d" % dev), [("tpu_tsp", 1)]
+                    out.append(self._derive(m, ch, bits, "TSP %d bits 0x%0*x -> %s" % (n, (n + 3) // 4, mot, quoi),
+                                            "mot serie TSP : TSPEN%d, %d bits, poids fort en tete, joue par le TPU "
+                                            "a l instant programme de la trame" % (dev, n)))
+            else:
+                m.detail = "instruction TPU : %s %d" % ({0: "SLEEP", 1: "AT", 2: "OFFSET", 3: "SYNCHRO", 5: "WAIT"}
+                                                        .get(op, "op%d" % op), v)
+        elif m.nom in ("UART_MODEM RHR/THR", "UART_IRDA RHR/THR"):
+            o = m.val & 0xFF
+            bits = [0] + [(o >> k) & 1 for k in range(8)] + [1]
+            car = chr(o) if 32 <= o < 127 else "."
+            out.append(self._derive(m, [("uart_hote", 1 if m.ecrit else -1)], bits,
+                                    "UART %s 0x%02x '%s'" % ("TX" if m.ecrit else "RX", o, car),
+                                    "trame serie : start (0), 8 bits poids faible en tete, stop (1)"))
+        elif m.nom == "I2C+02" and m.ecrit:
+            o = m.val & 0xFF
+            out.append(self._derive(m, [("uwire_lcd", 1)], [(o >> k) & 1 for k in range(7, -1, -1)] + [0],
+                                    "I2C octet 0x%02x -> ecran" % o, "octet I2C : 8 bits poids fort en tete, puis ACK (0)"))
+        return out
+
+    def _fil(self):
+        while not self.fin:
+            time.sleep(0.03)
+            if not self.actif:
+                continue
+            if self.m is not None:
+                try:
+                    if os.stat(self.chemin).st_ino != self.ino:
+                        self.m = None                       # the instance was restarted: a new ring
+                except OSError:
+                    self.m = None
+            if self.m is None and not self._ouvrir():
+                self.present = False
+                time.sleep(1.0)
+                continue
+            self.present = True
+            compte = struct.unpack_from("<Q", self.m, 16)[0]
+            t0 = time.time()
+            if t0 - self._t0 >= 0.5:                        # accesses per second, over the last half second
+                self.debit = (compte - self._c0) / (t0 - self._t0) if compte >= self._c0 else 0
+                self._c0, self._t0 = compte, t0
+            if compte < self.lu:
+                self.lu = 0
+            if compte == self.lu:
+                continue
+            if compte - self.lu > 4000:                     # behind: keep the newest
+                self.lu = compte - 4000
+            self._table_asm()
+            self.total += compte - self.lu
+            while self.lu < compte:
+                t, pc, addr, val, taille, ecrit, _r, repete = struct.unpack_from(
+                    "<QIIQBBHI", self.m, 64 + 32 * (self.lu % self.entrees))
+                self.lu += 1
+                if not 1 <= taille <= 8:
+                    continue
+                m = self._message(t, pc, addr, val & ((1 << (8 * taille)) - 1), taille, ecrit, repete)
+                for x in [m] + self._suites(m):
+                    self.journal.append(x)
+                    if x.chemin:
+                        self.frais[tuple(x.chemin)] = x
+
+
 class Sources:
     """Reads the bench. valeurs(): {key: int}. A fast thread latches the task words of the
     API RAM (the ARM clears its W page every frame: a 10 Hz reader would only see zeros)."""
@@ -231,6 +504,7 @@ class Sources:
         self.loquet = {}                      # key -> (value, time)
         self.fin = False
         self.actif = False                    # set by the page while it is shown
+        self.bus = Bus(self.shm)
         threading.Thread(target=self._fil_api, daemon=True).start()
         threading.Thread(target=self._fil_lent, daemon=True).start()
 
@@ -498,6 +772,10 @@ class Schema(Gtk.DrawingArea):
         self.activite = {}                                      # wire -> glow
         self.pos = {}                                           # key -> (x, y, w) of its row
         self.selection = None
+        self.bus = sources.bus
+        self.eclat_puce, self.gel = {}, False
+        self.vols = []                          # real messages in flight: [message, head distance, total, points, colour]
+        self.msg_choisi, self.choisi_msg = None, None       # the message clicked, and who to tell
         rang = {}
         for cle, puce, _l, _b, _c, _f, _a in REGISTRES:
             _t, _s, x, y, w, _h, _col, _d = PUCES[puce]
@@ -519,7 +797,10 @@ class Schema(Gtk.DrawingArea):
             pts += p
         x, y, w = self.pos[cle]
         ax = pts[-1][0]
-        pts.append((x if abs(ax - x) < abs(ax - (x + w)) else x + w, y + 8))   # into the register, by the nearest side
+        cote = x if abs(ax - x) < abs(ax - (x + w)) else x + w
+        if pts[-1][1] != y + 8:
+            pts.append((pts[-1][0], y + 8))     # square corners only: a slanted hop draws the bits as stairs
+        pts.append((cote, y + 8))               # into the register, by the nearest side
         pts.append((x + w / 2, y + 8))
         return pts
 
@@ -536,7 +817,7 @@ class Schema(Gtk.DrawingArea):
             x = v.get(cle)
             if x is None or x == self.attendu.get(cle, self.montre.get(cle)):
                 continue
-            if not fils or cle not in self.montre:              # no wire, or first value: at once
+            if not fils or cle not in self.montre or self.bus.present:  # no wire, first value, or real messages
                 self.montre[cle] = x
                 self.eclat[cle] = 1.0 if cle in self.attendu or fils else 0.6
                 self.attendu[cle] = x
@@ -552,6 +833,25 @@ class Schema(Gtk.DrawingArea):
                 self.electrons.append([cle, 0.0, total, pts, col, bits_de(x), False])
                 for f, _s in fils:
                     self.activite[f] = 1.0
+        # THE REAL MESSAGES (bus ring): on each path, the newest access not yet shown leaves when
+        # the path is free - the ARM makes 30 000 accesses a second, the eye follows a few
+        if self.bus.present and not self.gel:
+            occupe = {tuple(e[0].chemin) for e in self.vols}
+            for cle_ch in list(self.bus.frais):
+                if cle_ch not in occupe:
+                    m = self.bus.frais.pop(cle_ch, None)
+                    if m is not None:
+                        self.lancer(m)
+        suite = []
+        for e in self.vols:
+            e[1] += VITESSE * self.vitesse * dt
+            if e[1] - len(e[0].bits) * PAS_BIT < e[2]:
+                suite.append(e)
+            else:
+                self.eclat_puce[e[0].puce] = 1.0
+        self.vols = suite
+        for k in list(self.eclat_puce):
+            self.eclat_puce[k] = max(0.0, self.eclat_puce[k] - dt * 2.5)
         reste = []
         for e in self.electrons:
             e[1] += VITESSE * self.vitesse * dt
@@ -570,6 +870,37 @@ class Schema(Gtk.DrawingArea):
         self.queue_draw()
         return True
 
+    def lancer(self, m):
+        """Puts a message on its wires (from the ring, or replayed from the list)."""
+        pts = []
+        for f, sens in m.chemin:
+            q = FILS[f][0] if sens > 0 else FILS[f][0][::-1]
+            pts += q if not pts or pts[-1] != q[0] else q[1:]
+            self.activite[f] = 1.0
+        if len(pts) < 2:
+            self.eclat_puce[m.puce] = 1.0
+            return
+        total = sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
+        self.vols.append([m, 0.0, total, pts, FILS[m.chemin[-1][0]][2]])
+
+    @staticmethod
+    def _onde(vol):
+        """The square wave of a flight: [(x, y)] from its head to its tail, and the head point."""
+        m, d, total, pts, _col = vol
+        haut, tete = [], None
+        for k, bit in enumerate(m.bits):
+            s1, s0 = d - k * PAS_BIT, d - (k + 1) * PAS_BIT
+            if s0 >= total or s1 <= 0:
+                continue
+            s0, s1 = max(0.0, s0), min(total, s1)
+            n = max(1, int((s1 - s0) / 3))
+            for q in range(n, -1, -1):
+                x, y, nx, ny = sur_chemin(pts, s0 + (s1 - s0) * q / n)
+                if tete is None:
+                    tete = (x, y, nx, ny)
+                haut.append((x + nx * AMP_BIT * bit, y + ny * AMP_BIT * bit))
+        return haut, tete
+
     def _echelle(self):
         w, h = self.get_allocated_width(), self.get_allocated_height()
         k = min(w / LARGEUR, h / HAUTEUR)
@@ -578,6 +909,18 @@ class Schema(Gtk.DrawingArea):
     def _clic(self, _w, ev):
         k, ox, oy = self._echelle()
         x, y = (ev.x - ox) / k, (ev.y - oy) / k
+        mieux = None
+        for vol in self.vols:                                   # a message in flight, under the pointer
+            haut, _tete = self._onde(vol)
+            for hx, hy in haut[::2]:
+                dd = math.hypot(hx - x, hy - y)
+                if dd < 16 and (mieux is None or dd < mieux[0]):
+                    mieux = (dd, vol[0])
+        if mieux is not None:
+            self.msg_choisi = mieux[1]
+            if self.choisi_msg:
+                self.choisi_msg(mieux[1], True)
+            return True
         for n, (_t, _s, px, py, pw, ph, _c, _d) in PUCES.items():
             if px <= x <= px + pw and py <= y <= py + ph:
                 self.selection = n
@@ -651,7 +994,7 @@ class Schema(Gtk.DrawingArea):
             cr.set_source_rgb(col[0] * 0.28, col[1] * 0.28, col[2] * 0.28)
             cr.fill_preserve()
             cr.set_source_rgb(*col) if n != self.selection else cr.set_source_rgb(1, 1, 1)
-            cr.set_line_width(1.6 if n != self.selection else 2.4)
+            cr.set_line_width((1.6 if n != self.selection else 2.4) + 3.0 * self.eclat_puce.get(n, 0.0))
             cr.stroke()
             cr.arc(x + 10, y + 10, 3, 0, 2 * math.pi)           # pin 1 mark
             cr.fill()
@@ -703,6 +1046,36 @@ class Schema(Gtk.DrawingArea):
                     else:
                         cr.set_source_rgb(0.18, 0.2, 0.24)
                     cr.fill()
+        # the real messages: the bits of each access along its wires, and what it is at its head
+        cr.set_font_size(10.5)
+        for vol in self.vols:
+            m, col = vol[0], vol[4]
+            haut, tete = self._onde(vol)
+            if not haut:
+                continue
+            choisi = m is self.msg_choisi
+            cr.set_line_width(7.0 if choisi else 5.0)
+            cr.set_source_rgba(col[0], col[1], col[2], 0.45 if choisi else 0.22)
+            cr.move_to(*haut[0])
+            for pt in haut[1:]:
+                cr.line_to(*pt)
+            cr.stroke()
+            cr.set_line_width(1.8)
+            cr.set_source_rgb(*((1.0, 1.0, 1.0) if choisi else (1.0, 0.97, 0.75) if m.ecrit or m.derive else (0.6, 0.95, 1.0)))
+            cr.move_to(*haut[0])
+            for pt in haut[1:]:
+                cr.line_to(*pt)
+            cr.stroke()
+            txt = m.court()
+            ext = cr.text_extents(txt)
+            tx = min(max(4, tete[0] + 8), LARGEUR - ext.width - 6)
+            ty = tete[1] - 12 if tete[3] <= 0 else tete[1] + 18
+            cr.set_source_rgba(0.04, 0.05, 0.07, 0.85)
+            cr.rectangle(tx - 3, ty - 10, ext.width + 6, 13)
+            cr.fill()
+            cr.set_source_rgb(*((1, 1, 1) if choisi else (0.85, 0.88, 0.8)))
+            cr.move_to(tx, ty)
+            cr.show_text(txt)
         # the values on their way: square waves along the wires
         for _cle, d, total, pts, col, bits, _arrive in self.electrons:
             haut, bas = [], []
@@ -733,6 +1106,100 @@ class Schema(Gtk.DrawingArea):
         return False
 
 
+def chronogramme(m):
+    """The signals of a message, as a logic analyser shows them: [(name, 'bits', [0/1...]) or
+    (name, 'bus', text)]. Values and order are those of the access; durations are not to scale."""
+    if not m.derive:
+        n = 8 * m.taille
+        return [("nSTROBE", "bits", [1, 0, 0, 0, 0, 1]), ("RnW", "bits", [1] + [0 if m.ecrit else 1] * 4 + [1]),
+                ("A[31:0]", "bus", "%08X" % m.addr), ("D[%d:0]" % (n - 1), "bus", "%0*X" % (2 * m.taille, m.val)),
+                ("D bit a bit", "bits", m.bits)]
+    if m.texte.startswith("TSP"):
+        h = []
+        for _ in m.bits:
+            h += [1, 0]
+        d = []
+        for b in m.bits:
+            d += [b, b]
+        return [("TSPEN", "bits", [0] + [1] * len(h) + [0]), ("TSPCLK", "bits", [0] + h + [0]), ("TSPDO", "bits", [0] + d + [0])]
+    if m.texte.startswith("UART"):
+        return [("TX" if m.ecrit else "RX", "bits", [1, 1] + m.bits + [1, 1]),
+                ("", "bus", "start  b0 b1 b2 b3 b4 b5 b6 b7  stop")]
+    h, d = [], []
+    for b in m.bits:
+        h += [0, 1]
+        d += [b, b]
+    return [("SCL", "bits", [1] + h + [1]), ("SDA", "bits", [1] + d + [1])]
+
+
+class Chrono(Gtk.DrawingArea):
+    """The timing diagram of the message chosen."""
+
+    def __init__(self):
+        super().__init__()
+        self.m = None
+        self.set_size_request(-1, 132)
+        self.connect("draw", self._dessiner)
+
+    def montrer(self, m):
+        self.m = m
+        self.queue_draw()
+
+    def _dessiner(self, _w, cr):
+        w, h = self.get_allocated_width(), self.get_allocated_height()
+        cr.set_source_rgb(0.05, 0.065, 0.08)
+        cr.paint()
+        cr.select_font_face("monospace")
+        cr.set_font_size(11)
+        if self.m is None:
+            cr.set_source_rgb(0.5, 0.55, 0.6)
+            cr.move_to(12, 24)
+            cr.show_text("Cliquer un message (sur un fil ou dans la liste) : ses signaux s affichent ici.")
+            return False
+        traces = chronogramme(self.m)
+        x0, x1 = 96, w - 12
+        pas_y = min(26, (h - 8) / max(1, len(traces)))
+        for i, (nom, genre, v) in enumerate(traces):
+            y = 6 + i * pas_y
+            bas, haut = y + pas_y - 6, y + 4
+            cr.set_source_rgb(0.6, 0.66, 0.72)
+            cr.move_to(8, bas - 2)
+            cr.show_text(nom)
+            if genre == "bus":
+                cr.set_source_rgb(0.4, 0.7, 0.9)
+                cr.set_line_width(1.4)
+                cr.move_to(x0, (bas + haut) / 2)
+                cr.line_to(x0 + 8, haut)
+                cr.line_to(x1 - 8, haut)
+                cr.line_to(x1, (bas + haut) / 2)
+                cr.line_to(x1 - 8, bas)
+                cr.line_to(x0 + 8, bas)
+                cr.close_path()
+                cr.stroke()
+                cr.set_source_rgb(0.9, 0.93, 0.85)
+                cr.move_to(x0 + 16, bas - 3)
+                cr.show_text(v)
+                continue
+            n = len(v)
+            lb = (x1 - x0) / max(1, n)
+            cr.set_source_rgb(1.0, 0.92, 0.55)
+            cr.set_line_width(1.6)
+            cr.move_to(x0, bas if not v[0] else haut)
+            for k, bit in enumerate(v):
+                yy = haut if bit else bas
+                cr.line_to(x0 + k * lb, yy)
+                cr.line_to(x0 + (k + 1) * lb, yy)
+            cr.stroke()
+            if lb >= 9 and nom not in ("nSTROBE", "RnW", "TSPEN", "TSPCLK", "SCL"):
+                cr.set_source_rgb(0.55, 0.6, 0.55)
+                cr.set_font_size(9)
+                for k, bit in enumerate(v):
+                    cr.move_to(x0 + k * lb + lb / 2 - 3, bas + 1 if bit else haut + 8)
+                    cr.show_text(str(bit))
+                cr.set_font_size(11)
+        return False
+
+
 class Page(Gtk.Box):
     """The schematic, its bar and the table of addresses: a widget, for the window below and
     for the page « Puces » of osmo-gtk. Nothing is read while it is not shown."""
@@ -750,9 +1217,13 @@ class Page(Gtk.Box):
         b.pack_start(barre, False, False, 0)
         self.schema = Schema(self.sources, self._choisi)
         p = Gtk.ToggleButton(label="Pause")
-        p.connect("toggled", lambda w: setattr(self.schema, "pause", w.get_active()))
+        p.connect("toggled", self._pause)
         barre.pack_start(p, False, False, 0)
-        barre.pack_start(Gtk.Label(label="Vitesse des electrons"), False, False, 0)
+        self.b_pause = p
+        self.schema.choisi_msg = self._choisi_msg
+        self.c_filtre = Gtk.CheckButton(label="messages de la puce choisie seulement")
+        barre.pack_start(self.c_filtre, False, False, 0)
+        barre.pack_start(Gtk.Label(label="Vitesse"), False, False, 0)
         s = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0.1, 4.0, 0.1)
         s.set_value(1.0)
         s.set_size_request(220, -1)
@@ -770,9 +1241,27 @@ class Page(Gtk.Box):
             c.set_resizable(True)
             vue.append_column(c)
         d = Gtk.ScrolledWindow()
-        d.set_size_request(400, -1)
         d.add(vue)
-        volet.pack2(d, False, False)
+        # THE MESSAGES: every access of the firmware to a chip, with the instruction that made it
+        # (bus ring of QEMU). A click on a row replays the message on its wires and shows its signals.
+        self.msgs = []
+        self.l_msgs = Gtk.ListStore(str, str, str, str)
+        self.v_msgs = Gtk.TreeView(model=self.l_msgs)
+        for i, nom in enumerate(("t (ms)", "PC", "instruction ARM", "message")):
+            c = Gtk.TreeViewColumn(nom, Gtk.CellRendererText(family="monospace", scale=0.85), text=i)
+            c.set_resizable(True)
+            self.v_msgs.append_column(c)
+        self.v_msgs.connect("cursor-changed", self._ligne_msg)
+        dm = Gtk.ScrolledWindow()
+        dm.add(self.v_msgs)
+        droite = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
+        droite.set_size_request(470, -1)
+        droite.pack1(dm, True, False)
+        droite.pack2(d, True, False)
+        droite.set_position(430)
+        volet.pack2(droite, False, False)
+        self.chrono = Chrono()
+        GLib.timeout_add(350, self._messages)
         self.puce = "api"
         self.schema.selection = "api"
         self.l_aide = Gtk.Label(xalign=0, wrap=True)
@@ -780,14 +1269,98 @@ class Page(Gtk.Box):
         self.l_aide.set_margin_end(10)
         self.l_aide.set_margin_top(6)
         self.l_aide.set_margin_bottom(8)
-        self.l_aide.set_text("Cliquer une puce : ce qu elle fait, et toutes ses adresses a droite. Un registre qui change "
-                             "recoit ses electrons de la puce qui a produit la valeur ; il prend sa nouvelle valeur "
-                             "quand ils arrivent.")
+        self.l_aide.set_text("Chaque train de creneaux est un acces reel du firmware a une puce (journal du bus de QEMU) : "
+                             "cliquer un train ou une ligne de la liste pour voir l instruction ARM qui l a fait et ses "
+                             "signaux. Cliquer une puce : ce qu elle fait et toutes ses adresses.")
         b.pack_start(self.l_aide, False, False, 0)
+        b.pack_start(self.chrono, False, False, 0)
+        self.chrono.set_no_show_all(True)
         GLib.timeout_add(500, self._etat)
         GLib.timeout_add(300, self._table)
-        self.connect("map", lambda *_: setattr(self.sources, "actif", True))
-        self.connect("unmap", lambda *_: setattr(self.sources, "actif", False))
+        self.connect("map", lambda *_: self._actif(True))
+        self.connect("unmap", lambda *_: self._actif(False))
+
+    def _pause(self, w):
+        self.schema.pause = w.get_active()
+        if not w.get_active():
+            self.schema.gel = False             # live again
+            self.schema.msg_choisi = None
+
+    def _actif(self, oui):
+        self.sources.actif = self.sources.bus.actif = oui
+
+    def _messages(self):
+        """The list follows the ring, newest at the bottom, as long as nothing is paused."""
+        if not self.get_mapped() or self.b_pause.get_active():
+            return True
+        bus = self.sources.bus
+        if not bus.present:                     # the chain was started without the ring: say what to do
+            if len(self.l_msgs) != 1:
+                self.msgs = []
+                self.l_msgs.clear()
+                self.l_msgs.append(["", "", "pas de journal du bus", "relancer la chaine (« Arreter la chaine » puis "
+                                    "« Chaine seule » ou « Demarrage complet ») : QEMU charge alors busring"])
+            return True
+        j = list(bus.journal)
+        if self.c_filtre.get_active():
+            j = [m for m in j if m.puce == self.puce or (m.derive and any(f.endswith(self.puce) or f.startswith(self.puce) for f, _s in m.chemin))]
+        j = j[-250:]
+        if j and self.msgs and j[-1] is self.msgs[-1] and len(j) == len(self.msgs):
+            return True
+        self.msgs = j
+        self._remplir_msgs()
+        return True
+
+    def _remplir_msgs(self):
+        bus = self.sources.bus
+        self.v_msgs.handler_block_by_func(self._ligne_msg)
+        self.l_msgs.clear()
+        t0 = self.msgs[-1].t if self.msgs else 0
+        for m in self.msgs:
+            self.l_msgs.append(["%+9.3f" % ((m.t - t0) / 1e6), "%08x" % m.pc, "  └ suite" if m.derive else bus.instruction(m.pc),
+                                m.court() + (" ×%d" % (m.repete + 1) if m.repete else "")])
+        if self.msgs:
+            self.v_msgs.scroll_to_cell(Gtk.TreePath(len(self.msgs) - 1), None, False, 0, 0)
+        self.v_msgs.handler_unblock_by_func(self._ligne_msg)
+
+    def _ligne_msg(self, vue):
+        chemin, _c = vue.get_cursor()
+        if chemin is None or chemin[0] >= len(self.msgs):
+            return
+        self._choisi_msg(self.msgs[chemin[0]], False)
+
+    def _choisi_msg(self, m, du_schema):
+        """A message was clicked, on a wire or in the list: everything stops on it."""
+        bus = self.sources.bus
+        self.schema.msg_choisi = m
+        self.b_pause.set_active(True)
+        if not du_schema:                       # from the list: it travels again, alone
+            self.schema.vols = []
+            self.schema.lancer(m)
+            self.schema.pause = False           # the list stays frozen, the wire plays this one
+            self.schema.gel = True
+        if m not in self.msgs:                  # clicked on a wire: the list stops on it too
+            j = list(bus.journal)
+            if m in j:
+                i = j.index(m)
+                self.msgs = j[max(0, i - 200):i + 50]
+                self._remplir_msgs()
+        if m in self.msgs:
+            self.v_msgs.handler_block_by_func(self._ligne_msg)
+            i = self.msgs.index(m)
+            self.v_msgs.set_cursor(Gtk.TreePath(i), None, False)
+            self.v_msgs.scroll_to_cell(Gtk.TreePath(i), None, True, 0.5, 0)
+            self.v_msgs.handler_unblock_by_func(self._ligne_msg)
+        self.chrono.show()
+        self.chrono.montrer(m)
+        sens = "ecrit" if m.ecrit else "lit"
+        txt = "<b>%s</b>\n<tt>%08x:  %s</tt>\nl ARM %s <tt>0x%0*x</tt> (%d bits) a l adresse <tt>%08X</tt> (%s)%s" % (
+            GLib.markup_escape_text(m.court()), m.pc, GLib.markup_escape_text(bus.instruction(m.pc)), sens,
+            2 * m.taille, m.val, 8 * m.taille, m.addr, GLib.markup_escape_text(m.nom),
+            " - repete %d fois de suite" % (m.repete + 1) if m.repete else "")
+        if m.detail:
+            txt += "\n" + GLib.markup_escape_text(m.detail)
+        self.l_aide.set_markup(txt)
 
     def _sonde(self):
         s = self.sources
@@ -809,7 +1382,9 @@ class Page(Gtk.Box):
 
     def _etat(self):
         if self.get_mapped():
-            self.l_etat.set_text("%s  ·  %d electrons" % (self.sources.etat, len(self.schema.electrons)))
+            bus = self.sources.bus
+            self.l_etat.set_text("%s  ·  %s" % (self.sources.etat, "bus : %d acces/s du firmware aux puces" % bus.debit
+                                 if bus.present else "pas de journal du bus : lancer avec les logs asm (ASSEMBLY_LOGS=1 ou BUS_RING=1)"))
         return True
 
     def _table(self):

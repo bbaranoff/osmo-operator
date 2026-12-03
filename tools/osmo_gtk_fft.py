@@ -149,7 +149,7 @@ class PageFft(Gtk.Box):
         barre.pack_start(self.c_pal, False, False, 0)
         barre.pack_start(Gtk.Label(label="Dynamique (dB)"), False, False, 0)
         self.s_dr = Gtk.SpinButton.new_with_range(10, 100, 5)
-        self.s_dr.set_value(40)
+        self.s_dr.set_value(60)
         barre.pack_start(self.s_dr, False, False, 0)
         self.c_ecart = Gtk.CheckButton(label="Ecart BTS - MS")
         self.c_ecart.set_tooltip_text("la difference des deux spectres de l air reconstruit, bin par bin : "

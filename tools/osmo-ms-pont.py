@@ -2537,10 +2537,12 @@ class Fenetre(Gtk.Window):
         # the skin of its window (the C123 photo, or the C139 one).
         choix.pack_start(Gtk.Label(label="Instance"), False, False, 6)
         self.fw_instance = Gtk.ComboBoxText()
-        for n in (FW_INSTANCE, 13, 14, 15, 16):
+        for n in (2, 3, 4, 5, 6):               # [2026-12-03] the instances in order, not 4, 13, 14...
             self.fw_instance.append(str(n), "%d%s" % (n, " (par defaut)" if n == FW_INSTANCE else ""))
         self.fw_instance.set_active_id(str(FW_INSTANCE))
-        self.fw_instance.set_tooltip_text("l instance Calypso ou tourne ce firmware ; plusieurs firmwares seuls = plusieurs instances")
+        self.fw_instance.set_tooltip_text("l instance Calypso ou tourne ce firmware ; plusieurs firmwares seuls = plusieurs instances. "
+                                          "2 et 3 sont aussi celles de la MS 2 et du telephone du TS1, 5 et 6 celles des "
+                                          "telephones ajoutes (onglet Mobile) : prendre une instance libre")
         self.fw_instance.connect("changed", lambda *_: (self._fw_skin_change(), self.fw_etat_lire()))
         choix.pack_start(self.fw_instance, False, False, 0)
         self.fw_ecran_proc = None

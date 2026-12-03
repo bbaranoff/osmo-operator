@@ -337,3 +337,19 @@ est livré dans cette fenêtre) est active pendant la première synchro, avant l
 (`CALYPSO_BSP_SB_DOUBLE` : 0 jamais, 1 toujours) ; et `tools/osmo-firmware-seul.sh` pose
 `CALYPSO_BSP_STREAM=1` pour tout firmware derrière la BTS classique. Résultat : 6/6, l'écran affiche
 BSIC 0/7, MCC 1, MNC 01, LAC 0001, cell id 1777. Banc revérifié (`banc-max.sh --dsp` : SMS, USSD, appel, voix).
+
+**IC-gtk : les vrais échanges du firmware avec les puces (2026-12-03).** La page Puces animait un train
+dès qu'un registre lu toutes les 100 ms avait changé : une animation, pas ce que le firmware fait. Le
+greffon TCG `busring` (qosmo/tools/qosmo-tbring/busring.c, chargé par run.sh, `BUS_RING=0` pour le
+couper) enregistre chaque lecture ou écriture de l'ARM dans l'espace des périphériques (≥ 0xFFD00000) :
+instant, PC, adresse, valeur, largeur, sens, dans l'anneau `/dev/shm/calypso_bus` (32 octets par accès,
+~30 000 accès/s) ; l'instruction (octets, désassemblés par objdump faute de capstone dans QEMU) dans
+`calypso_bus.asm`. Une boucle qui répète le même accès en moins de 5 ms ne fait qu'un enregistrement
+(compteur `repeats`). IC-gtk dessine chaque accès sur le fil entre l'ARM et la puce adressée, liste les
+messages (temps, PC, instruction, registre, valeur), et un clic sur un train ou une ligne montre
+l'instruction et le chronogramme. Déduits de l'accès, selon la puce : le mot série TSP (MOVE TX_n,
+CTRL1, CTRL2 dans la RAM du TPU) vers le TRF6151, le caractère UART (start, 8 bits, stop), l'octet I2C
+de l'écran. Limites : seul le côté ARM est journalisé (le DSP tourne dans c54x_exe, pas dans QEMU) ;
+sur le bus parallèle les valeurs et l'ordre sont ceux de l'accès, les durées ne sont pas à l'échelle ;
+le mot TSP est montré à l'écriture de l'instruction TPU, pas à l'instant où le TPU le joue. Vérifié avec
+le journal actif : sync rssi 4/4, banc-max --dsp 16/16.
