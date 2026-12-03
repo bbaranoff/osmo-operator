@@ -11,6 +11,9 @@ name: Release v0.2-2
 #   4. build-arm.yml         les images SD arm64, dans la meme release.
 # La release reste celle que build-iso.yml publie a la fin (brouillon tant
 # qu il n a pas fini). Chaque etape se decoche.
+# [2026-12-03] Options passees aux builds : embarquer_phosh / embarquer_xfce
+# (images pmOS dans l ISO desktop), fast (build.sh --fast ou tout compile),
+# no_cache (ISO et arm64, images Docker sans cache).
 #
 # Nouveautes de la 0.2-2 : mode utilisateur a deux entrees (smartphone Phosh,
 # bureau XFCE), telephone en lecture seule avec son bouton du banc 2G,
@@ -31,14 +34,22 @@ on:
         description: "2. Les ISO (toutes ; desktop avec les images du telephone)"
         type: boolean
         default: true
+      embarquer_phosh:
+        description: "   ... avec l image pmOS Phosh (smartphone) dans l ISO desktop"
+        type: boolean
+        default: true
       embarquer_xfce:
-        description: "   ... avec l image XFCE dans l ISO desktop (+ ~1,7 Go)"
+        description: "   ... avec l image pmOS XFCE dans l ISO desktop (+ ~1,7 Go)"
         type: boolean
         default: true
       fast:
-        description: "   ... image construite avec build.sh --fast (.deb publies)"
+        description: "   ... image construite avec build.sh --fast (.deb publies, pile Osmocom OBS) ; sinon tout compile"
         type: boolean
         default: false
+      no_cache:
+        description: "ISO et arm64 : images Docker reconstruites sans cache (--no-cache)"
+        type: boolean
+        default: true
       secours:
         description: "3. La cle de secours"
         type: boolean
@@ -86,9 +97,9 @@ jobs:
         if: github.event.inputs.iso == 'true'
         run: |
           gh workflow run build-iso.yml --ref "$REF" -f version="$VERSION" -f mode=all -f release=true \
-            -f pmos_image=true -f pmos_xfce=${{ github.event.inputs.embarquer_xfce }} \
-            -f fast=${{ github.event.inputs.fast }}
-          echo "::notice::build-iso.yml lance pour $VERSION"
+            -f pmos_image=${{ github.event.inputs.embarquer_phosh }} -f pmos_xfce=${{ github.event.inputs.embarquer_xfce }} \
+            -f fast=${{ github.event.inputs.fast }} -f no_cache=${{ github.event.inputs.no_cache }}
+          echo "::notice::build-iso.yml lance pour $VERSION (phosh=${{ github.event.inputs.embarquer_phosh }} xfce=${{ github.event.inputs.embarquer_xfce }} fast=${{ github.event.inputs.fast }} no_cache=${{ github.event.inputs.no_cache }})"
 
       - name: 3. Cle de secours
         if: github.event.inputs.secours == 'true'
@@ -99,5 +110,6 @@ jobs:
       - name: 4. Images arm64
         if: github.event.inputs.arm == 'true'
         run: |
-          gh workflow run build-arm.yml --ref "$REF" -f version="$VERSION" -f release=true
+          gh workflow run build-arm.yml --ref "$REF" -f version="$VERSION" -f release=true \
+            -f no_cache=${{ github.event.inputs.no_cache }}
           echo "::notice::build-arm.yml lance pour $VERSION"
