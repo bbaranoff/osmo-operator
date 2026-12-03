@@ -68,7 +68,12 @@ classer() {
                 MODE=app
             else
                 MODE=elf
-                [ "$modele" != "$APP_BOARD" ] && NOTE="le banc emule le materiel du C123 ($APP_BOARD) : ecran et clavier de ce modele non garantis"
+                case "$modele" in
+                    "$APP_BOARD") ;;
+                    compal_e86|compal_e99|se_j100|pirelli_dpl10)
+                        NOTE="ecran couleur de ce modele emule ; le reste du materiel est celui du C123 ($APP_BOARD)" ;;
+                    *)  NOTE="le banc emule le materiel du C123 ($APP_BOARD) : ecran de ce modele non emule (le firmware tourne sans ecran)" ;;
+                esac
             fi ;;
         compalram)
             NOTE="variante compalram : faite pour le chargeur Compal du telephone, le banc ne charge qu en romload (highram)" ;;
@@ -140,7 +145,7 @@ run_sh() {   # run_sh VAR=value... -- run.sh arguments
     local vars=()
     while [ "$#" -gt 0 ] && [ "$1" != -- ]; do vars+=("$1"); shift; done
     [ "$#" -gt 0 ] && shift
-    env -u FIRMWARE_APP -u FIRMWARE_ELF -u FIRMWARE_BIN -u FIRMWARE_FLASH \
+    env -u FIRMWARE_APP -u FIRMWARE_ELF -u FIRMWARE_BIN -u FIRMWARE_FLASH -u CALYPSO_LCD \
         INSTANCE="$INST" MODE=dsp OSMO_TRX=0 ${vars[@]+"${vars[@]}"} bash "$RUN_SH" "$@"
 }
 
@@ -167,6 +172,18 @@ demarrer() {
     air="${AIR:-$air}"
     arfcn="$( . /etc/osmocom/radio-plan.env 2>/dev/null; echo "${PLAN_ARFCN:-}")"
     local commun=("AIR=$air" "CALYPSO_AIR_NIVEAUX=${CALYPSO_AIR_NIVEAUX:-1}" "CALYPSO_FAUX_AIR=${CALYPSO_FAUX_AIR:-$arfcn}")
+    # [2026-12-03] THE SCREEN OF THE BOARD: each osmocom-bb board drives its own panel
+    # (firmware Makefile, FB_*_OBJS); qosmo models them (calypso_uwire.c) when CALYPSO_LCD
+    # names the one of the firmware. compal_e88 keeps the C123 ST7558 (no variable).
+    local ecran=""
+    case "$modele" in
+        compal_e86)    ecran=c139 ;;        # TD014, the panel of the C139/C140
+        compal_e99)    ecran=ssd1783 ;;     # Motorola C155
+        se_j100)       ecran=ssd1963 ;;     # Sony Ericsson J100i
+        pirelli_dpl10) ecran=s6b33b1x ;;    # Pirelli DP-L10, on CS4
+    esac
+    [ -n "${CALYPSO_LCD:-}" ] && ecran="$CALYPSO_LCD"
+    [ -n "$ecran" ] && { commun+=("CALYPSO_LCD=$ecran"); dire "ecran du modele : $ecran"; }
     dire "$modele $fichier : instance $INST, $([ "$air" = 1 ] && echo "sur l air du banc" || echo "sans air.py (BTS classique ou AIR=0)"), ARFCN ${CALYPSO_FAUX_AIR:-${arfcn:-?}}"
     [ -n "$NOTE" ] && dire "attention : $NOTE"
     if [ "$MODE" = app ]; then

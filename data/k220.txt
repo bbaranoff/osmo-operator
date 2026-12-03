@@ -1,0 +1,3 @@
+data/k220.jpg: photo "Sony Ericsson K220i (Ocean Blue) - Front.jpg" by Beamish4 (own work), Wikimedia Commons,
+licence CC BY-SA 4.0 (https://commons.wikimedia.org/wiki/File:Sony_Ericsson_K220i_(Ocean_Blue)_-_Front.jpg), cropped to the
+phone and resized to 560x1200 for osmo-c123-gtk.py --modele k220.

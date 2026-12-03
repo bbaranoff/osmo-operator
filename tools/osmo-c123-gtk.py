@@ -33,6 +33,7 @@ the bottom-right corner; `s` saves, `q` quits.
 (system python3: the one of /root/.env has no PyGObject.)
 """
 import argparse
+import glob
 import json
 import os
 import socket
@@ -146,7 +147,7 @@ class Lcd:
     def lire(self):
         try:
             with open(self.path, "rb") as f:
-                buf = f.read(LCD_HDR + 96 * 64 * 2)
+                buf = f.read(LCD_HDR + 256 * 256 * 2)     # up to the largest panel (Pirelli: 128x128 RGB565)
         except OSError:
             if self.vivant:
                 self.vivant = False
@@ -538,7 +539,10 @@ class Fenetre(Gtk.Window):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--modele", choices=["auto", "c123", "c139"], default="auto",
+    # every data/<skin>-zones.json is a skin (c123, c139, c115, j100...): the photo of a phone
+    # and its zones; the SCREEN drawn in it is the one the firmware publishes, whatever the skin
+    ap.add_argument("--modele", choices=["auto"] + sorted(os.path.basename(f)[:-len("-zones.json")]
+                                                         for f in glob.glob(os.path.join(DATA, "*-zones.json"))), default="auto",
                     help="telephone : c123 (ST7558 mono, osmocom-bb) ou c139 (ecran couleur, FreeCalypso Magnetite) ; "
                          "auto = d'apres l'ecran partage (defaut)")
     ap.add_argument("--image", help="photo du telephone (defaut data/<modele>.jpg|png)")

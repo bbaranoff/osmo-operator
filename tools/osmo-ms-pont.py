@@ -7,7 +7,7 @@
 #                                data/desktop/osmo-gtk.desktop, pinned in the dock)
 #   osmo-gtk --onglet Kconfig    opens on a tab (Air, Core, L23, Journaux, Kconfig,
 #                                Tests, Firmware, Mobile, Reseau, Telephones, Trunk SIP,
-#                                Notebooks, Wiki, Infos, Installation, Etat, Console web,
+#                                Notebooks, Wiki, Infos, Installation, Etat, Trames,
 #                                Network Monitor)
 #   osmo-ms-pont                 the window; "Demarrage complet" starts the bench
 #   osmo-ms-pont --demo          the window fed with random bursts (no chain)
@@ -103,6 +103,14 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango  # noqa: E402
+
+# the navigation (left column of pages, in groups that fold; sections that fold inside a
+# page) and the page "Trames" (the web console drawn in GTK): tools/osmo_gtk_*.py, next to
+# this file - found through the real path, since osmo-gtk is a symbolic link to it
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from osmo_gtk_nav import NavOnglets, SectionRepliable, section  # noqa: E402
+from osmo_gtk_trames import PageTrames  # noqa: E402
+from osmo_gtk_fft import PageFft  # noqa: E402
 
 GSM_ROOT = os.environ.get("GSM_ROOT", "/opt/GSM")
 RUN_SH = os.environ.get("RUN_SH", os.path.join(GSM_ROOT, "c54x_exe", "run.sh"))
@@ -1921,7 +1929,10 @@ class Fenetre(Gtk.Window):
         haut.pack_end(self.b_gel, False, False, 0)
 
         # the tabs: Air (the plots), Core, L23
-        self.onglets = Gtk.Notebook()
+        # [2026-12-03] 18 tabs in one row became a left column of pages, in groups that
+        # fold, with a search field (tools/osmo_gtk_nav.py: it answers the Gtk.Notebook
+        # calls made below and elsewhere in this file).
+        self.onglets = NavOnglets()
         racine.pack_start(self.onglets, True, True, 0)
         racine.pack_start(self._ts_bande(), False, False, 0)
         air = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -1931,12 +1942,20 @@ class Fenetre(Gtk.Window):
         self.onglets.append_page(self._onglet_l23(), Gtk.Label(label="L23"))
         self.jx_page = self._onglet_journaux()
         self.onglets.append_page(self.jx_page, Gtk.Label(label="Journaux"))
+        # the web console (osmo-egprs-web) is no longer a web page inside the window: its
+        # frames, its decoding, its cells and its recorder are GTK widgets (osmo_gtk_trames.py)
+        self.trames = PageTrames(self.WEB_URL, lancer_service=lambda apres: self.lancer(
+            [], argv=["systemctl", "start", "osmo-egprs-web"], root=True, apres=lambda _rc: apres()))
+        self.onglets.append_page(self.trames, Gtk.Label(label="Trames"))
+        # [2026-12-03] the spectra of the console (its fft / spectres pages), in GTK too
+        self.fft = PageFft(self.WEB_URL, lancer_service=self.trames.lancer_service)
+        self.onglets.append_page(self.fft, Gtk.Label(label="FFT"))
         for f, t in ((self._onglet_kconfig, "Kconfig"), (self._onglet_tests, "Tests"),
                      (self._onglet_firmware, "Firmware"), (self._onglet_mobile, "Mobile"), (self._onglet_reseau, "Reseau"),
                      (self._onglet_telephones, "Telephones"), (self._onglet_trunk, "Trunk SIP"),
                      (self._onglet_notebooks, "Notebooks"), (self._onglet_wiki, "Wiki"), (self._onglet_infos, "Infos"),
                      (self._onglet_install, "Installation"), (self._onglet_etat, "Etat"),
-                     (self._onglet_web, "Console web"), (self._onglet_netmon, "Network Monitor")):
+                     (self._onglet_netmon, "Network Monitor")):
             page, bande = f(), banniere(*BANNIERES[t]) if t in BANNIERES else None
             if bande is not None:                   # an illustration on top of the tab
                 boite = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
@@ -2164,7 +2183,7 @@ class Fenetre(Gtk.Window):
     # /tmp/osmocom_l2[_N] exists), pick the program, put it. One client per
     # socket: the one in place is replaced (osmo-ms-ajouter.sh changer).
     def _l23_lanceur(self):
-        cadre = Gtk.Frame(label=" Couche 2/3 d une MS ")
+        cadre = SectionRepliable(" Couche 2/3 d une MS ")
         v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         v.set_border_width(8)
         cadre.add(v)
@@ -2401,11 +2420,17 @@ class Fenetre(Gtk.Window):
     # THE SKINS of the phone window: the ones present in data/ (a photo zone file
     # <skin>-zones.json) that osmo-c123-gtk.py knows. With more than one, two
     # arrows next to the list switch from one to the next.
-    SKINS_NOMS = {"c123": "Motorola C123", "c139": "Motorola C139"}
+    SKINS_NOMS = {"c123": "Motorola C123", "c139": "Motorola C139", "c115": "Motorola C115",
+                  "j100": "Sony Ericsson J100i", "k220": "Sony Ericsson K220i", "c155": "Motorola C155 (dessin)",
+                  "dpl10": "Pirelli DP-L10 (dessin)"}
 
     def _skins(self):
+        # every data/<skin>-zones.json: a skin dropped there shows without touching this file
         d = os.path.join(REPO, "data")
-        return [k for k in sorted(self.SKINS_NOMS) if os.path.isfile(os.path.join(d, "%s-zones.json" % k))]
+        ks = sorted(os.path.basename(f)[:-len("-zones.json")] for f in glob.glob(os.path.join(d, "*-zones.json")))
+        for k in ks:
+            self.SKINS_NOMS.setdefault(k, k.upper())
+        return ks
 
     def _skin_choix(self, boite, change):
         """Packs « Habillage », the list and - with several skins - the two arrows; returns the list."""
@@ -2443,9 +2468,14 @@ class Fenetre(Gtk.Window):
         self.fw_marche = False
         self.fw_occupe = False
         self.mg_occupe = False
-        titre = Gtk.Label(xalign=0)
-        titre.set_markup("<b>Un firmware seul</b> : un telephone emule de plus, a cote du banc (il ecoute l air du banc s il tourne)")
-        b.pack_start(titre, False, False, 0)
+        # [2026-12-03] the two launchers of the page are sections that fold (the one not in
+        # use closes); `page` is the tab, `b` the box of the section being filled
+        page = b
+        b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        s = SectionRepliable("Un firmware osmocom-bb seul", cle="fw-seul")
+        s.set_tooltip_text("un telephone emule de plus, a cote du banc (il ecoute l air du banc s il tourne)")
+        s.add(b)
+        page.pack_start(s, False, False, 0)
         choix = Gtk.Box(spacing=6)
         b.pack_start(choix, False, False, 0)
         choix.pack_start(Gtk.Label(label="Telephone"), False, False, 0)
@@ -2500,10 +2530,10 @@ class Fenetre(Gtk.Window):
                                     'onglet <b>L23</b>, en choisissant cette instance. rssi, hello_world, menu, loader n en ont pas.</span>')
         b.pack_start(self.fw_l23_note, False, False, 0)
 
-        b.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 4)
-        titre = Gtk.Label(xalign=0)
-        titre.set_markup("<b>FreeCalypso Magnetite</b> : le vrai firmware du Motorola C139, seul")
-        b.pack_start(titre, False, False, 0)
+        b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        s = SectionRepliable("FreeCalypso Magnetite - le vrai firmware du Motorola C139", cle="fw-magnetite")
+        s.add(b)
+        page.pack_start(s, False, False, 0)
         mg = Gtk.Box(spacing=6)
         b.pack_start(mg, False, False, 0)
         self.mg_b_installer = Gtk.Button(label="Installer Magnetite")
@@ -2516,7 +2546,7 @@ class Fenetre(Gtk.Window):
         self.mg_b_arreter.set_tooltip_text("magnetite-c139.sh stop")
         self.mg_b_arreter.connect("clicked", lambda *_: self._mg_commande("stop"))
         self.mg_b_ecran = Gtk.Button(label="Ecran")
-        self.mg_b_ecran.set_tooltip_text("l ecran et le clavier du C139 (magnetite-c139.sh gtk)")
+        self.mg_b_ecran.set_tooltip_text("l ecran couleur et le clavier du C139, ici meme (il s affiche tout seul au demarrage)")
         self.mg_b_ecran.connect("clicked", lambda *_: self.mg_ecran())
         for bt in (self.mg_b_installer, self.mg_b_demarrer, self.mg_b_arreter, self.mg_b_ecran):
             mg.pack_start(bt, False, False, 0)
@@ -2527,6 +2557,7 @@ class Fenetre(Gtk.Window):
         # window of its own - the C123 (or C139) of the chosen instance, its
         # live screen and its keys, is embedded here on the left
         # (osmo-c123-gtk.py --plug in a Gtk.Socket), the output on the right.
+        b = page
         deux = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         b.pack_start(deux, True, True, 0)
         self.fw_cadre = Gtk.ScrolledWindow()
@@ -2688,12 +2719,71 @@ class Fenetre(Gtk.Window):
         argv = ["bash", FW_SEUL] + args
         self._remplir(self.fw_log, "$ %s   [root]\n" % " ".join(argv))
 
-        def apres(_rc):
+        inst = self._fw_inst()
+        self._fw_suivi_arreter()
+
+        def apres(rc):
             self.fw_occupe = False
             self.fw_etat_lire()
             self._fw_boutons()
+            if args[0] == "start" and rc == 0:
+                # [2026-12-03] the launcher has returned: the pane goes on with what the
+                # FIRMWARE says, the serial console of the instance (osmocon.log)
+                self._fw_suivre(inst)
+                self.fw_ecran()                 # and the phone shows by itself, in the skin of its board
         self.lancer([], argv=argv, cwd=REPO, ecrire=self._fw_ecrire, root=True,
-                    env={"GSM_ROOT": GSM_ROOT, "OSMO_FW_INSTANCE": self._fw_inst()}, apres=apres)
+                    env={"GSM_ROOT": GSM_ROOT, "OSMO_FW_INSTANCE": inst}, apres=apres)
+
+    # ── the serial console of the lone firmware, followed in the pane ───────
+    _FW_OCTETS = re.compile(r"^got \d+ bytes from modem, data looks like: ((?:[0-9a-f]{2} )+)")
+
+    def _fw_suivi_arreter(self):
+        s = getattr(self, "fw_suivi", None)
+        if s:
+            GLib.source_remove(s["source"])
+        self.fw_suivi = None
+
+    def _fw_suivre(self, inst):
+        """tail -F of $RUNDIR/osmocon.log of the instance. osmocon prints what the phone
+        sends as « got N bytes from modem, data looks like: 4c 61 ... »: those bytes are
+        put back into text, the other lines (osmocon's own) are shown as they are."""
+        self._fw_suivi_arreter()
+        chemin = os.path.join("/tmp", "c54x-pont" if str(inst) == "1" else "c54x-pont%s" % inst, "osmocon.log")
+        self._fw_ecrire("\n── console du firmware : %s ──\n" % chemin)
+        s = {"chemin": chemin, "pos": 0, "reste": b"", "ligne": ""}
+        s["source"] = GLib.timeout_add(400, self._fw_suivi_tic, s)
+        self.fw_suivi = s
+        self._fw_suivi_tic(s)
+
+    def _fw_suivi_tic(self, s):
+        if self.fw_suivi is not s:
+            return False
+        try:
+            taille = os.path.getsize(s["chemin"])
+            if taille < s["pos"]:                   # a new run rewrote the file
+                s["pos"], s["reste"] = 0, b""
+            if taille == s["pos"]:
+                return True
+            with open(s["chemin"], "rb") as fh:
+                fh.seek(s["pos"])
+                bloc = fh.read(256 * 1024)
+            s["pos"] += len(bloc)
+        except OSError:
+            return True
+        lignes = (s["reste"] + bloc).split(b"\n")
+        s["reste"] = lignes.pop()
+        sortie = []
+        for l in lignes:
+            l = l.decode("utf-8", "replace")
+            m = self._FW_OCTETS.match(l)
+            if m:
+                sortie.append(bytes.fromhex(m.group(1).replace(" ", "")).decode("latin1"))
+            elif not l.startswith("got "):
+                sortie.append(l + "\n")
+        txt = "".join(c for c in "".join(sortie) if c in "\n\t" or 32 <= ord(c) < 127)
+        if txt:
+            self._fw_ecrire(txt)
+        return True
 
     def fw_lancer(self):
         c = self._fw_choisi()
@@ -2709,9 +2799,11 @@ class Fenetre(Gtk.Window):
         except OSError as e:
             self._fw_ecrire("ecran : %s\n" % e)
 
-    def fw_ecran(self):
-        # ONE embedded phone of the lone firmware: redone with the new skin or instance when they change
+    def fw_ecran(self, cible=None):
+        # ONE embedded phone: the lone firmware (redone with the new skin or instance when
+        # they change), or Magnetite (cible = the arguments of osmo-c123-gtk.py that name it)
         self._fw_ecran_fermer()
+        self.fw_ecran_cible = cible
         prise = Gtk.Socket()
         self.fw_cadre.add(prise)
         self.fw_cadre.show_all()
@@ -2719,11 +2811,24 @@ class Fenetre(Gtk.Window):
             prise.realize()
         try:
             self.fw_ecran_proc = subprocess.Popen(
-                ["/usr/bin/python3", C123_GTK, "--plug", str(prise.get_id()), "--hauteur", "520",
-                 "--instance", self._fw_inst(), "--modele", self.fw_skin.get_active_id() or "auto"],
+                ["/usr/bin/python3", C123_GTK, "--plug", str(prise.get_id()), "--hauteur", "520"]
+                + (cible or ["--instance", self._fw_inst(), "--modele", self._fw_skin_voulu()]),
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         except OSError as e:
             self._fw_ecrire("ecran : %s\n" % e)
+
+    # one skin per board (the osmocom-bb directory of the firmware): « selon le firmware »
+    # shows the phone the firmware was built for, when its photo is in data/
+    FW_SKINS = {"compal_e88": "c123", "compal_e86": "c139", "compal_e99": "c155", "pirelli_dpl10": "dpl10",
+                "se_j100": "j100", "se_k2xx": "k220"}
+
+    def _fw_skin_voulu(self):
+        k = self.fw_skin.get_active_id() or "auto"
+        if k != "auto":
+            return k
+        c = self._fw_choisi()
+        k = self.FW_SKINS.get(c[0]) if c else None
+        return k if k and k in self._skins() else "auto"
 
     def _fw_ecran_fermer(self):
         p, self.fw_ecran_proc = getattr(self, "fw_ecran_proc", None), None
@@ -2735,8 +2840,8 @@ class Fenetre(Gtk.Window):
 
     def _fw_skin_change(self):
         p = getattr(self, "fw_ecran_proc", None)
-        if p is not None and p.poll() is None:      # a screen is open: show it in the new skin
-            self.fw_ecran()
+        if p is not None and p.poll() is None and not getattr(self, "fw_ecran_cible", None):
+            self.fw_ecran()                         # a screen is open: show it in the new skin
 
     # Magnetite: scripts/magnetite-c139.sh, with its own screen and keypad (MG_ENV)
     def _mg_commande(self, cmd):
@@ -2751,13 +2856,19 @@ class Fenetre(Gtk.Window):
         argv = ["bash", MG_SH, cmd]
         self._remplir(self.fw_log, "$ %s   [root]\n" % " ".join(argv))
 
-        def apres(_rc):
+        def apres(rc):
             self.mg_occupe = False
             self._fw_boutons()
+            if cmd == "start" and rc == 0:
+                self.mg_ecran()                 # the phone shows by itself, no second click
+            elif cmd == "stop":
+                self._fw_ecran_fermer()
         self.lancer([], argv=argv, cwd=REPO, ecrire=self._fw_ecrire, root=True, env=dict(MG_ENV), apres=apres)
 
     def mg_ecran(self):
-        self._fw_fenetre(["bash", MG_SH, "gtk"], env=MG_ENV)
+        # [2026-12-03] the C139 of Magnetite INSIDE the window, as the lone firmware's phone
+        # (it used to open a window of its own): its colour screen and its keys
+        self.fw_ecran(["--modele", "c139", "--lcd", MG_ENV["CALYPSO_LCD_SHM"], "--keys", MG_ENV["CALYPSO_KEYS_SOCK"]])
 
     def mg_installer(self):
         if self.mg_occupe:
@@ -3017,7 +3128,7 @@ class Fenetre(Gtk.Window):
         b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         b.set_border_width(6)
         self.rs_occupe = False
-        cadre = Gtk.Frame(label=" WAN - le tunnel WireGuard entre les noeuds ")
+        cadre = SectionRepliable(" WAN - le tunnel WireGuard entre les noeuds ")
         b.pack_start(cadre, False, False, 0)
         g = Gtk.Grid(column_spacing=8, row_spacing=6)
         g.set_border_width(8)
@@ -3081,7 +3192,7 @@ class Fenetre(Gtk.Window):
         l.pack_start(bt, False, False, 0)
         self.rs_boutons.append(bt)
 
-        cadre = Gtk.Frame(label=" LoRa - la voix de l appel entre deux noeuds, par radio (RNode) ")
+        cadre = SectionRepliable(" LoRa - la voix de l appel entre deux noeuds, par radio (RNode) ")
         b.pack_start(cadre, False, False, 0)
         l = Gtk.Box(spacing=6)
         l.set_border_width(8)
@@ -4731,42 +4842,10 @@ class Fenetre(Gtk.Window):
             GLib.timeout_add_seconds(5, lambda: (self.etat_lancer(), True)[1])
         return False
 
-    # ── osmo-egprs-web INSIDE osmo-gtk: the web console of the bench (frames,
-    # VTY, subscribers, spectra, configuration) in a tab, through WebKit - the
-    # same pages as in a browser, no second window.
+    # ── osmo-egprs-web: the web console of the bench. The page "Trames"
+    # (tools/osmo_gtk_trames.py) talks to its WebSocket and draws its frames, cells
+    # and recorder in GTK; its other pages (spectra, configuration) open in the browser.
     WEB_URL = os.environ.get("OSMO_GTK_WEB_URL", "http://127.0.0.1:8080/")
-
-    def _onglet_web(self):
-        b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        b.set_border_width(4)
-        haut = Gtk.Box(spacing=6)
-        b.pack_start(haut, False, False, 0)
-        for lab, f in (("Recharger", lambda: self.web_charger(True)),
-                       ("Demarrer la console web", lambda: self.lancer([], argv=["systemctl", "start", "osmo-egprs-web"], root=True,
-                                                                        apres=lambda _rc: self.web_charger(True))),
-                       ("Ouvrir dans le navigateur", lambda: subprocess.Popen(["xdg-open", self.WEB_URL]))):
-            bt = Gtk.Button(label=lab)
-            bt.connect("clicked", lambda _b, f=f: f())
-            haut.pack_start(bt, False, False, 0)
-        haut.pack_start(Gtk.Label(label=self.WEB_URL, xalign=0), False, False, 6)
-        self.web_boite = b
-        self.web_vue = None
-        return b
-
-    def web_charger(self, force=False):
-        if self.web_vue is None:
-            try:
-                gi.require_version("WebKit2", "4.1")
-                from gi.repository import WebKit2
-                self.web_vue = WebKit2.WebView()
-            except (ValueError, ImportError) as e:
-                self.web_vue = Gtk.Label(label="WebKit absent (%s) : « Ouvrir dans le navigateur »" % e)
-            self.web_boite.pack_start(self.web_vue, True, True, 0)
-            self.web_boite.show_all()
-            force = True
-        if force and hasattr(self.web_vue, "load_uri"):
-            self.web_vue.load_uri(self.WEB_URL)
-        return False
 
     # ── Network Monitor (the phone application of the bench). It is a GTK 4 /
     # libadwaita program: a GTK 3 window cannot host it, so this tab starts
@@ -4779,7 +4858,7 @@ class Fenetre(Gtk.Window):
         l = Gtk.Label(xalign=0, wrap=True)
         l.set_markup("<b>Network Monitor</b> - l application telephone du banc (appels, SMS, services du noeud, trames, console VTY).\n"
                      "Elle s ouvre dans sa fenetre : c est un programme GTK 4, qu une fenetre GTK 3 ne peut pas contenir.\n"
-                     "Ses trames viennent de la console web (onglet « Console web »), ses services et sa console VTY d osmo-reglages.")
+                     "Ses trames viennent de la console web (page « Trames »), ses services et sa console VTY d osmo-reglages.")
         b.pack_start(l, False, False, 0)
         ligne = Gtk.Box(spacing=6)
         b.pack_start(ligne, False, False, 0)
@@ -4812,7 +4891,7 @@ class Fenetre(Gtk.Window):
         self._vus.add(t)
         f = {"Kconfig": self.kc_charger, "Installation": self.install_lister, "Infos": self.infos_actualiser,
              "Telephones": self.tel_actualiser, "Firmware": self.fw_lister, "Mobile": self.mo_lister, "L23": self.l23_lister,
-             "Reseau": self.rs_actualiser, "Etat": self.etat_lancer, "Console web": self.web_charger}.get(t)
+             "Reseau": self.rs_actualiser, "Etat": self.etat_lancer, "Trames": self.trames.connecter, "FFT": self.fft.connecter}.get(t)
         if f:
             GLib.idle_add(f)
 
@@ -5119,7 +5198,7 @@ class Fenetre(Gtk.Window):
 def main():
     ap = argparse.ArgumentParser(description="constellation : le banc (demarrage, air I/Q, coeur, mobile L23, installation)")
     ap.add_argument("--demo", action="store_true", help="rafales aleatoires, sans la chaine")
-    ap.add_argument("--onglet", help="onglet ouvert : Air, Core, L23, Journaux, Kconfig, Tests, Firmware, Mobile, Reseau, Telephones, Trunk SIP, Notebooks, Wiki, Infos, Installation, Etat, Console web, Network Monitor")
+    ap.add_argument("--onglet", help="onglet ouvert : Air, Core, L23, Journaux, Kconfig, Tests, Firmware, Trames, FFT, Mobile, Reseau, Telephones, Trunk SIP, Notebooks, Wiki, Infos, Installation, Etat, Console web, Network Monitor")
     a = ap.parse_args()
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     GLib.set_prgname("osmo-ms-pont.py")

@@ -1,0 +1,2 @@
+data/dpl10.png: a drawing made for this repository (no photo), generated on 2026-12-03.
+No freely licensed front photo of the Pirelli DP-L10 was found on Wikimedia Commons.

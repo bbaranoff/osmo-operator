@@ -1,0 +1,3 @@
+data/j100.jpg: photo "Sony Ericsson J100i, Bunde (2019) 01.jpg" by Donald Trung Quoc Don (own work), Wikimedia Commons,
+licence CC BY-SA 4.0 (https://commons.wikimedia.org/wiki/File:Sony_Ericsson_J100i,_Bunde_(2019)_01.jpg), cropped to the
+phone and resized to 593x1200 for osmo-c123-gtk.py --modele j100.

@@ -1,0 +1,3 @@
+data/c115.jpg: photo "Motorola C115 Silber 01.jpg" by Arths-at (own work), Wikimedia Commons,
+licence CC BY-SA 4.0 (https://commons.wikimedia.org/wiki/File:Motorola_C115_Silber_01.jpg), cropped to the
+phone and resized to 582x1200 for osmo-c123-gtk.py --modele c115.
