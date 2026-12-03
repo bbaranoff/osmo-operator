@@ -70,7 +70,7 @@ classer() {
                 MODE=elf
                 case "$modele" in
                     "$APP_BOARD") ;;
-                    compal_e86|compal_e99|se_j100|pirelli_dpl10)
+                    compal_e86|compal_e99|se_j100|se_k2xx|pirelli_dpl10)
                         NOTE="ecran couleur de ce modele emule ; le reste du materiel est celui du C123 ($APP_BOARD)" ;;
                     *)  NOTE="le banc emule le materiel du C123 ($APP_BOARD) : ecran de ce modele non emule (le firmware tourne sans ecran)" ;;
                 esac
@@ -181,6 +181,7 @@ demarrer() {
         compal_e99)    ecran=ssd1783 ;;     # Motorola C155
         se_j100)       ecran=ssd1963 ;;     # Sony Ericsson J100i
         pirelli_dpl10) ecran=s6b33b1x ;;    # Pirelli DP-L10, on CS4
+        se_k2xx)       ecran=k2xx ;;        # Sony Ericsson K200i/K220i, on CS3
     esac
     [ -n "${CALYPSO_LCD:-}" ] && ecran="$CALYPSO_LCD"
     [ -n "$ecran" ] && { commun+=("CALYPSO_LCD=$ecran"); dire "ecran du modele : $ecran"; }

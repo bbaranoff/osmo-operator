@@ -4801,7 +4801,17 @@ class Fenetre(Gtk.Window):
         self.etat_l.set_selectable(True)
         self.etat_l.set_margin_start(12)
         self.etat_l.set_margin_top(8)
-        sw.add(self.etat_l)
+        self.etat_l.set_margin_bottom(8)
+        # [2026-12-03] the colours of this page are conky's, made for a DARK background:
+        # on the light theme they were unreadable. The page carries its own dark sheet.
+        fond = Gtk.EventBox()
+        fond.set_name("etat-fond")
+        fond.add(self.etat_l)
+        css = Gtk.CssProvider()
+        css.load_from_data(b"#etat-fond { background-color: #0f1720; } #etat-fond label { color: #dfe6ee; }"
+                           b" #etat-fond label selection { background-color: #2f5d8a; color: #ffffff; }")
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        sw.add(fond)
         return sw
 
     def etat_lancer(self):

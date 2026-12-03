@@ -1,5 +1,5 @@
 {
-  "_doc": "Zones cliquables de la photo du Sony Ericsson K220i (data/k220.jpg, 560x1200, recadree de « Sony Ericsson K220i (Ocean Blue) - Front.jpg » de Beamish4, Wikimedia Commons, CC BY-SA 4.0), en coordonnees normalisees [x, y, largeur, hauteur]. Posees le 03/12/2026 a l oeil sur la photo ; `osmo-c123-gtk.py --modele k220 --calibrate` les reecrit a la souris. Habillage de la carte se_k2xx d osmocom-bb (K200i / K220i) ; son ecran (fb_k2xx.c) n est pas emule par qosmo.",
+  "_doc": "Zones cliquables de la photo du Sony Ericsson K220i (data/k220.jpg, 560x1200, recadree de « Sony Ericsson K220i (Ocean Blue) - Front.jpg » de Beamish4, Wikimedia Commons, CC BY-SA 4.0), en coordonnees normalisees [x, y, largeur, hauteur]. Posees le 03/12/2026 a l oeil sur la photo ; `osmo-c123-gtk.py --modele k220 --calibrate` les reecrit a la souris. Habillage de la carte se_k2xx d osmocom-bb (K200i / K220i).",
   "lcd": [
     0.2033,
     0.1868,
