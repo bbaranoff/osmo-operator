@@ -249,6 +249,14 @@ demarrer() {
         # BSP swaps TS0 for the announced sub-channel too early: RACH, IMM ASS never read, six
         # seconds of bursts, channel released - "Searching" for ever.
         commun+=("MS_MAGNETITE=${MS_MAGNETITE:-1}")
+        # CATCHING UP WITH THE BTS (run.sh only turns it on with air.py). The classic BTS runs in real
+        # time and is slaved to the bench's mobile, not to this phone: while the TI firmware boots
+        # (DSP resets, "ARM l1_sync still not finished") the instance falls 1.6 s behind (340 frames
+        # measured) and, the stream being played contiguously, never comes back. Its uplink bursts
+        # were then dated in the past and dropped by the BTS: IMM ASS, 20 s of SDCCH bursts, no
+        # SABM seen, "lchan allocation failed ... rll_ready=no". With the catch-up the LOCATION
+        # UPDATING goes through (2026-12-03 15:39:55, TMSI allocated).
+        [ "$air" = 1 ] || commun+=("CALYPSO_BSP_RATTRAPE=${CALYPSO_BSP_RATTRAPE:-1}")
         # THE SIM: the TI firmware registers by itself. Without CALYPSO_SIM_CFG the emulated SIM keeps
         # its default IMSI, without auth data in the HLR: LOCATION UPDATING REJECT, "Network
         # forbidden" on the screen. It takes the SIM of MS#2 (provisioned in the HLR, not the one of

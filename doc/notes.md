@@ -286,9 +286,17 @@ synchronisé sans MCC/MNC/LAC. Le DSP est maintenant épinglé sur l'autre cœur
 réseau (`OSMO_FW_CPU_DSP`). Chargement du firmware vérifié ; l'effet sur la synchro et sur
 l'inscription de Magnetite reste à constater.
 
-**Magnetite seul : état.** Avec la SIM de la MS#2 le LOCATION UPDATING arrive au MSC puis est rejeté
-pendant l'authentification (13:49:14) ; les autres essais s'arrêtent au RACH répété (IMM ASS non lu).
-`MS_MAGNETITE=1` est posé par le lanceur pour une image flash (TS0 intact jusqu'au mode dédié).
+**Magnetite seul : inscrit (15:39:55, TMSI alloué, LAC 1 / cell 6007).** Ce qui manquait après l'IMM ASS :
+le retard. La BTS classique tourne en temps réel et son horloge est asservie au mobile du banc, pas à ce
+téléphone ; pendant le démarrage du firmware TI (resets du DSP, « ARM l1_sync still not finished after
+256 waits ») l'instance prend 340 trames de retard (1,6 s, lu dans `calypso_horloge`) et, le flux étant
+joué en continu trame par trame, ne les rattrape jamais. Ses bursts montants étaient donc datés dans le
+passé et jetés par la BTS : IMM ASS accepté, 20 s de bursts SDCCH, aucun SABM vu, « lchan allocation
+failed … rll_ready=no » au BSC. `run.sh` n'active le rattrapage (`CALYPSO_BSP_RATTRAPE`) qu'avec air.py ;
+`tools/osmo-firmware-seul.sh` le pose maintenant pour une image flash derrière la BTS classique, avec
+`MS_MAGNETITE=1` (TS0 intact jusqu'au mode dédié, tout le créneau SDCCH/8 ensuite). Reste : l'instance
+retombe en retard d'une trentaine de trames toutes les quelques secondes (32 rattrapages en 170 s), et
+le premier LOCATION UPDATING de l'essai a été rejeté avant celui qui passe.
 
 **rssi : « Sync » une fois sur deux, puis pas de MCC/MNC/LAC (corrigé).** Mesuré avec six appuis sur
 OK : 3/6. Cause : le firmware osmocom place sa fenêtre SB à partir de la FB (`prim_fbsb.c`, `toa - 23`
