@@ -261,6 +261,7 @@ COPY packaging/osmo-deb.sh /usr/local/sbin/osmo-deb
 # official origins only, SHA256 checked, through the host cache .cache/freecalypso
 # bind-mounted into the RUN steps that need it (never copied into the image).
 COPY tools/freecalypso-fetch.sh /usr/local/sbin/freecalypso-fetch
+COPY packaging/osmo-obs-packages.list /usr/local/share/osmo-obs-packages.list
 COPY .deb-cache/ /var/cache/osmo-debs/
 RUN chmod 755 /usr/local/sbin/osmo-deb && osmo-deb list || true
 
@@ -291,9 +292,17 @@ RUN --mount=type=cache,id=osmo-apt-archives,target=/var/cache/apt/archives,shari
       echo "deb [signed-by=/usr/share/osmocom-keyring/osmocom.asc] $OSMO_OBS/ ./" \
         > /etc/apt/sources.list.d/osmocom.list; \
       apt-fast update; \
-      apt-fast install -y --no-install-recommends \
-        osmo-stp osmo-hlr osmo-mgw osmo-msc osmo-bsc osmo-bts osmo-bts-trx osmo-bts-virtual osmo-pcu osmo-trx osmo-trx-ipc osmo-sgsn osmo-ggsn osmo-sip-connector \
-        libosmocore-dev libosmocore-utils libosmo-abis-dev libosmo-netif-dev libosmo-sigtran-dev libosmo-asn1-tcap-dev libsmpp34-dev libgtpnl-dev libosmo-gsup-client-dev libosmo-mgcp-client-dev libosmo-csn1-dev libosmo-gprs-rlcmac-dev libosmo-gprs-llc-dev libosmo-gprs-gmm-dev libosmo-gprs-sm-dev libosmo-gprs-sndcp-dev; \
+      # FROZEN .debs first: build.sh --fast downloads the OBS packages of the
+      # debs-HHJJAAAA release (publish-fast-debs.yml, SHA-256 checked) into
+      # fast/obs/. osmocom:latest keeps one version per package: without them
+      # the stack would be whatever the OBS serves today (live, as below).
+      if ls fast/obs/*.deb >/dev/null 2>&1; then \
+        echo "pile Osmocom : $(ls fast/obs/*.deb | wc -l) .deb OBS figes (release)"; \
+        apt-get install -y --no-install-recommends ./fast/obs/*.deb; \
+      else \
+        echo "pile Osmocom : osmocom:latest en direct (pas de .deb figes)"; \
+        apt-fast install -y --no-install-recommends $(sed 's/#.*//' /usr/local/share/osmo-obs-packages.list); \
+      fi; \
       # The OBS packages enable their units: the bench starts its daemons itself.
       for u in /usr/lib/systemd/system/osmo-*.service; do \
         [ -e "$u" ] && systemctl disable "$(basename "$u")" >/dev/null 2>&1 || true; \
@@ -302,8 +311,11 @@ RUN --mount=type=cache,id=osmo-apt-archives,target=/var/cache/apt/archives,shari
       # osmo-minioperator): the versions of this image are recorded, with the
       # SHA-256 of each .deb as the repository index gives it.
       install -d /etc/osmocom; \
-      dpkg-query -W -f '${Package} ${Version}\n' 'osmo-*' 'libosmo*' | while read -r p v; do \
-        echo "$p $v $(apt-cache show "$p=$v" 2>/dev/null | sed -n 's/^SHA256: //p' | head -1)"; \
+      obs="$(/usr/lib/apt/apt-helper cat-file /var/lib/apt/lists/*osmocom*_Packages* 2>/dev/null | awk '/^Package:/{print $2}' | sort -u)"; \
+      dpkg-query -W -f '${db:Status-Abbrev} ${Package} ${Version}\n' $obs 2>/dev/null | awk '$1=="ii" {print $2, $3}' | while read -r p v; do \
+        s="$(apt-cache show "$p=$v" 2>/dev/null | sed -n 's/^SHA256: //p' | head -1)"; \
+        [ -n "$s" ] || s="$(sha256sum fast/obs/"${p}"_*.deb 2>/dev/null | cut -d' ' -f1 | head -1)"; \
+        echo "$p $v $s"; \
       done | sort > /etc/osmocom/versions-obs.txt; \
       cat /etc/osmocom/versions-obs.txt; \
       ldconfig; \

@@ -147,6 +147,46 @@ jobs:
           ( cd "$OUT" && sha256sum *.deb fast/*.deb | tee SHA256SUMS )
           echo "out=$OUT" >> "$GITHUB_OUTPUT"
 
+      # La pile Osmocom de build.sh --fast, a la osmo-minioperator (paquets
+      # officiels OBS osmocom:latest) mais FIGEE : l OBS ne garde qu une version
+      # par paquet. Tout ce que packaging/osmo-obs-packages.list tire de l OBS
+      # (dependances comprises) est telecharge dans un noble vierge, garde
+      # seulement si son SHA-256 est celui de l index OBS, puis publie avec
+      # obs-SHA256SUMS (dont build.sh epingle la somme : FAST_OBS_SUMS).
+      - name: Pile Osmocom OBS figee
+        id: obs
+        run: |
+          set -euo pipefail
+          OBS="$RUNNER_TEMP/obs"; rm -rf "$OBS"; mkdir -p "$OBS"
+          docker run --rm -v "$OBS:/out" -v "$GITHUB_WORKSPACE/packaging/osmo-obs-packages.list:/list:ro" ubuntu:24.04 bash -c '
+            set -euo pipefail
+            export DEBIAN_FRONTEND=noninteractive
+            U=https://downloads.osmocom.org/packages/osmocom:/latest/xUbuntu_24.04
+            for i in 1 2 3; do apt-get update -qq && break; sleep 15; done
+            apt-get install -y -qq --no-install-recommends curl ca-certificates >/dev/null
+            install -d /usr/share/osmocom-keyring
+            curl -fsSL --retry 3 https://obs.osmocom.org/projects/osmocom/public_key -o /usr/share/osmocom-keyring/osmocom.asc
+            echo "deb [signed-by=/usr/share/osmocom-keyring/osmocom.asc] $U/ ./" > /etc/apt/sources.list.d/osmocom.list
+            for i in 1 2 3; do apt-get update -qq && break; sleep 15; done
+            rm -f /var/cache/apt/archives/*.deb
+            apt-get install -y -qq --no-install-recommends --download-only $(sed "s/#.*//" /list) >/dev/null
+            idx="$(/usr/lib/apt/apt-helper cat-file /var/lib/apt/lists/*osmocom*_Packages* | sed -n "s/^SHA256: //p" | sort -u)"
+            for f in /var/cache/apt/archives/*.deb; do
+              s="$(sha256sum "$f" | cut -d" " -f1)"
+              grep -qx "$s" <<<"$idx" || continue
+              n="$(basename "$f" | sed "s/%3a/./g; s/[^A-Za-z0-9._-]/./g")"
+              cp "$f" "/out/$n"
+              printf "%s %s %s\n" "$(dpkg-deb -f "$f" Package)" "$(dpkg-deb -f "$f" Version)" "$s" >> /out/versions-obs.txt
+            done
+            chown -R '"$(id -u):$(id -g)"' /out
+          '
+          ls "$OBS"/*.deb >/dev/null 2>&1 || { echo "::error::aucun .deb OBS telecharge"; exit 1; }
+          sort -o "$OBS/versions-obs.txt" "$OBS/versions-obs.txt"
+          ( cd "$OBS" && sha256sum *.deb > obs-SHA256SUMS )
+          echo "pile Osmocom OBS figee ($(ls "$OBS"/*.deb | wc -l) .deb) :"; cat "$OBS/versions-obs.txt"
+          echo "obs=$OBS" >> "$GITHUB_OUTPUT"
+          echo "sums=$(sha256sum "$OBS/obs-SHA256SUMS" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
       - name: Publier dans la release
         id: release
         run: |
@@ -155,16 +195,17 @@ jobs:
           TAG="${{ github.event.inputs.tag }}"; [ -n "$TAG" ] || TAG="debs-$(date -u +%H%d%Y)"
           UP="$RUNNER_TEMP/assets"; mkdir -p "$UP"
           for d in "$OUT"/*.deb "$OUT"/fast/*.deb; do cp "$d" "$UP/$(basename "$d" | tr '~' .)"; done
-          ( cd "$UP" && sha256sum *.deb > SHA256SUMS )
+          ( cd "$OUT" && sha256sum *.deb fast/*.deb | sed 's|fast/||; s|~|.|g' > "$UP/SHA256SUMS" )
           cat "$UP/SHA256SUMS"
-          if [ -s "$RUNNER_TEMP/versions-obs.txt" ]; then
-            cp "$RUNNER_TEMP/versions-obs.txt" "$UP/versions-obs.txt"
-            echo "pile Osmocom OBS de l image (paquet version sha256) :"; cat "$UP/versions-obs.txt"
-          fi
+          # la pile OBS figee : ses .deb, obs-SHA256SUMS, versions-obs.txt
+          OBS="${{ steps.obs.outputs.obs }}"
+          cp "$OBS"/*.deb "$OBS/obs-SHA256SUMS" "$OBS/versions-obs.txt" "$UP/"
+          # celle de l image source=ghcr, pour comparer
+          [ -s "$RUNNER_TEMP/versions-obs.txt" ] && cp "$RUNNER_TEMP/versions-obs.txt" "$UP/versions-obs-image.txt" || true
           gh release view "$TAG" >/dev/null 2>&1 \
               || gh release create "$TAG" --latest=false --target "$GITHUB_SHA" \
                    --title "Paquets .deb de build.sh --fast ($TAG)" \
-                   --notes "qosmo, c54x_exe sans la ROM TI, grgsm_exe, GNU Radio + gr-osmosdr + gr-gsm (grgsm-venv), firmware Calypso. Pris par build.sh --fast (FAST_TAG)."
+                   --notes "qosmo, c54x_exe sans la ROM TI, grgsm_exe, GNU Radio + gr-osmosdr + gr-gsm (grgsm-venv), firmware Calypso, et la pile Osmocom des paquets officiels OBS osmocom:latest figee (obs-SHA256SUMS, versions-obs.txt). Pris par build.sh --fast (FAST_TAG, FAST_OBS_SUMS)."
           gh release upload "$TAG" "$UP"/* --clobber
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "::notice::publies dans la release $TAG"
@@ -175,6 +216,7 @@ jobs:
           set -euo pipefail
           OUT="${{ steps.paquets.outputs.out }}"; TAG="${{ steps.release.outputs.tag }}"
           sed -i -E "s|^FAST_TAG=\"[^\"]*\"|FAST_TAG=\"$TAG\"|" build.sh
+          sed -i -E "s|^FAST_OBS_SUMS=\"[^\"]*\"|FAST_OBS_SUMS=\"${{ steps.obs.outputs.sums }}\"|" build.sh
           while read -r sum nom; do
               n="$(printf '%s' "$nom" | sed 's/[.]/\\./g')"
               grep -qE "^    \"$n +[0-9a-f]{64}\"" build.sh || { echo "::error::$nom absent de FAST_DEBS (build.sh)"; exit 1; }

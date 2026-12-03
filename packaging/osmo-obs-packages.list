@@ -1,0 +1,37 @@
+# The Osmocom network stack taken from the official Osmocom binary repository
+# (OBS, osmocom:latest) by build.sh --fast, as osmo-minioperator does.
+# Read by the Dockerfile (live OBS, when build.sh brought no frozen .debs) and
+# by .github/workflows/publish-fast-debs.yml (which freezes them: every .deb
+# this list pulls from the OBS, dependencies included, goes into the
+# debs-HHJJAAAA release with its SHA-256, obs-SHA256SUMS).
+# One package per line; # comments.
+osmo-stp
+osmo-hlr
+osmo-mgw
+osmo-msc
+osmo-bsc
+osmo-bts
+osmo-bts-trx
+osmo-bts-virtual
+osmo-pcu
+osmo-trx
+osmo-trx-ipc
+osmo-sgsn
+osmo-ggsn
+osmo-sip-connector
+libosmocore-dev
+libosmocore-utils
+libosmo-abis-dev
+libosmo-netif-dev
+libosmo-sigtran-dev
+libosmo-asn1-tcap-dev
+libsmpp34-dev
+libgtpnl-dev
+libosmo-gsup-client-dev
+libosmo-mgcp-client-dev
+libosmo-csn1-dev
+libosmo-gprs-rlcmac-dev
+libosmo-gprs-llc-dev
+libosmo-gprs-gmm-dev
+libosmo-gprs-sm-dev
+libosmo-gprs-sndcp-dev

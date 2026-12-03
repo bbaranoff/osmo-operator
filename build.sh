@@ -414,6 +414,14 @@ FAST_DEBS=(
     "osmo-build-calypso-firmware_0.git~noble_amd64.deb   f264f36cc3a658dde161c5078e1bb8320371ebf9a07bc43d276dcc01635990a0"
     "fast/c54x-exe-norom_0.git~noble_amd64.deb           3a14a12c6fe2ca33f856190b69b52d561c5af62cfc66dede1f1f95aa9b49b6a7"
 )
+# The Osmocom stack, osmo-minioperator's way (official OBS packages, nothing
+# compiled) but FROZEN: osmocom:latest keeps one version per package, so the
+# release carries the OBS .debs too (publish-fast-debs.yml), listed with their
+# SHA-256 in obs-SHA256SUMS, itself checked against FAST_OBS_SUMS below. They
+# go into .deb-cache/fast/obs/, which the Dockerfile installs instead of the
+# live repository. Empty FAST_OBS_SUMS (release without them) or
+# OSMO_FAST_OBS=live: the Dockerfile takes osmocom:latest as it is today.
+FAST_OBS_SUMS=""
 # OSMO_FAST_DEBS: which of them to take (short names, space separated:
 # qosmo grgsm-exe grgsm-venv calypso-firmware c54x-exe-norom; default all).
 # The menu writes it from its checklist. A package left out is compiled by the
@@ -444,6 +452,31 @@ if [[ "$FAST" -eq 1 ]]; then
         cp -f "$_dst" "$DIR/.deb-cache/$_f"
     done
     echo -e "${GREEN}[OK] --fast : ${_nfast}/${#FAST_DEBS[@]} paquets prets (${OSMO_DEB_CACHE})${NC}"
+    if [ -n "$FAST_OBS_SUMS" ] && [ "${OSMO_FAST_OBS:-}" != live ]; then
+        echo "[*] --fast : pile Osmocom OBS figee (release ${FAST_TAG}, obs-SHA256SUMS)..."
+        _obs="$OSMO_DEB_CACHE/fast/obs-${FAST_TAG}"; mkdir -p "$_obs" "$DIR/.deb-cache/fast/obs"
+        if [ ! -s "$_obs/obs-SHA256SUMS" ]; then
+            curl -fsSL --retry 3 -o "$_obs/obs-SHA256SUMS.part" "$FAST_URL/obs-SHA256SUMS" \
+                && echo "$FAST_OBS_SUMS  $_obs/obs-SHA256SUMS.part" | sha256sum -c --quiet - \
+                && mv -f "$_obs/obs-SHA256SUMS.part" "$_obs/obs-SHA256SUMS" \
+                || { rm -f "$_obs/obs-SHA256SUMS.part"; echo -e "${RED}[ERREUR] --fast : obs-SHA256SUMS (telechargement ou SHA-256)${NC}"; exit 1; }
+        fi
+        _nobs=0
+        while read -r _sum _f; do
+            [ -n "$_f" ] || continue
+            if [ ! -s "$_obs/$_f" ] || ! echo "$_sum  $_obs/$_f" | sha256sum -c --quiet - >/dev/null 2>&1; then
+                curl -fsSL --retry 3 -o "$_obs/$_f.part" "$FAST_URL/$_f" \
+                    && echo "$_sum  $_obs/$_f.part" | sha256sum -c --quiet - \
+                    && mv -f "$_obs/$_f.part" "$_obs/$_f" \
+                    || { rm -f "$_obs/$_f.part"; echo -e "${RED}[ERREUR] --fast : $_f (telechargement ou SHA-256)${NC}"; exit 1; }
+            fi
+            cp -f "$_obs/$_f" "$DIR/.deb-cache/fast/obs/"
+            _nobs=$((_nobs + 1))
+        done < "$_obs/obs-SHA256SUMS"
+        echo -e "${GREEN}[OK] --fast : ${_nobs} .deb Osmocom OBS figes (SHA-256 verifies)${NC}"
+    else
+        echo "    pile Osmocom : osmocom:latest en direct (pas de .deb OBS figes dans ${FAST_TAG})"
+    fi
 fi
 
 # ══════════════════════════════════════════════════════════════════════════════
