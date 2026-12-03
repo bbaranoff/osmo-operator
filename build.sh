@@ -404,6 +404,15 @@ export OSMO_DEB_REFRESH
 # cache, SHA-256 checked; a package already in the cache is not replaced (a
 # local build wins). GitHub turns the "~" of the names into "." in the assets.
 # The Osmocom stack itself comes from the OBS packages (Dockerfile, stage base).
+#
+# FAST_SUMS: SHA-256 of the release's fast-SHA256SUMS, the list of ALL our
+# packages (« sha256  asset  local name »): the five above, gnuradio /
+# gr-osmosdr / gr-gsm (OUR builds, one package each, cut out of grgsm-venv by
+# packaging/split-grgsm-venv.sh - not Ubuntu's) and the rest of the image's
+# cache (osmocom-bb, osmo-gapk, srsran, open5gs, pmbootstrap...). With them
+# --fast compiles nothing. Empty (release without that list): the fixed
+# FAST_DEBS list below, as before. publish-fast-debs.yml writes the three pins.
+FAST_SUMS=""
 FAST_TAG="debs-21022026"
 FAST_URL="https://github.com/bbaranoff/osmo-operator/releases/download/${FAST_TAG}"
 FAST_DEBS=(
@@ -423,7 +432,8 @@ FAST_DEBS=(
 # OSMO_FAST_OBS=live: the Dockerfile takes osmocom:latest as it is today.
 FAST_OBS_SUMS=""
 # OSMO_FAST_DEBS: which of them to take (short names, space separated:
-# qosmo grgsm-exe grgsm-venv calypso-firmware c54x-exe-norom; default all).
+# qosmo grgsm-exe gnuradio gr-osmosdr gr-gsm calypso-firmware c54x-exe-norom
+# osmocom-bb srsran open5gs...; grgsm-venv with the old FAST_DEBS; default all).
 # The menu writes it from its checklist. A package left out is compiled by the
 # Dockerfile as without --fast (osmo-deb install fails -> clone + build).
 fast_deb_name() { local b; b="$(basename "$1")"; b="${b%%_*}"; echo "${b#osmo-build-}"; }
@@ -432,17 +442,43 @@ rm -rf "$DIR/.deb-cache/fast"
 if [[ "$FAST" -eq 1 ]]; then
     echo "[*] --fast : paquets .deb de la release ${FAST_TAG} (${OSMO_FAST_DEBS})..."
     mkdir -p "$OSMO_DEB_CACHE/fast" "$DIR/.deb-cache/fast"
+    # The list: fast-SHA256SUMS of the release (checked against FAST_SUMS),
+    # else FAST_DEBS. Entries: « local name  sha256  asset ».
+    _fast_list=()
+    if [ -n "$FAST_SUMS" ]; then
+        _fl="$OSMO_DEB_CACHE/fast/fast-SHA256SUMS-${FAST_TAG}"
+        if [ ! -s "$_fl" ] || ! echo "$FAST_SUMS  $_fl" | sha256sum -c --quiet - >/dev/null 2>&1; then
+            curl -fsSL --retry 3 -o "$_fl.part" "$FAST_URL/fast-SHA256SUMS" \
+                && echo "$FAST_SUMS  $_fl.part" | sha256sum -c --quiet - \
+                && mv -f "$_fl.part" "$_fl" \
+                || { rm -f "$_fl.part"; echo -e "${RED}[ERREUR] --fast : fast-SHA256SUMS (telechargement ou SHA-256)${NC}"; exit 1; }
+        fi
+        while read -r _sum _asset _f; do
+            [ -n "$_f" ] && _fast_list+=("$_f $_sum $_asset")
+        done < "$_fl"
+    else
+        for _e in "${FAST_DEBS[@]}"; do
+            read -r _f _sum <<<"$_e"
+            _fast_list+=("$_f $_sum $(basename "$_f" | tr '~' '.')")
+        done
+    fi
+    _fast_menu="qosmo grgsm-exe grgsm-venv gnuradio gr-osmosdr gr-gsm calypso-firmware c54x-exe-norom"
+    _fast_sel="$OSMO_FAST_DEBS"
+    [[ " $_fast_sel " == *" grgsm-venv "* ]] && _fast_sel="$_fast_sel gnuradio gr-osmosdr gr-gsm"
     _nfast=0
-    for _e in "${FAST_DEBS[@]}"; do
-        read -r _f _sum <<<"$_e"
-        if [ "$OSMO_FAST_DEBS" != all ] && [[ " $OSMO_FAST_DEBS " != *" $(fast_deb_name "$_f") "* ]]; then
+    for _e in "${_fast_list[@]}"; do
+        read -r _f _sum _asset <<<"$_e"
+        # Only the packages of the menu's checklist can be left out; its
+        # « grgsm-venv » box stands for gnuradio + gr-osmosdr + gr-gsm. The
+        # others (osmocom-bb, srsran...) are always taken.
+        if [ "$OSMO_FAST_DEBS" != all ] && [[ " $_fast_menu " == *" $(fast_deb_name "$_f") "* ]] \
+           && [[ " $_fast_sel " != *" $(fast_deb_name "$_f") "* ]]; then
             echo "    $(fast_deb_name "$_f") : non coche, sera compile"
             continue
         fi
         _nfast=$((_nfast + 1))
         _dst="$OSMO_DEB_CACHE/$_f"
         if [ ! -s "$_dst" ]; then
-            _asset="$(basename "$_f" | tr '~' '.')"
             echo "    $_asset"
             curl -fL --progress-bar --retry 3 -o "$_dst.part" "$FAST_URL/$_asset" \
                 && echo "$_sum  $_dst.part" | sha256sum -c --quiet - \
@@ -451,7 +487,7 @@ if [[ "$FAST" -eq 1 ]]; then
         fi
         cp -f "$_dst" "$DIR/.deb-cache/$_f"
     done
-    echo -e "${GREEN}[OK] --fast : ${_nfast}/${#FAST_DEBS[@]} paquets prets (${OSMO_DEB_CACHE})${NC}"
+    echo -e "${GREEN}[OK] --fast : ${_nfast}/${#_fast_list[@]} paquets prets (${OSMO_DEB_CACHE})${NC}"
     if [ -n "$FAST_OBS_SUMS" ] && [ "${OSMO_FAST_OBS:-}" != live ]; then
         echo "[*] --fast : pile Osmocom OBS figee (release ${FAST_TAG}, obs-SHA256SUMS)..."
         _obs="$OSMO_DEB_CACHE/fast/obs-${FAST_TAG}"; mkdir -p "$_obs" "$DIR/.deb-cache/fast/obs"

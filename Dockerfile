@@ -287,6 +287,9 @@ RUN --mount=type=cache,id=osmo-apt-archives,target=/var/cache/apt/archives,shari
     set -e; cd /var/cache/osmo-debs; \
     if [ "$OSMO_FAST" = 1 ]; then \
       for n in libosmocore libosmo-netif libosmo-abis libosmo-asn1-tcap libosmo-sigtran libsmpp34 libgtpnl osmo-hlr osmo-mgw osmo-ggsn osmo-sgsn osmo-msc osmo-bsc osmo-trx osmo-bts osmo-pcu osmo-sip-connector libosmo-gprs; do rm -f osmo-build-${n}_*.deb; done; \
+      # gnuradio / gr-osmosdr / gr-gsm in three packages (release): the whole
+      # venv package of a previous local build must not be laid over them.
+      if ls osmo-build-gr-gsm_*.deb >/dev/null 2>&1; then rm -f osmo-build-grgsm-venv_*.deb; fi; \
       install -d /usr/share/osmocom-keyring; \
       curl -fsSL --retry 3 "$OSMO_ASC_URL" -o /usr/share/osmocom-keyring/osmocom.asc; \
       echo "deb [signed-by=/usr/share/osmocom-keyring/osmocom.asc] $OSMO_OBS/ ./" \
@@ -905,7 +908,13 @@ ARG OSMO_DEB_REFRESH=0
 # reads them at runtime (the venv carries its .so with an RPATH on /root/.env).
 COPY patches/grgsm-receiver-publish-bsic-fn.patch /tmp/grgsm-receiver-publish-bsic-fn.patch
 COPY scripts/build_gnuradio.sh /tmp/build_gnuradio.sh
-RUN if ! osmo-deb install grgsm-venv 1.git; then \
+# --fast: the three packages gnuradio / gr-osmosdr / gr-gsm of the release (our
+# builds, packaging/split-grgsm-venv.sh) are in the cache; the final stage
+# installs them with the other osmo-build-*.deb. Nothing to build here.
+RUN if ls /var/cache/osmo-debs/osmo-build-gnuradio_*.deb /var/cache/osmo-debs/osmo-build-gr-osmosdr_*.deb \
+          /var/cache/osmo-debs/osmo-build-gr-gsm_*.deb >/dev/null 2>&1; then \
+      echo "gnuradio, gr-osmosdr, gr-gsm : paquets du cache, rien a compiler"; \
+    elif ! osmo-deb install grgsm-venv 1.git; then \
       bash /tmp/build_gnuradio.sh \
       && git -C /opt/GSM/gr-gsm apply /tmp/grgsm-receiver-publish-bsic-fn.patch \
       && cd /opt/GSM/gr-gsm/build \
@@ -1123,7 +1132,8 @@ ARG OSMO_FAST=0
 RUN set -eux; \
     cd /var/cache/osmo-debs; \
     [ "$OSMO_WITH_GRGSM_EXE" = 1 ]   || rm -f osmo-build-grgsm-exe_*.deb; \
-    [ "$OSMO_WITH_GNURADIO" = 1 ]    || rm -f osmo-build-grgsm-venv_*.deb; \
+    [ "$OSMO_WITH_GNURADIO" = 1 ]    || rm -f osmo-build-grgsm-venv_*.deb osmo-build-gnuradio_*.deb \
+                                              osmo-build-gr-osmosdr_*.deb osmo-build-gr-gsm_*.deb; \
     [ "$OSMO_WITH_LTE" = 1 ]         || rm -f osmo-build-srsran_*.deb osmo-build-open5gs_*.deb osmo-build-libzmq_*.deb \
                                               osmo-build-srsgui_*.deb; \
     [ "$OSMO_WITH_PMBOOTSTRAP" = 1 ] || rm -f osmo-build-pmbootstrap_*.deb osmo-build-pmos-kernel_*.deb; \
@@ -1147,7 +1157,17 @@ RUN set -eux; \
         /var/cache/osmo-debs/osmo-build-osmo-msc_1.15.0+rand~*_"$arch".deb; \
     fi; \
     rm -rf /var/cache/osmo-debs/fast; \
-    ldconfig
+    ldconfig; \
+    # --fast: our packages were built against the source-built Osmocom
+    # libraries, the image has the OBS ones. A library whose soname moved
+    # shows here (reported, not fatal).
+    if [ "$OSMO_FAST" = 1 ]; then \
+      for b in /usr/local/bin/* /opt/GSM/c54x_exe/c54x_exe /opt/LTE/open5gs/install/bin/*; do \
+        if [ -f "$b" ] && ldd "$b" 2>/dev/null | grep -q 'not found'; then \
+          echo "ATTENTION --fast : $b : $(ldd "$b" | grep 'not found' | tr -s ' \t\n' ' ')"; \
+        fi; \
+      done; \
+    fi
 
 # The components this image was built with, in the .config format
 # (/etc/osmocom/build.config, the /proc/config.gz of the bench): start.sh

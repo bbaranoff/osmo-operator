@@ -2,18 +2,24 @@ name: Publier les .deb de build.sh --fast
 # LES PAQUETS QUE « build.sh --fast » TELECHARGE AU LIEU DE COMPILER, refaits
 # ICI depuis les depots tels qu ils sont pousses, et publies en .deb dans une
 # release datee de ce depot :
-#   qosmo               QEMU Calypso (bbaranoff/qosmO)
-#   c54x-exe-norom      c54x_exe SANS la ROM masquee TI (jamais publiee : le
-#                       Dockerfile la reprend chez FreeCalypso)
-#   grgsm-exe           grgsm_exe
-#   grgsm-venv          NOTRE GNU Radio + gr-osmosdr + gr-gsm (/root/.env)
-#   calypso-firmware    le firmware Calypso
+#   qosmo, grgsm-exe, calypso-firmware, c54x-exe-norom (c54x_exe SANS la ROM
+#     masquee TI : le Dockerfile la reprend chez FreeCalypso) ;
+#   gnuradio, gr-osmosdr, gr-gsm : NOS builds (venv /root/.env, gr-gsm avec le
+#     patch BSIC/FN), un paquet chacun, decoupes du paquet grgsm-venv sans rien
+#     recompiler (packaging/split-grgsm-venv.sh) - pas les paquets Ubuntu ;
+#   le reste du cache : osmocom-bb (+ transceiver, burst-ind), osmo-gapk,
+#     libosmo-dsp, gsup-smsc-proto, sms-coding-utils, srsran, srsgui, open5gs,
+#     pmbootstrap ;
+#   la pile Osmocom : paquets officiels OBS osmocom:latest, FIGES (les .deb
+#     que packaging/osmo-obs-packages.list tire de l OBS).
+# build.sh --fast ne compile alors plus rien.
 # Chemin : l image osmocom-nitb est construite SANS cache .deb (tout est
 # compile), les paquets sortent de /var/cache/osmo-debs comme sur un banc
 # (build.sh, debs_from_image), la ROM est retiree de c54x-exe, puis :
 #   - release <tag> (defaut debs-HHJJAAAA : heure UTC, jour, annee), noms d assets avec « . » la ou
 #     le paquet a « ~ » (GitHub le fait de toute facon) ;
-#   - build.sh : FAST_TAG et les SHA-256 mis a jour, commit pousse sur la
+#   - build.sh : FAST_TAG, FAST_SUMS (somme de fast-SHA256SUMS) et
+#     FAST_OBS_SUMS (somme de obs-SHA256SUMS) mis a jour, commit pousse sur la
 #     branche du run (sans force). Decocher « maj_build_sh » pour ne rien pousser.
 # A la main seulement. Long : c est le build complet de l image.
 # [2026-12-02] source=ghcr : pas de build, les .deb sont pris dans la derniere
@@ -120,16 +126,32 @@ jobs:
           sudo env OSMO_DEB_CACHE="$OSMO_DEB_CACHE" ./build.sh
           ls -lh "$OSMO_DEB_CACHE"
 
-      - name: Les cinq paquets, c54x_exe sans la ROM
+      # TOUT ce que build.sh --fast ne compile pas : nos .deb du cache de
+      # l image, sauf ce qui est remplace -
+      #   la pile Osmocom (paquets officiels OBS, etape suivante),
+      #   grgsm-venv (decoupe en gnuradio / gr-osmosdr / gr-gsm, NOS builds,
+      #     packaging/split-grgsm-venv.sh - rien n est recompile),
+      #   c54x-exe (republie SANS la ROM masquee TI),
+      #   pmos-kernel (release pmos-image).
+      - name: Nos paquets (gnuradio, gr-osmosdr, gr-gsm, c54x_exe sans la ROM, le reste)
         id: paquets
         run: |
           set -euo pipefail
           OUT="$RUNNER_TEMP/fast"; mkdir -p "$OUT/fast"
-          for p in qosmo_0.git grgsm-exe_0.git grgsm-venv_1.git calypso-firmware_0.git; do
-              f="$OSMO_DEB_CACHE/osmo-build-${p}~noble_amd64.deb"
-              [ -s "$f" ] || { echo "::error::paquet absent du cache : $f"; ls "$OSMO_DEB_CACHE"; exit 1; }
+          PILE="libosmocore libosmo-netif libosmo-abis libosmo-asn1-tcap libosmo-sigtran libsmpp34 libgtpnl osmo-hlr osmo-mgw osmo-ggsn osmo-sgsn osmo-msc osmo-bsc osmo-trx osmo-bts osmo-pcu osmo-sip-connector libosmo-gprs"
+          for f in "$OSMO_DEB_CACHE"/osmo-build-*~noble_amd64.deb; do
+              n="$(basename "$f")"; n="${n#osmo-build-}"; n="${n%%_*}"
+              case " $PILE grgsm-venv c54x-exe pmos-kernel " in *" $n "*) continue ;; esac
               cp "$f" "$OUT/"
           done
+          for p in qosmo_0.git grgsm-exe_0.git calypso-firmware_0.git; do
+              [ -s "$OUT/osmo-build-${p}~noble_amd64.deb" ] || { echo "::error::paquet absent du cache : osmo-build-${p}~noble_amd64.deb"; ls "$OSMO_DEB_CACHE"; exit 1; }
+          done
+          # gnuradio, gr-osmosdr, gr-gsm : le venv du banc, en trois paquets
+          venv="$OSMO_DEB_CACHE/osmo-build-grgsm-venv_1.git~noble_amd64.deb"
+          [ -s "$venv" ] || { echo "::error::paquet absent du cache : $venv"; ls "$OSMO_DEB_CACHE"; exit 1; }
+          sudo bash packaging/split-grgsm-venv.sh "$venv" "$OUT"
+          sudo chown -R "$(id -u)" "$OUT"
           # c54x-exe : le meme arbre, sans un octet de la ROM masquee TI
           src="$OSMO_DEB_CACHE/osmo-build-c54x-exe_0.git~noble_amd64.deb"
           [ -s "$src" ] || { echo "::error::paquet absent du cache : $src"; ls "$OSMO_DEB_CACHE"; exit 1; }
@@ -140,12 +162,18 @@ jobs:
           sudo dpkg-deb --root-owner-group -b "$T" "$OUT/fast/c54x-exe-norom_0.git~noble_amd64.deb" >/dev/null
           # le meme refus que « make release » : ni ROM, ni .deb imbrique
           for d in "$OUT"/*.deb "$OUT"/fast/*.deb; do
-              if dpkg-deb -c "$d" | grep -qE 'calypso_dsp|dsp-rom-[0-9]+-dump|\.deb$'; then
+              if grep -qE 'calypso_dsp|dsp-rom-[0-9]+-dump|\.deb$' < <(dpkg-deb -c "$d"); then
                   echo "::error::REFUS : $d contient la ROM DSP TI ou un .deb imbrique"; exit 1
               fi
           done
-          ( cd "$OUT" && sha256sum *.deb fast/*.deb | tee SHA256SUMS )
+          # fast-SHA256SUMS : « sha256  asset  nom-local » - l asset a « . » la
+          # ou le paquet a « ~ » ou « + » (GitHub renomme), build.sh --fast
+          # telecharge l asset et le pose sous son nom local (fast/ compris).
+          ( cd "$OUT" && for d in *.deb fast/*.deb; do
+                echo "$(sha256sum "$d" | cut -d' ' -f1)  $(basename "$d" | sed 's/[^A-Za-z0-9._-]/./g')  $d"
+            done | tee fast-SHA256SUMS )
           echo "out=$OUT" >> "$GITHUB_OUTPUT"
+          echo "sums=$(sha256sum "$OUT/fast-SHA256SUMS" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       # La pile Osmocom de build.sh --fast, a la osmo-minioperator (paquets
       # officiels OBS osmocom:latest) mais FIGEE : l OBS ne garde qu une version
@@ -194,8 +222,9 @@ jobs:
           OUT="${{ steps.paquets.outputs.out }}"
           TAG="${{ github.event.inputs.tag }}"; [ -n "$TAG" ] || TAG="debs-$(date -u +%H%d%Y)"
           UP="$RUNNER_TEMP/assets"; mkdir -p "$UP"
-          for d in "$OUT"/*.deb "$OUT"/fast/*.deb; do cp "$d" "$UP/$(basename "$d" | tr '~' .)"; done
-          ( cd "$OUT" && sha256sum *.deb fast/*.deb | sed 's|fast/||; s|~|.|g' > "$UP/SHA256SUMS" )
+          while read -r sum asset local; do cp "$OUT/$local" "$UP/$asset"; done < "$OUT/fast-SHA256SUMS"
+          cp "$OUT/fast-SHA256SUMS" "$UP/"
+          awk '{print $1 "  " $2}' "$OUT/fast-SHA256SUMS" > "$UP/SHA256SUMS"
           cat "$UP/SHA256SUMS"
           # la pile OBS figee : ses .deb, obs-SHA256SUMS, versions-obs.txt
           OBS="${{ steps.obs.outputs.obs }}"
@@ -205,7 +234,7 @@ jobs:
           gh release view "$TAG" >/dev/null 2>&1 \
               || gh release create "$TAG" --latest=false --target "$GITHUB_SHA" \
                    --title "Paquets .deb de build.sh --fast ($TAG)" \
-                   --notes "qosmo, c54x_exe sans la ROM TI, grgsm_exe, GNU Radio + gr-osmosdr + gr-gsm (grgsm-venv), firmware Calypso, et la pile Osmocom des paquets officiels OBS osmocom:latest figee (obs-SHA256SUMS, versions-obs.txt). Pris par build.sh --fast (FAST_TAG, FAST_OBS_SUMS)."
+                   --notes "Tout ce que build.sh --fast ne compile pas. Nos builds : qosmo, c54x_exe sans la ROM TI, grgsm_exe, gnuradio, gr-osmosdr, gr-gsm (patch BSIC/FN), firmware Calypso, osmocom-bb, gapk, srsRAN, Open5GS, pmbootstrap... (fast-SHA256SUMS). La pile Osmocom : paquets officiels OBS osmocom:latest, figes (obs-SHA256SUMS, versions-obs.txt). build.sh : FAST_TAG, FAST_SUMS, FAST_OBS_SUMS."
           gh release upload "$TAG" "$UP"/* --clobber
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "::notice::publies dans la release $TAG"
@@ -216,12 +245,9 @@ jobs:
           set -euo pipefail
           OUT="${{ steps.paquets.outputs.out }}"; TAG="${{ steps.release.outputs.tag }}"
           sed -i -E "s|^FAST_TAG=\"[^\"]*\"|FAST_TAG=\"$TAG\"|" build.sh
+          sed -i -E "s|^FAST_SUMS=\"[^\"]*\"|FAST_SUMS=\"${{ steps.paquets.outputs.sums }}\"|" build.sh
           sed -i -E "s|^FAST_OBS_SUMS=\"[^\"]*\"|FAST_OBS_SUMS=\"${{ steps.obs.outputs.sums }}\"|" build.sh
-          while read -r sum nom; do
-              n="$(printf '%s' "$nom" | sed 's/[.]/\\./g')"
-              grep -qE "^    \"$n +[0-9a-f]{64}\"" build.sh || { echo "::error::$nom absent de FAST_DEBS (build.sh)"; exit 1; }
-              sed -i -E "s|^(    \"$n +)[0-9a-f]{64}\"|\1$sum\"|" build.sh
-          done < "$OUT/SHA256SUMS"
+          grep -q "^FAST_SUMS=\"${{ steps.paquets.outputs.sums }}\"" build.sh || { echo "::error::FAST_SUMS absent de build.sh"; exit 1; }
           bash -n build.sh
           git diff --stat
           if git diff --quiet; then echo "::notice::build.sh deja a jour"; exit 0; fi
