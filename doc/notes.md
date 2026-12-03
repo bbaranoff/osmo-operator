@@ -271,3 +271,21 @@ des firmwares seuls en plus sur la machine (charge). À revoir si ça revient.
 
 **osmo-gtk.** Le contenu est dans une zone défilante : la fenêtre n'a plus de taille minimale
 (1600 × 810 avant), donc le bouton « agrandir » marche sur un écran petit ou mis à l'échelle.
+
+**« DSP Error Status: 8 » sur un firmware seul (rssi).** 8 = `DMA_PROG` : la file des demandes DMA de
+la ROM déborde parce qu'aucun échantillon n'arrive. Ce n'est pas un défaut du cœur : l'instance ne
+reçoit pas le descendant. Avec une BTS classique seuls les ports de `PONT_DSP_COPIES` sont servis
+(6762 = instance 4, 6790 = page FFT, 6782 = instance 6) ; une autre instance (13…), ou le pont en
+cours de redémarrage, donne une erreur 8 par mesure. Vérifié : même résultat avec le profil du cœur
+de la veille.
+
+**Firmware seul en retard depuis le matin.** Le passage à un seul cœur sans temps réel (pour ne
+plus gêner le banc) faisait partager un cpu à `c54x_exe` (50 %) et QEMU (75 %) : « ARM l1_sync still
+not finished after 256 waits », BCCH verrouillé/déverrouillé, IMM ASS ratés par Magnetite, rssi
+synchronisé sans MCC/MNC/LAC. Le DSP est maintenant épinglé sur l'autre cœur de la paire du cœur de
+réseau (`OSMO_FW_CPU_DSP`). Chargement du firmware vérifié ; l'effet sur la synchro et sur
+l'inscription de Magnetite reste à constater.
+
+**Magnetite seul : état.** Avec la SIM de la MS#2 le LOCATION UPDATING arrive au MSC puis est rejeté
+pendant l'authentification (13:49:14) ; les autres essais s'arrêtent au RACH répété (IMM ASS non lu).
+`MS_MAGNETITE=1` est posé par le lanceur pour une image flash (TS0 intact jusqu'au mode dédié).
