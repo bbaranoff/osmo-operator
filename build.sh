@@ -412,8 +412,8 @@ export OSMO_DEB_REFRESH
 # cache (osmocom-bb, osmo-gapk, srsran, open5gs, pmbootstrap...). With them
 # --fast compiles nothing. Empty (release without that list): the fixed
 # FAST_DEBS list below, as before. publish-fast-debs.yml writes the three pins.
-FAST_SUMS=""
-FAST_TAG="debs-21022026"
+FAST_SUMS="30350d00ee58f7a6695e092c0cb3277f610b117fe57ba890edc944f77a1ec088"
+FAST_TAG="debs-05032026"
 FAST_URL="https://github.com/bbaranoff/osmo-operator/releases/download/${FAST_TAG}"
 FAST_DEBS=(
     # local name (in the cache)                          sha256
@@ -430,7 +430,7 @@ FAST_DEBS=(
 # go into .deb-cache/fast/obs/, which the Dockerfile installs instead of the
 # live repository. Empty FAST_OBS_SUMS (release without them) or
 # OSMO_FAST_OBS=live: the Dockerfile takes osmocom:latest as it is today.
-FAST_OBS_SUMS=""
+FAST_OBS_SUMS="ab6274abe7a1b46a05e22523551d31463b74428b187623e67057af2bf21a1b78"
 # OSMO_FAST_DEBS: which of them to take (short names, space separated:
 # qosmo grgsm-exe gnuradio gr-osmosdr gr-gsm calypso-firmware c54x-exe-norom
 # osmocom-bb srsran open5gs...; grgsm-venv with the old FAST_DEBS; default all).
