@@ -162,7 +162,10 @@ jobs:
           sudo dpkg-deb --root-owner-group -b "$T" "$OUT/fast/c54x-exe-norom_0.git~noble_amd64.deb" >/dev/null
           # le meme refus que « make release » : ni ROM, ni .deb imbrique
           for d in "$OUT"/*.deb "$OUT"/fast/*.deb; do
-              if grep -qE 'calypso_dsp|dsp-rom-[0-9]+-dump|\.deb$' < <(dpkg-deb -c "$d"); then
+              # la ROM = calypso_dsp*.bin / .txt et les dumps ; pas les sources
+              # qui portent ce nom (qosmo : include/.../calypso_dsp_pont.h)
+              liste="$(dpkg-deb -c "$d")"
+              if grep -E 'calypso_dsp[^/]*\.(bin|txt)$|dsp-rom-[0-9]+-dump|\.deb$' <<<"$liste"; then
                   echo "::error::REFUS : $d contient la ROM DSP TI ou un .deb imbrique"; exit 1
               fi
           done
