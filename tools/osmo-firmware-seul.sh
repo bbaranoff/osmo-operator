@@ -7,8 +7,10 @@
 # /tmp/c54x-pont4, BSP udp 6762), steps 1-3 only (c54x_exe, qosmo, osmocon: neither
 # mobile nor bridge), and the AIR (pont/air.py) towards instance 1 on the ARFCN of
 # the radio plan, unless a classic BTS runs (pont_dsp.py alive: the downlink then
-# comes through the bridge copy). Instances 1-3 of the bench are never touched, and
-# banc-stop / start-native.sh --stop spare instance 4.
+# comes through the bridge copy). OSMO_FW_INSTANCE picks another instance (2 to 6 from the
+# Firmware tab): the bridge serves them all, downlink copy on the BSP port of the instance and
+# uplink from its TX ring (pont/pont_dsp.py, PONT_INSTANCES). The bench's stop spares the
+# instance of a lone firmware (the mark $RUNDIR/firmware-seul, read by run.sh).
 #
 #   osmo-firmware-seul.sh liste                 one line per ELF of $BOARDS/<model>/:
 #                                               model<TAB>app<TAB>variant<TAB>path<TAB>oui|non<TAB>note
@@ -192,6 +194,7 @@ run_sh() {   # run_sh VAR=value... -- run.sh arguments
 
 arreter() {
     [ -r "$RUN_SH" ] || rater "run.sh absent : $RUN_SH"
+    rm -f "$RUNDIR_I/firmware-seul"
     run_sh -- --stop
 }
 
@@ -273,7 +276,14 @@ demarrer() {
         # does not apply.
         if [ -r /run/c54x-isol.env ] && [ -z "${OSMO_FW_CPUS:-}" ]; then
             export OSMO_FW_CPUS_QEMU="${OSMO_FW_CPUS_QEMU-$(. /run/c54x-isol.env; echo "${ISOL_CPUS_CN:-}")}"
-            export OSMO_FW_CPU_DSP="${OSMO_FW_CPU_DSP-$(. /run/c54x-isol.env; c="${ISOL_CPUS_PONT:-}"; echo "${c##*,}")}"
+            # [2026-12-03, evening] THE DSP NEXT TO ITS QEMU, NOT ON THE BRIDGE'S PAIR. The bridge runs
+            # at SCHED_FIFO and two of its threads sat on the last cpu of its pair (20 % each): the
+            # DSP of this instance, without real time, was preempted there (DSP phase 3 ms on
+            # average, worst 43 ms; frame 5.2 ms for 4.615) - one catch-up jump of 29 frames every
+            # 6 s, and the TI layer 1 loses the cell at each jump (it had registered: "LU accept,
+            # then lost"). On the last cpu of the core-network pair, beside QEMU's I/O thread:
+            # DSP phase 0.10 ms, frame 4.62-4.66 ms, 1 jump in 30 s instead of 5.
+            export OSMO_FW_CPU_DSP="${OSMO_FW_CPU_DSP-$(. /run/c54x-isol.env; c="${ISOL_CPUS_CN:-}"; echo "${c##*,}")}"
         fi
         # THE SIM: the TI firmware registers by itself. Without CALYPSO_SIM_CFG the emulated SIM keeps
         # its default IMSI, without auth data in the HLR: LOCATION UPDATING REJECT, "Network
@@ -304,6 +314,10 @@ demarrer() {
                 || { dire "l etape $e a echoue : nettoyage de l instance $INST"; arreter; exit 1; }
         done
     fi
+    # THE MARK OF A LONE FIRMWARE: instances 2 and 3 are also the bench's (its mobile over the air,
+    # the TS1 phone), and run.sh --stop of instance 1 takes them down with it. With this file in
+    # the RUNDIR a bench relaunch spares the lone firmware there, as it always spared instance 4.
+    mkdir -p "$RUNDIR_I" && printf '%s %s\n' "$modele" "$fichier" > "$RUNDIR_I/firmware-seul"    # read by the Mobile tab
     dire "lance. Ecran : /usr/bin/python3 $HERE/osmo-c123-gtk.py --instance $INST ; arret : $0 stop"
 }
 

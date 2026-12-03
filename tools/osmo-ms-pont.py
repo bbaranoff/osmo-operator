@@ -2234,8 +2234,16 @@ class Fenetre(Gtk.Window):
         v.pack_start(l, False, False, 0)
         l.pack_start(Gtk.Label(label="MS"), False, False, 0)
         self.l23_inst = Gtk.ComboBoxText()
-        self.l23_inst.set_tooltip_text("MS X : socket /tmp/osmocom_l2_X, VTY 4247 + 100 x (X - 1). 2 a 5 se lancent d ici ; les autres doivent deja tourner.")
-        self.l23_inst.connect("changed", lambda *_: self._l23_etat())
+        # [2026-12-03] THE VIEW FOLLOWS THE INSTANCE. The list only holds the instances that exist now
+        # (a live L1CTL socket), each with the program on it ("2 - mobile", "4 - ccch_scan"), and is
+        # rebuilt by the timer when one starts, stops or changes program. Picking one moves the
+        # whole tab onto it: the state line, the VTY console and the log below - they used to stay
+        # on the bench's mobile whatever was chosen here. A new MS is started from the Mobile tab.
+        self.l23_inst.set_tooltip_text("les MS qui existent, avec leur programme ; en choisir une bascule la console VTY et le journal "
+                                       "du bas sur elle. Socket /tmp/osmocom_l2_X, VTY 4247 + 100 x (X - 1). Une nouvelle MS se lance de l onglet Mobile.")
+        self._l23_vu = None
+        self._l23_gel = False
+        self.l23_inst.connect("changed", lambda *_: self._l23_choisi())
         l.pack_start(self.l23_inst, False, False, 0)
         # THE LAYER 1 UNDER THIS MS, one choice per MS (start.sh --ms-only X --qemu | --faketrx | --virtphy)
         l.pack_start(Gtk.Label(label="Couche 1"), False, False, 6)
@@ -2271,22 +2279,79 @@ class Fenetre(Gtk.Window):
         v.pack_start(self.l23_l_etat, False, False, 0)
         return cadre
 
-    def l23_lister(self):
-        roles = {1: "le mobile du banc", 4: "le firmware seul"}
-        avant = self.l23_inst.get_active_id()
-        self.l23_inst.remove_all()
-        ids = []
+    @staticmethod
+    def _l23_prog(n):
+        """(program, layer 1) on instance n - "aucune" when nothing holds its socket. Files only."""
+        e = {}
+        try:
+            with open("/run/osmo-ms/ms-%d.env" % n) as f:
+                e = dict(l.strip().split("=", 1) for l in f if "=" in l)
+        except (OSError, ValueError):
+            pass
+        if e.get("L1") in ("faketrx", "virtphy"):
+            return e.get("APP") or "aucune", e["L1"]
+        try:
+            with open("/tmp/c54x-pont%s/mobile.pid" % ("" if n == 1 else n)) as f:
+                pid = int(f.read().strip())
+            with open("/proc/%d/cmdline" % pid, "rb") as f:
+                mots = f.read().decode("utf-8", "replace").split("\0")
+        except (OSError, ValueError):
+            return "aucune", "qemu"
+        for m in mots:
+            if m and not re.match(r"^(stdbuf|-oL|-eL|chrt|taskset|-f|-c|[0-9,-]+)$", m):
+                return os.path.basename(m), "qemu"
+        return "aucune", "qemu"
+
+    def _l23_n(self):
+        """The instance the tab is on (1, the bench's mobile, while nothing is chosen)."""
+        n = self.l23_inst.get_active_id() if getattr(self, "l23_inst", None) is not None else None
+        return int(n) if n and n.isdigit() else 1
+
+    def _l23_port(self):
+        """VTY of the chosen instance: only mobile and bcch_scan have one."""
+        n = self._l23_n()
+        if n == 1:
+            return port_mobile()
+        return 4247 + 100 * (n - 1) if self._l23_prog(n)[0] in ("mobile", "bcch_scan") else 0
+
+    def l23_lister(self, doux=False):
+        """Only what exists: a live L1CTL socket. doux (the timer): nothing is redone when the
+        list has not changed, and the chosen instance stays chosen."""
+        lignes = []
         for n in range(1, 17):
-            sock = os.path.exists("/tmp/osmocom_l2%s" % ("" if n == 1 else "_%d" % n))
-            if 2 <= n <= 5:
-                self.l23_inst.append(str(n), "%d%s" % (n, "" if sock else " (eteinte)"))
-            elif self._mo_vivant(n) and sock:
-                self.l23_inst.append(str(n), "%d - %s" % (n, roles.get(n, "telephone ajoute" if n <= 12 else "firmware seul")))
-            else:
+            if not os.path.exists("/tmp/osmocom_l2%s" % ("" if n == 1 else "_%d" % n)):
                 continue
-            ids.append(str(n))
-        self.l23_inst.set_active_id(avant if avant in ids else "2")
+            prog, l1 = self._l23_prog(n)
+            if l1 == "qemu" and not self._mo_vivant(n):
+                continue                        # a socket left behind by a stopped chain
+            lignes.append((str(n), "%d - %s%s" % (n, "pas de couche 2/3" if prog == "aucune" else prog,
+                                                  "" if l1 == "qemu" else " (%s)" % l1)))
+        if doux and lignes == self._l23_vu:
+            return False
+        self._l23_vu = lignes
+        avant = self.l23_inst.get_active_id()
+        ids = [i for i, _t in lignes]
+        self._l23_gel = True
+        self.l23_inst.remove_all()
+        for i, t in lignes:
+            self.l23_inst.append(i, t)
+        apres = avant if avant in ids else ("1" if "1" in ids else ids[0] if ids else None)
+        if apres:
+            self.l23_inst.set_active_id(apres)
+        self._l23_gel = False
+        if not ids:
+            self.l23_l_etat.set_markup('<span foreground="#888888">●</span> aucune MS en marche : demarrer le banc, '
+                                       'ou une MS depuis l onglet Mobile')
+        elif apres != avant or not doux:
+            self._l23_choisi()
         return False
+
+    def _l23_choisi(self):
+        """Another instance chosen: the state line, and the log below starts over on it."""
+        if self._l23_gel:
+            return
+        self._l23_etat()
+        self.tic_journaux()
 
     def _l23_etat(self):
         n = self.l23_inst.get_active_id()
@@ -2352,7 +2417,7 @@ class Fenetre(Gtk.Window):
         haut.pack_start(self.l23_etat, False, False, 6)
         p = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
         b.pack_start(p, True, True, 0)
-        p.pack1(self._console(port_mobile, RACCOURCIS_MOBILE), True, False)
+        p.pack1(self._console(self._l23_port, RACCOURCIS_MOBILE), True, False)
         self.l23_log, sw = self._texte(200, sombre=True)
         p.pack2(sw, True, False)
         return b
@@ -2978,11 +3043,14 @@ class Fenetre(Gtk.Window):
         l = Gtk.Box(spacing=6)
         b.pack_start(l, False, False, 0)
         l.pack_start(Gtk.Label(label="MS"), False, False, 0)
+        # [2026-12-03] EVERY INSTANCE, WITH WHAT RUNS THERE NOW: the list is rebuilt by _mo_tic when
+        # an instance starts or stops, from here (Mobile) or from the Firmware tab - the two places
+        # that add a QEMU share the instances 2 to 6, one must see the other before choosing.
         self.mo_x = Gtk.ComboBoxText()
-        for n, t in ((2, "2 - la place du mobile du banc"), (3, "3"), (4, "4 - ecoute en BTS classique"), (5, "5")):
-            self.mo_x.append(str(n), t)
-        self.mo_x.set_active_id("5")
-        self.mo_x.set_tooltip_text("MS X : son socket est /tmp/osmocom_l2_X")
+        self._mo_x_vu = None
+        self._mo_x_remplir()
+        self.mo_x.set_tooltip_text("MS X : son socket est /tmp/osmocom_l2_X. La liste suit ce qui tourne dans chaque instance "
+                                   "(onglet Firmware compris) : prendre une instance libre")
         l.pack_start(self.mo_x, False, False, 0)
         l.pack_start(Gtk.Label(label="Programme"), False, False, 6)
         self.mo_app = Gtk.ComboBoxText()
@@ -3049,7 +3117,56 @@ class Fenetre(Gtk.Window):
             return False
         return True
 
-    def mo_lister(self):
+    MO_INSTANCES = (1, 2, 3, 4, 5, 6)   # from 1, the bench's own (shown, not launched from here); 2-6 as the Firmware tab
+
+    def _mo_occupant(self, n):
+        """What runs in instance n, in a few words ("" = free). Files only, no root needed."""
+        e = {}
+        try:
+            with open("/run/osmo-ms/ms-%d.env" % n) as f:      # written by osmo-ms-ajouter.sh (L1=, APP=)
+                e = dict(l.strip().split("=", 1) for l in f if "=" in l)
+        except (OSError, ValueError):
+            pass
+        if e.get("L1") in ("faketrx", "virtphy"):           # no Calypso chain: no dsp.pid to look at
+            return "%s (%s)" % (e.get("APP") or "MS", e["L1"])
+        if not self._mo_vivant(n):
+            return ""
+        if n == 1:
+            return "le banc (%s)" % ("sa radio" if os.path.exists("/tmp/c54x-pont2/air.pid") else "son mobile")
+        d = "/tmp/c54x-pont%d" % n
+        if os.path.exists(d + "/firmware-seul"):            # the mark of tools/osmo-firmware-seul.sh
+            try:
+                with open(d + "/firmware-seul") as f:
+                    nom = f.read(120).strip()   # "model file", written at launch
+            except OSError:
+                nom = ""
+            return "firmware seul (%s)" % nom if nom else "firmware seul"
+        if e.get("APP"):
+            return e["APP"]
+        return {2: "le mobile du banc", 3: "la 2e radio"}.get(n, "en marche")
+
+    def _mo_x_remplir(self):
+        """The MS list: one line per instance with its occupant; rebuilt only when it changes."""
+        lignes = []
+        for n in self.MO_INSTANCES:
+            quoi = self._mo_occupant(n)
+            lignes.append((str(n), "%d - %s" % (n, quoi or "libre")))
+        if lignes == self._mo_x_vu:
+            return
+        self._mo_x_vu = lignes
+        avant = self.mo_x.get_active_id()
+        self.mo_x.remove_all()
+        for i, t in lignes:
+            self.mo_x.append(i, t)
+        libres = [i for i, t in lignes if t.endswith(" - libre")]
+        libres = [i for i in libres if i != "1"]            # 1 is never a place to start an MS
+        self.mo_x.set_active_id(avant or (("5" if "5" in libres else libres[-1]) if libres else "5"))
+
+    def _mo_vivants(self):
+        return [n for n in range(1, 17) if self._mo_vivant(n)], self._mg_pid() is not None
+
+    def mo_lister(self, doux=False):
+        """doux: called by the timer - the phone shown stays in place if it still runs."""
         roles = {1: "la radio du banc (ou son mobile)", 2: "le mobile du banc", 3: "la 2e radio", 4: "le firmware seul",
                  13: "firmware seul", 14: "firmware seul", 15: "firmware seul", 16: "firmware seul"}
         avant = self.mo_qui.get_active_id()
@@ -3066,7 +3183,13 @@ class Fenetre(Gtk.Window):
         self.mo_etat.set_markup('<span foreground="%s">●</span> %s' % (
             ("#50FA7B", "%d telephone(s) ajoute(s) : %s" % (len(ajoutes), ", ".join(map(str, ajoutes)))) if ajoutes
             else ("#888888", "aucun telephone ajoute")))
-        if ids:
+        self._mo_vivants_vu = (vivants, self._mg_pid() is not None)
+        self._mo_x_remplir()
+        if ids and doux and avant in ids and self.mo_proc is not None and self.mo_proc.poll() is None:
+            self._mo_gel = True                 # same phone, still running: its screen is not redone
+            self.mo_qui.set_active_id(avant)
+            self._mo_gel = False
+        elif ids:
             # the newest added phone first, else the bench's mobile, else what runs
             self.mo_qui.set_active_id(avant if avant in ids else str(ajoutes[-1]) if ajoutes else "2" if "2" in ids else ids[0])
         else:
@@ -3151,6 +3274,10 @@ class Fenetre(Gtk.Window):
     def _mo_tic(self):
         if self.onglets.get_tab_label_text(self.onglets.get_nth_page(self.onglets.get_current_page())) == "Mobile":
             self._mo_log_lire()
+            # the instances followed: both lists (MS, Telephone) when one starts or stops
+            self._mo_x_remplir()
+            if not self.mo_occupe and self._mo_vivants() != getattr(self, "_mo_vivants_vu", None):
+                self.mo_lister(doux=True)
         return True
 
     def _mo_commande(self, args):
@@ -4690,14 +4817,24 @@ class Fenetre(Gtk.Window):
                 txt, ou = lire_journal("osmo", proc, 300)
                 GLib.idle_add(self._jn_core, proc, txt, ou, colorer(txt or ""))
         else:
-            p = pid_de("mobile")
-            self.l23_etat.set_markup('<span foreground="%s">●</span> mobile%s  VTY %d' % (
-                "#50FA7B" if p else "#FF5555", " (pid %d)" % p if p else "", port_mobile()))
+            self.l23_lister(doux=True)          # the list follows what exists
+            n = self._l23_n()
+            if n == 1:
+                p = pid_de("mobile")
+                self.l23_etat.set_markup('<span foreground="%s">●</span> mobile%s  VTY %d' % (
+                    "#50FA7B" if p else "#FF5555", " (pid %d)" % p if p else "", port_mobile()))
+            else:
+                prog = self._l23_prog(n)[0]
+                port = self._l23_port()
+                self.l23_etat.set_markup('<span foreground="%s">●</span> MS %d : %s%s' % (
+                    "#FF5555" if prog == "aucune" else "#50FA7B", n,
+                    "pas de couche 2/3" if prog == "aucune" else GLib.markup_escape_text(prog),
+                    "  VTY %d" % port if port else ""))
 
-            def lire():
-                f = os.path.join(RUNDIR, "mobile.log")
+            def lire(n=n):
+                f = os.path.join(RUNDIR if n == 1 else "/tmp/c54x-pont%d" % n, "mobile.log")
                 t = queue(f, ansi=True) or "(pas de %s)\n" % f
-                GLib.idle_add(self._jn_l23, t, colorer(t))
+                GLib.idle_add(self._jn_l23, t, colorer(t), n)
         self._jn_occupe = True
         threading.Thread(target=lire, daemon=True).start()
         return True
@@ -4710,9 +4847,11 @@ class Fenetre(Gtk.Window):
         self._actualiser_journal(self.core_log, proc, txt or "", segs)
         return False
 
-    def _jn_l23(self, txt, segs):
+    def _jn_l23(self, txt, segs, n=1):
         self._jn_occupe = False
-        self._actualiser_journal(self.l23_log, "mobile", txt, segs)
+        if n != self._l23_n():
+            return False                        # another instance was chosen meanwhile
+        self._actualiser_journal(self.l23_log, "mobile" if n == 1 else "mobile-%d" % n, txt, segs)
         return False
 
     def _zone(self, f):

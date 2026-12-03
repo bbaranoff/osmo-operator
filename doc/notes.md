@@ -353,3 +353,41 @@ de l'écran. Limites : seul le côté ARM est journalisé (le DSP tourne dans c5
 sur le bus parallèle les valeurs et l'ordre sont ceux de l'accès, les durées ne sont pas à l'échelle ;
 le mot TSP est montré à l'écriture de l'instruction TPU, pas à l'instant où le TPU le joue. Vérifié avec
 le journal actif : sync rssi 4/4, banc-max --dsp 16/16.
+
+**Magnetite dans l'instance 2 : pas de réseau (2026-12-03, soir).** L'onglet Firmware propose les
+instances 2 à 6, mais le pont de la BTS classique ne servait que la 4 : copie du descendant vers 6762
+(et 6782, 6790), montant lu dans le seul anneau `/dev/shm/calypso4/calypso_tx_rom`. Dans l'instance 2
+(BSP udp 6712) le DSP ne recevait aucun burst (`[apm-bilan] PM <- burst 0`) : « Searching » sans fin.
+Vérifié sans toucher au pont, en relayant sa copie 6762 vers 6712 : FB, SCH, BCCH, puis 34 RACH — restés
+sans réponse, l'anneau de l'instance 2 n'étant pas lu. Corrigé : `pont/pont_dsp.py` sert chaque instance
+de `PONT_INSTANCES` (défaut `2 3 4 5 6`), port BSP `6702 + 10 × (N − 1) + 30 si N ≥ 3` et anneau
+`/dev/shm/calypsoN/calypso_tx_rom` ; `PONT_DSP_COPIES` / `PONT_UL_ANNEXES` remplacent toujours chaque
+liste. Le pont lit ces réglages au démarrage : relancer le banc. Second défaut : `run.sh --stop` de
+l'instance 1 arrête aussi les instances 2 (mobile sur l'air) et 3 (téléphone du TS1), donc relancer le
+banc tuait le firmware seul qui s'y trouvait. `osmo-firmware-seul.sh` pose la marque
+`$RUNDIR/firmware-seul` ; `run.sh` épargne alors l'instance, sauf si elle tourne sur air.py ;
+`osmo-ms-ajouter.sh` et le lancement du téléphone du TS1 retirent la marque. Un firmware lancé banc
+arrêté part sur air.py (`AIR=1`) : le lancer une fois le banc en marche. Non essayé : l'inscription
+complète depuis l'instance 2 avec le nouveau pont ; un mobile osmocom de l'onglet Mobile derrière la BTS
+classique (toujours limité à l'écoute en instance 4 par `osmo-ms-ajouter.sh`).
+
+**Magnetite : « LU accept, puis perdu » (2026-12-03, soir).** Trois choses distinctes :
+1. Après la libération du canal, `calypso_bsp.c` déverrouillait un calage juste (« no BCCH read for 1506
+   frames » : la phase dédiée de 7 s comptait comme du temps sans BCCH), puis `bsp_ccch_calage` prenait
+   la fenêtre que le L1 TI ouvre sur la trame SCH devant le bloc (p51 11 avant 12..15) pour un bloc en
+   avance : offset +1, cellule perdue. Corrigé (`CALYPSO_BSP_BCCH_GARDE_DEDIE=0`, `CALYPSO_BSP_CCCH_SCH=0`
+   pour revenir) ; c'est `c54x_exe` qui compile ce fichier (`make` dans c54x_exe), pas QEMU.
+2. Le DSP de l'instance (sans temps réel) était épinglé sur le cpu 5, où tournent deux fils FIFO du
+   pont : phase DSP 3 ms en moyenne, trame 5,2 ms, un rattrapage de 29 trames toutes les 6 s. Sur le
+   dernier cpu de la paire du cœur de réseau (7) : phase DSP 0,10 ms, trame 4,62–4,66 ms, 1 rattrapage en
+   30 s. Défaut de `osmo-firmware-seul.sh` changé.
+3. Reste : l'instance tourne encore ~0,7 % sous le temps réel ; à chaque rattrapage (+29 trames) le L1 TI
+   perd la cellule et la retrouve seul quelques secondes après (BCCH reverrouillé à l'offset +29). Pas
+   corrigé.
+Écran blanc au démarrage : la flash de travail (`/tmp/c54x-pont4/flash.img`, gardée entre deux lancements)
+après un arrêt en pleine écriture ; recréée depuis l'image (`FLASH_RESET=1`), le firmware redémarre.
+Hypothèse seulement : la copie fautive est gardée (`flash.img.ecran-blanc`), pas analysée.
+
+**IC-gtk : la carte SIM.** Les accès s'arrêtaient à l'interface SIM. Un octet écrit dans DTX part vers la
+carte, un octet lu dans DRX en vient (caractère ISO 7816 sur le fil `sim_carte`) ; registres SIM nommés.
+Seul un firmware qui pilote la SIM en produit (Magnetite) ; le mobile osmocom du banc n'y touche pas.

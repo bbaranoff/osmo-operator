@@ -12,7 +12,7 @@
 #   osmo-ms-ajouter.sh retirer N | tous         switch phone N off (or all of them)
 #   osmo-ms-ajouter.sh liste                    N <TAB> IMSI <TAB> MSISDN <TAB> etat
 #   osmo-ms-ajouter.sh ecran N                  its window (osmo-c123-gtk)
-#   osmo-ms-ajouter.sh lancer X [APP]           MS X (2..5) on ITS socket
+#   osmo-ms-ajouter.sh lancer X [APP]           MS X (2..6) on ITS socket
 #                                               /tmp/osmocom_l2_X, same BTS, same
 #                                               ARFCN; APP = mobile (default) |
 #                                               ccch_scan | bcch_scan | cell_log
@@ -187,6 +187,7 @@ ajouter() {
     bash "$REPO/tools/osmo-sim.sh" hlr --creer --imsi "$(imsi "$n")" --ms "$n" --op "$OP" 2>&1 | sed 's/^/    /' \
         || _say "abonne non cree dans le HLR : le telephone s allumera mais sera refuse par le reseau"
     _say "telephone $n : IMSI $(imsi "$n"), numero $(msisdn "$n") - demarrage..."
+    rm -f "/tmp/c54x-pont$n/firmware-seul"    # a phone of the Mobile tab, not a lone firmware (run.sh --stop)
     INSTANCE="$n" MODE=dsp AIR=1 OSMO_TRX=0 MOBILE_CFG="$cfg" FIRMWARE_APP= bash "$RUN" \
         || { _err "le telephone $n n a pas demarre (journaux : /tmp/c54x-pont$n)"; exit 1; }
     _ok "telephone $n allume : numero $(msisdn "$n") (journaux /tmp/c54x-pont$n, mobile.log)"
@@ -221,7 +222,7 @@ retirer() {
 lancer() {
     local x="${1:-}" app="${2:-mobile}" cfg="" role
     [ "$(id -u)" = 0 ] || exec sudo -E "$0" lancer "$@"
-    [[ "$x" =~ ^[2-5]$ ]] || { _err "MS X : X de 2 a 5 (1 est la radio du banc, sur /tmp/osmocom_l2) - recu : ${x:-rien}"; exit 1; }
+    [[ "$x" =~ ^[2-6]$ ]] || { _err "MS X : X de 2 a 6 (1 est la radio du banc, sur /tmp/osmocom_l2) - recu : ${x:-rien}"; exit 1; }
     case "$app" in mobile|ccch_scan|bcch_scan|cell_log) ;; *) _err "programme inconnu : $app (mobile | ccch_scan | bcch_scan | cell_log)"; exit 1 ;; esac
     local l1="${3:-qemu}" cur
     case "$l1" in qemu|faketrx|virtphy) ;; *) _err "couche 1 inconnue : $l1 (qemu | faketrx | virtphy)"; exit 1 ;; esac
@@ -268,6 +269,7 @@ lancer() {
         fi
     fi
     _say "MS $x : $app sur /tmp/osmocom_l2_$x, meme BTS, meme ARFCN - demarrage..."
+    rm -f "/tmp/c54x-pont$x/firmware-seul"    # a phone of the Mobile tab, not a lone firmware (run.sh --stop)
     INSTANCE="$x" MODE=dsp AIR="$air" OSMO_TRX=0 FIRMWARE_APP= CALYPSO_L2_CLIENT="$app" L2_SOCK="/tmp/osmocom_l2_$x" \
         ${cfg:+MOBILE_CFG="$cfg"} bash "$RUN" \
         || { _err "MS $x n a pas demarre (journaux : /tmp/c54x-pont$x)"; exit 1; }
@@ -277,7 +279,7 @@ lancer() {
 arreter() {
     local x="${1:-}"
     [ "$(id -u)" = 0 ] || exec sudo -E "$0" arreter "$@"
-    [[ "$x" =~ ^[2-5]$ ]] || { _err "arreter X : X de 2 a 5"; exit 1; }
+    [[ "$x" =~ ^[2-6]$ ]] || { _err "arreter X : X de 2 a 6"; exit 1; }
     INSTANCE="$x" MODE=dsp AIR=1 OSMO_TRX=0 L2_SOCK="/tmp/osmocom_l2_$x" bash "$RUN" --stop >/dev/null 2>&1
     case "$(sed -n 's/^L1=//p' "/run/osmo-ms/ms-$x.env" 2>/dev/null)" in
         faketrx|virtphy) systemctl stop "osmo-ms-l23-$x" "osmo-ms-l1-$x" >/dev/null 2>&1; rm -f "/tmp/osmocom_l2_$x" ;;

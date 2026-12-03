@@ -253,6 +253,7 @@ NOMS_REG = {
               0x10: "LIGHT_LEVEL", 0x16: "KBD_GPIO_INT", 0x18: "KBD_GPIO_MASKIT"},
     "SPI": {0: "SET1", 2: "SET2", 4: "CTRL", 6: "STATUS", 8: "TX_LSB", 0xA: "TX_MSB", 0xC: "RX_LSB", 0xE: "RX_MSB"},
     "UWIRE": {0: "DATA", 2: "CSR", 4: "SR1", 6: "SR2", 8: "SR3"},
+    "SIM": {0: "CMD", 2: "STAT", 4: "CONF1", 6: "CONF2", 8: "IT", 0xA: "DRX", 0xC: "DTX", 0xE: "MASKIT", 0x10: "IT_CD"},
     "UART_MODEM": {0: "RHR/THR", 1: "IER", 2: "IIR/FCR", 3: "LCR", 4: "MCR", 5: "LSR", 6: "MSR", 7: "SPR", 8: "MDR1"},
     "UART_IRDA": {0: "RHR/THR", 1: "IER", 2: "IIR/FCR", 3: "LCR", 4: "MCR", 5: "LSR", 6: "MSR", 7: "SPR", 8: "MDR1"},
     "CLKM": {0: "CNTL_ARM_CLK", 2: "CNTL_CLK", 4: "CNTL_RST", 8: "CNTL_ARM_DIV"},
@@ -439,6 +440,16 @@ class Bus:
             out.append(self._derive(m, [("uart_hote", 1 if m.ecrit else -1)], bits,
                                     "UART %s 0x%02x '%s'" % ("TX" if m.ecrit else "RX", o, car),
                                     "trame serie : start (0), 8 bits poids faible en tete, stop (1)"))
+        elif (m.nom == "SIM DTX" and m.ecrit) or (m.nom == "SIM DRX" and not m.ecrit):
+            # [2026-12-03] THE CARD ITSELF: the wire between the SIM interface and the card showed
+            # nothing, the accesses stopped at the interface. A byte written to DTX leaves on the IO
+            # line towards the card, a byte read from DRX came from it (ISO 7816-3 character).
+            o = m.val & 0xFF
+            bits = [0] + [(o >> k) & 1 for k in range(8)] + [bin(o).count("1") & 1, 1]
+            out.append(self._derive(m, [("sim_carte", 1 if m.ecrit else -1)], bits,
+                                    "SIM %s 0x%02x" % ("-> carte" if m.ecrit else "<- carte", o),
+                                    "caractere ISO 7816 sur la ligne IO : start (0), 8 bits poids faible en tete "
+                                    "(convention directe), parite paire, garde (1)"))
         elif m.nom == "I2C+02" and m.ecrit:
             o = m.val & 0xFF
             out.append(self._derive(m, [("uwire_lcd", 1)], [(o >> k) & 1 for k in range(7, -1, -1)] + [0],

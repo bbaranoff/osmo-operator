@@ -18,17 +18,25 @@ os.environ.setdefault("PONT_UL_RETARD_MAX", "26")
 # The Kc is kept after the release (pont/dsp/uplink.py): the retention is
 # what keeps it readable once montant.c is back in clear.
 os.environ.setdefault("PONT_KC_RETENTION", "1")
-# The downlink also goes to the BSP of instance 4 (banc-rssi, udp 6762): with
-# a classic BTS, the rssi application has no other source (the air only relays
-# the TX ring of the instance 1 Calypso, here the mobile). Without rssi
-# running, the copy goes to an empty port. PONT_DSP_COPIES= (empty) cuts it.
-# 6790: the air of tools/osmo-ms-pont.py (constellation, eye, TDMA grid),
-# so that the window shows the bench launched by start.sh / launch.sh too.
-os.environ.setdefault("PONT_DSP_COPIES", "6762 6790 6782")   # 6782: instance 6, the test instance (tools/dsp-dump-test.sh, A/B runs)
-# The uplink of that instance 4 (a lone firmware camping on the cell through the copy, e.g.
-# Magnetite) is multiplexed towards the BTS (pont/dsp/uplink.py, annex rings). PONT_UL_ANNEXES=
-# (empty) cuts it.
-os.environ.setdefault("PONT_UL_ANNEXES", "/dev/shm/calypso4/calypso_tx_rom")
+# THE AIR MULTIPLEX, ONE INCREMENT PER INSTANCE. With a classic BTS the bridge is the only air: every
+# other Calypso instance (a lone firmware of tools/osmo-firmware-seul.sh, a listener of
+# tools/osmo-ms-ajouter.sh) hears the cell through a COPY of the downlink sent to its BSP, and is
+# heard through its own TX ring, multiplexed towards the BTS (pont/dsp/uplink.py, annex rings).
+# Both lists follow the instance number, as c54x_exe/run.sh derives them:
+#   BSP port  6702 + 10 * (N - 1) + (30 if N >= 3)   -> 2: 6712, 3: 6752, 4: 6762, 5: 6772, 6: 6782
+#   TX ring   /dev/shm/calypsoN/calypso_tx_rom
+# Before 2026-12-03 only instance 4 had both (and 6 the downlink): Magnetite launched in instance 2
+# from the Firmware tab received no burst at all (apm-bilan: PM <- burst 0) and searched for ever.
+# A port without a listener or a ring that does not exist costs nothing. PONT_INSTANCES (default
+# "2 3 4 5 6") names the instances served; PONT_DSP_COPIES / PONT_UL_ANNEXES still override each list
+# (empty cuts it).
+# 6790: the air of tools/osmo-ms-pont.py (constellation, eye, TDMA grid), so that the window shows
+# the bench launched by start.sh / launch.sh too.
+_instances = [int(n) for n in os.environ.get("PONT_INSTANCES", "2 3 4 5 6").replace(",", " ").split()
+              if n.isdigit() and int(n) >= 2]
+os.environ.setdefault("PONT_DSP_COPIES", " ".join(
+    [str(6702 + 10 * (n - 1) + (30 if n >= 3 else 0)) for n in _instances] + ["6790"]))
+os.environ.setdefault("PONT_UL_ANNEXES", " ".join("/dev/shm/calypso%d/calypso_tx_rom" % n for n in _instances))
 
 sys.path[0] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 from pont.dsp import main
