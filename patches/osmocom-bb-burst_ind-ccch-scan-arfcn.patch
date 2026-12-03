@@ -1,0 +1,13 @@
+diff --git a/src/host/layer23/src/misc/app_ccch_scan.c b/src/host/layer23/src/misc/app_ccch_scan.c
+index 3091a4b..e4c2e3e 100644
+--- a/src/host/layer23/src/misc/app_ccch_scan.c
++++ b/src/host/layer23/src/misc/app_ccch_scan.c
+@@ -796,7 +796,7 @@ int l23_app_init(struct osmocom_ms *ms)
+ 
+ static int l23_cfg_supported()
+ {
+-	return L23_OPT_TAP | L23_OPT_DBG;
++	return L23_OPT_TAP | L23_OPT_DBG | L23_OPT_ARFCN;
+ }
+ 
+ static int l23_getopt_options(struct option **options)

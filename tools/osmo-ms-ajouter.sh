@@ -158,7 +158,8 @@ l23_hors_qemu() {   # l23_hors_qemu X APP : the layer 2/3 over a faketrx / virtp
             sed -i -e '/^[[:space:]]*stick /d' -e "s/^\\( *bind 127\\.0\\.0\\.1 \\)[0-9]*\$/\\1$((4247 + 100 * (x - 1)))/" "$cfg"
             bash "$REPO/tools/osmo-sim.sh" hlr --creer --imsi "$(imsi "$x")" --ms "$x" --op "$OP" 2>&1 | sed 's/^/    /' || true
             unite "osmo-ms-l23-$x" "$bin" -c "$cfg" ;;
-        ccch_scan) unite "osmo-ms-l23-$x" "$bin" -s "$sock" -i 127.0.0.1 ${a:+-a "$a"} ;;
+        ccch_scan) "$bin" -h 2>&1 | grep -q -- '--arfcn' || a=""     # a build without the option would refuse -a
+                   unite "osmo-ms-l23-$x" "$bin" -s "$sock" -i 127.0.0.1 ${a:+-a "$a"} ;;
         bcch_scan) unite "osmo-ms-l23-$x" "$bin" -s "$sock" -i 127.0.0.1 ${a:+-a "$a"} -v $((4247 + 100 * (x - 1))) ;;
         cell_log)  unite "osmo-ms-l23-$x" "$bin" -s "$sock" -i 127.0.0.1 -l "/run/osmo-ms/cell_log-$x.txt" -n ;;
     esac || return 1

@@ -720,12 +720,17 @@ RUN if [ "$OSMO_WITH_TRANSCEIVER" != 1 ]; then echo "transceiver : composant des
     fi
 
 # osmocom-bb fixeria/burst_ind -> ccch_scan / bcch_scan / cell_log
+# ccch_scan gets the -a option (patches/osmocom-bb-burst_ind-ccch-scan-arfcn.patch): without it it asks
+# FBSB on its built-in ARFCN 871 instead of the cell's, and never synchronises (result=255).
 RUN if [ "$OSMO_WITH_BURST_IND" != 1 ]; then echo "burst_ind : composant desactive"; \
     elif ! osmo-deb install osmocom-bb-burst-ind 0.git; then \
       git clone --branch fixeria/burst_ind --depth 1 \
         https://gitea.osmocom.org/phone-side/osmocom-bb.git \
         /opt/GSM/osmocom-bb-burst_ind \
       && cd /opt/GSM/osmocom-bb-burst_ind/src \
+      && sed -i 's/return L23_OPT_TAP | L23_OPT_DBG;/return L23_OPT_TAP | L23_OPT_DBG | L23_OPT_ARFCN;/' \
+           host/layer23/src/misc/app_ccch_scan.c \
+      && grep -q 'L23_OPT_DBG | L23_OPT_ARFCN' host/layer23/src/misc/app_ccch_scan.c \
       && make nofirmware -j$(nproc) \
       && cp /opt/GSM/osmocom-bb-burst_ind/src/host/layer23/src/misc/ccch_scan \
          /usr/local/bin/ccch_scan \
