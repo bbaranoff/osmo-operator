@@ -24,7 +24,7 @@ os.environ.setdefault("PONT_KC_RETENTION", "1")
 # running, the copy goes to an empty port. PONT_DSP_COPIES= (empty) cuts it.
 # 6790: the air of tools/osmo-ms-pont.py (constellation, eye, TDMA grid),
 # so that the window shows the bench launched by start.sh / launch.sh too.
-os.environ.setdefault("PONT_DSP_COPIES", "6762 6790")
+os.environ.setdefault("PONT_DSP_COPIES", "6762 6790 6782")   # 6782: instance 6, the test instance (tools/dsp-dump-test.sh, A/B runs)
 # The uplink of that instance 4 (a lone firmware camping on the cell through the copy, e.g.
 # Magnetite) is multiplexed towards the BTS (pont/dsp/uplink.py, annex rings). PONT_UL_ANNEXES=
 # (empty) cuts it.

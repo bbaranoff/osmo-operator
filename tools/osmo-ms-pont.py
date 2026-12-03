@@ -1005,6 +1005,9 @@ def _tests():
                       tt + ["run", suite], REPO, True, "arret"))
         T.append(("TTCN-3 (osmo-ttcn3-hacks + TITAN)", "TTCN : toutes les suites + zip", ["bash", "-c",
                   "bash scripts/ttcn.sh run && bash scripts/ttcn.sh pack"], REPO, True, "arret"))
+    if os.path.exists(os.path.join(REPO, "tools", "dsp-dump-test.sh")):
+        T.append(("DSP : la ROM lue dans l'emulation", "Dump complet du DSP (compal_dsp_dump) compare a la vraie ROM, ~4 min",
+                  ["bash", "tools/dsp-dump-test.sh"], REPO, True, ""))
     T += [
         ("Depot : verifications", "Verification de l'installation (install.sh --only verify)", ["bash", "install.sh", "--only", "verify"], REPO, True, ""),
         ("Depot : verifications", "Sante de chaque composant Osmocom (global_check.sh)", ["bash", "checks/global_check.sh"], REPO, True, "banc"),

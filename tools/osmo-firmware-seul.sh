@@ -171,6 +171,18 @@ run_sh() {   # run_sh VAR=value... -- run.sh arguments
     if [ -r /run/c54x-isol.env ]; then
         local autres; autres="$(. /run/c54x-isol.env; c="${ISOL_CPUS_CN:-${ISOL_AUTRES:-}}"; echo "${c##*,}")"
         [ -n "${OSMO_FW_CPUS:-$autres}" ] && isol=("RT_CPUS=${OSMO_FW_CPUS:-$autres}" "RT_FIFO=" "RT_CPUS_PONT=${OSMO_FW_CPUS:-$autres}")
+        # [2026-12-03, afternoon] THE DSP ON ITS OWN CORE. On the single core, c54x_exe (50 %) and QEMU
+        # (75 %) shared one cpu: the firmware ran late ("ARM l1_sync still not finished after 256
+        # waits"), the BCCH offset locked and unlocked, the TI firmware missed its IMMEDIATE
+        # ASSIGNMENT, rssi synchronised without reading the BCCH. Before the change of the morning
+        # (real time on the bench's cores) it had the cpu it needed. The DSP is PINNED to the other
+        # core of the core-network pair (still no real time, still off the bench's cores); QEMU,
+        # osmocon and the rest stay on the last one - pinned apart, not two cores to roam on (that
+        # stalled the romload). OSMO_FW_CPU_DSP to choose, OSMO_FW_CPU_DSP= (empty) for one core.
+        local cn dspcpu; cn="$(. /run/c54x-isol.env; echo "${ISOL_CPUS_CN:-}")"
+        dspcpu="${cn%%,*}"; [ "$dspcpu" = "${OSMO_FW_CPUS:-$autres}" ] && dspcpu=""
+        dspcpu="${OSMO_FW_CPU_DSP-$dspcpu}"
+        [ -n "$dspcpu" ] && [ -z "${OSMO_FW_CPUS:-}" ] && isol+=("RT_CPUS_DSP=$dspcpu")
     fi
     env -u FIRMWARE_APP -u FIRMWARE_ELF -u FIRMWARE_BIN -u FIRMWARE_FLASH -u CALYPSO_LCD -u RT_CPUS_DSP -u RT_CPUS_QEMU \
         INSTANCE="$INST" MODE=dsp OSMO_TRX=0 ${isol[@]+"${isol[@]}"} ${vars[@]+"${vars[@]}"} bash "$RUN_SH" "$@"
@@ -220,6 +232,12 @@ demarrer() {
         # per frame in FN order, the SCH delivered in the SB window of the TI L1. Without it the
         # firmware found the FB then every SB came out with a wrong CRC ("Searching" for ever).
         commun+=("CALYPSO_BSP_STREAM=${CALYPSO_BSP_STREAM:-1}")
+        # THE TI LAYER 1. MS_MAGNETITE is what the bench sets when ITS mobile is Magnetite: the BSP
+        # then keeps TS0 intact until the firmware has accepted its IMMEDIATE ASSIGNMENT and gives it
+        # the whole SDCCH/8 timeslot afterwards, and the uplink follows the TI tasks. Without it the
+        # BSP swaps TS0 for the announced sub-channel too early: RACH, IMM ASS never read, six
+        # seconds of bursts, channel released - "Searching" for ever.
+        commun+=("MS_MAGNETITE=${MS_MAGNETITE:-1}")
         # THE SIM: the TI firmware registers by itself. Without CALYPSO_SIM_CFG the emulated SIM keeps
         # its default IMSI, without auth data in the HLR: LOCATION UPDATING REJECT, "Network
         # forbidden" on the screen. It takes the SIM of MS#2 (provisioned in the HLR, not the one of
