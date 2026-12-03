@@ -83,12 +83,24 @@ act_titan() {
     esac
     say "depot osmocom:latest ($repo), epingle sur eclipse-titan seul"
     install -d "$ROOT/etc/apt/keyrings" "$ROOT/etc/apt/sources.list.d" "$ROOT/etc/apt/preferences.d"
-    curl -fsSL --retry 3 "$OBS_BASE/$repo/Release.key" -o "$ROOT/etc/apt/keyrings/osmocom-latest.asc" \
-        || die "cle $OBS_BASE/$repo/Release.key injoignable"
-    echo "deb [signed-by=/etc/apt/keyrings/osmocom-latest.asc] $OBS_BASE/$repo/ ./" \
-        > "$ROOT/etc/apt/sources.list.d/osmocom-latest.list"
+    # The repository may already be there (osmocom.list: the --fast stack,
+    # Dockerfile / 20-depots-externes.sh): a second source with another
+    # Signed-By breaks every apt-get update, so it is reused as is.
+    local obs_ok=0
+    grep -rlsF "osmocom:/latest" "$ROOT/etc/apt/sources.list.d/" | grep -qv '/osmocom-latest\.list$' && obs_ok=1
+    if [ "$obs_ok" = 1 ]; then
+        rm -f "$ROOT/etc/apt/sources.list.d/osmocom-latest.list" "$ROOT/etc/apt/keyrings/osmocom-latest.asc"
+        say "depot osmocom:latest deja declare (pile Osmocom OBS) : repris tel quel"
+    else
+        curl -fsSL --retry 3 "$OBS_BASE/$repo/Release.key" -o "$ROOT/etc/apt/keyrings/osmocom-latest.asc" \
+            || die "cle $OBS_BASE/$repo/Release.key injoignable"
+        echo "deb [signed-by=/etc/apt/keyrings/osmocom-latest.asc] $OBS_BASE/$repo/ ./" \
+            > "$ROOT/etc/apt/sources.list.d/osmocom-latest.list"
+    fi
     # Everything from downloads.osmocom.org is refused (-1) except eclipse-titan:
     # the osmocom:latest libosmo*/osmo-* packages would replace the bench builds.
+    # Not when the stack IS from osmocom:latest (--fast): it must stay upgradable.
+    if [ "$obs_ok" = 1 ]; then rm -f "$ROOT/etc/apt/preferences.d/osmocom-latest-titan"; else
     cat > "$ROOT/etc/apt/preferences.d/osmocom-latest-titan" <<'EOF'
 # scripts/ttcn.sh: only eclipse-titan comes from osmocom:latest
 Package: *
@@ -99,6 +111,7 @@ Package: eclipse-titan
 Pin: origin downloads.osmocom.org
 Pin-Priority: 1001
 EOF
+    fi
     inroot env DEBIAN_FRONTEND=noninteractive apt-get update -qq || die "apt-get update"
     # shellcheck disable=SC2086
     inroot env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \

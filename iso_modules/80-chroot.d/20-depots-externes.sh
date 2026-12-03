@@ -42,6 +42,13 @@ if [ "${OSMO_BUILD_FAST:-0}" = 1 ] || { ! command -v osmo-stp >/dev/null 2>&1 &&
         osmo_cle osmocom.asc https://obs.osmocom.org/projects/osmocom/public_key \
             > /usr/share/osmocom-keyring/osmocom.asc || return 1
         case "${ISO_ARCH:-amd64}" in amd64) ;; *) echo "  osmocom:latest : pas de paquets ${ISO_ARCH} pour xUbuntu ${ISO_SUITE:-noble}"; return 1 ;; esac
+        # ONE source for this repository: apt refuses two with different
+        # Signed-By (« Conflicting values set for option Signed-By »).
+        # scripts/ttcn.sh had written osmocom-latest.list (key in
+        # /etc/apt/keyrings) and pinned everything but eclipse-titan to -1:
+        # here the stack comes from that repository, so both go.
+        grep -rlsF 'osmocom:/latest' /etc/apt/sources.list.d/ | grep -vx /etc/apt/sources.list.d/osmocom.list | xargs -r rm -f
+        rm -f /etc/apt/preferences.d/osmocom-latest-titan
         echo "deb [signed-by=/usr/share/osmocom-keyring/osmocom.asc] https://downloads.osmocom.org/packages/osmocom:/latest/xUbuntu_24.04/ ./" \
             > /etc/apt/sources.list.d/osmocom.list
     }
