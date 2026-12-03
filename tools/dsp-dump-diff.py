@@ -21,10 +21,14 @@ ORDRE = ["Registers", "DROM", "PDROM", "PROM0", "PROM1", "PROM2", "PROM3"]
 def console(chemin):
     """The console text out of an osmocon log: HDLC frames of sercomm, DLCI 10."""
     brut = bytearray()
+    clair = []          # osmocon stops its hex dumps after the download: the console is then plain text
     for l in open(chemin, errors="replace"):
         m = re.match(r"got \d+ bytes from modem, data looks like: ((?:[0-9a-f]{2} )+)", l)
         if m:
             brut += bytes.fromhex(m.group(1).replace(" ", ""))
+            clair = []
+        elif not l.startswith("got "):
+            clair.append(l)
     txt = bytearray()
     for f in brut.split(b"\x7e"):
         if len(f) < 3 or f[0] != 0x0A:
@@ -39,7 +43,9 @@ def console(chemin):
                 o.append(f[i])
                 i += 1
         txt += o[2:]
-    return txt.decode("latin1")
+    t = txt.decode("latin1")
+    # the junction: the line cut by the end of the hex dumps goes on in the first plain line
+    return re.sub(r">i\s*$", "", t) + "".join(clair)
 
 
 def lire(t):
@@ -53,7 +59,8 @@ def lire(t):
             cur = m.group(1)
             sec.setdefault(cur, {})
             continue
-        m = re.match(r"([0-9a-f]{5}) : (.*)", l)
+        # osmocon prints its own messages in the middle of the console ("Progress: 3%09600 : ...")
+        m = re.search(r"(?<![0-9a-f])([0-9a-f]{5}) : (.*)", l)
         if not m:
             continue
         a = int(m.group(1), 16)
@@ -68,13 +75,19 @@ def lire(t):
 
 
 def main():
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    argv = sys.argv[1:]
+    sortie = None
+    if "--texte" in argv:
+        i = argv.index("--texte")
+        sortie = argv[i + 1]
+        del argv[i:i + 2]
+    args = [a for a in argv if not a.startswith("--")]
     if not args:
         print(__doc__ or "usage: dsp-dump-diff.py osmocon.log [calypso_dsp.txt] [--texte sortie.txt]", file=sys.stderr)
         return 2
     texte = console(args[0])
-    if "--texte" in sys.argv:
-        open(sys.argv[sys.argv.index("--texte") + 1], "w").write(texte)
+    if sortie:
+        open(sortie, "w").write(texte)
     moi = lire(texte)
     vrai = lire(open(args[1] if len(args) > 1 else REF).read())
     faux = 0

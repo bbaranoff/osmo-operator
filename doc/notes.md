@@ -228,7 +228,7 @@ Ces trois points touchent `/opt/GSM/qosmo` et `/opt/GSM/c54x_exe`, deux autres d
 **Le dump DSP comme banc d'essai.** `compal_dsp_dump` (osmocom-bb) lancé dans l'émulation, sortie
 comparée à la vraie ROM (`c54x_exe/rom/calypso_dsp.txt`) : le firmware teste toute la chaîne
 (chargeur, API RAM, cœur C54x, UART) et la ROM sert de référence exacte. Outil :
-`tools/dsp-dump-diff.py <osmocon.log> [calypso_dsp.txt]`. Quatre défauts sortis de ce seul essai :
+`tools/dsp-dump-diff.py <osmocon.log> [calypso_dsp.txt]`. Cinq défauts sortis de ce seul essai :
 
 | # | Symptôme | Cause | Correction |
 |---|---|---|---|
@@ -236,6 +236,7 @@ comparée à la vraie ROM (`c54x_exe/rom/calypso_dsp.txt`) : le firmware teste t
 | 2 | la DROM sortait de la ROM programme (des opcodes à la place de coefficients) ; la lecture « data » écrivait l'API RAM dans la mémoire | `BC X,tc` décidé sur `A == 0` quand il ne suit pas un `CMPM`/`BITF`, et `BCD X,tc` sautant sans ses deux instructions de retard | qosmo `c54x_exec.c` : `CALYPSO_C54X_BC_TC=1` (vrai TC sur tous les `BC`), avec `CALYPSO_C54X_BCD_TC=1` déjà existant |
 | 3 | six mots faux par bloc (0x0980) aux mots 12..14 des pages R | le modèle de puissance remplace toute écriture du DSP dans `a_pm`/`D_PM`, même quand ce n'est pas le L1 de la ROM qui écrit | qosmo `c54x_mem.c` : seulement une fois le L1 de la ROM démarré (un `IDLE` exécuté depuis le reset) |
 | 4 | le dump s'arrêtait après ~3 blocs (sortie tronquée, « 6>i ») | l'UART émulé écrivait sans attendre : pty plein = octets perdus (le `delay_ms` du firmware est bien plus court qu'en vrai) | qosmo `calypso_uart.c` : écriture bloquante (`CALYPSO_UART_TX_BLOQUANT=0` pour revenir) |
+| 5 | PROM1, PROM2 et PROM3 = trois fois la page 0 (32 644 + 32 691 + 8 181 mots faux) | `READA` prenait sa page dans XPC ; le silicium la prend dans A(22-16) : le dumper, en page 0, lit les pages avec `ldu @addr_lo,A ; add @addr_hi,16,A ; reada` | qosmo `c54x_exec.c` : page = A(22-16) (`CALYPSO_C54X_READA_PAGE=0` pour revenir à XPC) |
 
 **Profil par défaut = DSP fidèle + vocodeur ROM.** Les réglages de fidélité du cœur
 (`CALYPSO_C54X_BC_TC`, `BCD_TC`, `BCD_CARRY`, `BCTC_NORM`, `BCTC_COMBO`, `OVM_LOGIQUE`, `CALYPSO_MAC`,
