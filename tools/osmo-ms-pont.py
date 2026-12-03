@@ -125,6 +125,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 INSTALL_SH = os.path.join(REPO, "install.sh")
 # the Firmware tab: one firmware alone in instance 4 (as banc-rssi), and Magnetite
 FW_SEUL = os.path.join(REPO, "tools", "osmo-firmware-seul.sh")
+A5_SH = os.path.join(REPO, "tools", "osmo-chiffrement.sh")
 FW_INSTANCE = 4
 MS_AJOUTER = os.path.join(REPO, "tools", "osmo-ms-ajouter.sh")   # tab "Mobile": one more phone on the air
 WG_SH = os.path.join(REPO, "tools", "osmo-wg.sh")                # tab "Reseau": the WAN tunnel
@@ -1925,6 +1926,23 @@ class Fenetre(Gtk.Window):
         self.b_chaine.set_tooltip_text("run.sh etapes 1, b, 2, 3, 5 : DSP, ARM, osmocon, pont, sans coeur ni mobile")
         self.b_chaine.connect("clicked", lambda *_: self.lancer([]))
         haut.pack_start(self.b_go, False, False, 0)
+        # [2026-12-03] THE CIPHERING, CHOSEN BEFORE THE START. tools/osmo-chiffrement.sh writes it in
+        # globals.conf and in the MSC and BSC configuration, and applies it at once through their VTY
+        # when they already run. A5/0 is what a call to the TI firmware (Magnetite) needs.
+        self.c_a5 = Gtk.ComboBoxText()
+        self.c_a5_valeurs = ["a5 0", "a5 1", "a5 3", "a5 0 1", "a5 0 1 3"]
+        for v, t in zip(self.c_a5_valeurs, ("A5/0 (en clair)", "A5/1", "A5/3", "A5/0 ou 1", "A5/0, 1 ou 3")):
+            self.c_a5.append_text(t)
+        self.c_a5.set_tooltip_text("chiffrement du reseau : pris au demarrage, et applique a chaud au MSC et au BSC "
+                                   "s ils tournent (tools/osmo-chiffrement.sh). A5/0 pour un appel vers Magnetite.")
+        try:
+            cur = subprocess.run(["bash", A5_SH], capture_output=True, text=True, timeout=5).stdout.strip()
+        except Exception:
+            cur = "a5 1"
+        self.c_a5.set_active(self.c_a5_valeurs.index(cur) if cur in self.c_a5_valeurs else 1)
+        self.c_a5.connect("changed", lambda c: c.get_active() >= 0 and self.lancer(
+            [], brut=["bash", A5_SH] + self.c_a5_valeurs[c.get_active()].split()))
+        haut.pack_start(self.c_a5, False, False, 0)
         haut.pack_start(self.b_stop, False, False, 0)
         haut.pack_start(self.b_chaine, False, False, 0)
         haut.pack_start(self.b_stop_chaine, False, False, 0)
@@ -2539,10 +2557,9 @@ class Fenetre(Gtk.Window):
         self.fw_b_arreter = Gtk.Button(label="Arreter")
         self.fw_b_arreter.set_tooltip_text("arrete le firmware seul ; le banc n est pas touche")
         self.fw_b_arreter.connect("clicked", lambda *_: self._fw_commande(["stop"]))
-        self.fw_b_ecran = Gtk.Button(label="Ecran")
-        self.fw_b_ecran.set_tooltip_text("affiche le telephone de l instance choisie ici meme, avec son ecran et ses touches")
-        self.fw_b_ecran.connect("clicked", lambda *_: self.fw_ecran())
-        for bt in (self.fw_b_lancer, self.fw_b_arreter, self.fw_b_ecran):
+        # [2026-12-03] no « Ecran » button any more: the phone shows by itself when the firmware
+        # starts, and when this window opens on a firmware already running (fw_etat_lire)
+        for bt in (self.fw_b_lancer, self.fw_b_arreter):
             actions.pack_start(bt, False, False, 0)
         self.fw_etat = Gtk.Label(xalign=0)
         actions.pack_start(self.fw_etat, False, False, 6)
@@ -2579,10 +2596,7 @@ class Fenetre(Gtk.Window):
         self.mg_b_arreter = Gtk.Button(label="Arreter")
         self.mg_b_arreter.set_tooltip_text("magnetite-c139.sh stop")
         self.mg_b_arreter.connect("clicked", lambda *_: self._mg_commande("stop"))
-        self.mg_b_ecran = Gtk.Button(label="Ecran")
-        self.mg_b_ecran.set_tooltip_text("l ecran couleur et le clavier du C139, ici meme (il s affiche tout seul au demarrage)")
-        self.mg_b_ecran.connect("clicked", lambda *_: self.mg_ecran())
-        for bt in (self.mg_b_installer, self.mg_b_demarrer, self.mg_b_arreter, self.mg_b_ecran):
+        for bt in (self.mg_b_installer, self.mg_b_demarrer, self.mg_b_arreter):
             mg.pack_start(bt, False, False, 0)
         self.mg_etat = Gtk.Label(xalign=0)
         mg.pack_start(self.mg_etat, False, False, 6)
@@ -2596,7 +2610,7 @@ class Fenetre(Gtk.Window):
         b.pack_start(deux, True, True, 0)
         self.fw_cadre = Gtk.ScrolledWindow()
         self.fw_cadre.set_size_request(360, 280)
-        self.fw_cadre_vide = Gtk.Label(label="« Lancer », puis « Ecran » :\nle telephone s affiche ici")
+        self.fw_cadre_vide = Gtk.Label(label="« Lancer » :\nle telephone s affiche ici")
         self.fw_cadre.add(self.fw_cadre_vide)
         deux.pack1(self.fw_cadre, False, False)
         self.fw_log, sw = self._texte(200, sombre=True)
@@ -2669,21 +2683,19 @@ class Fenetre(Gtk.Window):
         elif c[3]:
             self.fw_note.set_markup('<span foreground="#F1FA8C">Attention</span> : %s.' % GLib.markup_escape_text(c[3]))
         else:
-            self.fw_note.set_text("Pret : « Lancer », puis « Ecran » pour voir le telephone.")
+            self.fw_note.set_text("Pret : « Lancer », le telephone s affiche tout seul.")
         self._fw_boutons()
 
     def _fw_boutons(self):
         c = self._fw_choisi()
         self.fw_b_lancer.set_sensitive(bool(c and c[2]) and not self.fw_occupe)
         self.fw_b_arreter.set_sensitive(self.fw_marche and not self.fw_occupe)
-        self.fw_b_ecran.set_sensitive(self.fw_marche)
         image, marche = os.path.isfile(MG_IMG), self._mg_pid() is not None
         self.mg_b_installer.set_sensitive(not image and not self.mg_occupe)
         self.mg_b_installer.set_visible(not image)
         self.mg_b_installer.set_no_show_all(image)
         self.mg_b_demarrer.set_sensitive(image and not marche and not self.mg_occupe)
         self.mg_b_arreter.set_sensitive(marche and not self.mg_occupe)
-        self.mg_b_ecran.set_sensitive(marche)
         if self.mg_occupe:
             pass                            # the running action wrote its own state
         elif not image:
@@ -2740,9 +2752,12 @@ class Fenetre(Gtk.Window):
             "#50FA7B" if self.fw_marche else "#FF5555", GLib.markup_escape_text(premiere or "etat inconnu"),
             " - sur l air du banc" if air else ""))
         self.fw_etat.set_tooltip_text(out)
+        if self.fw_marche and not self.fw_occupe and getattr(self, "fw_ecran_proc", None) is None \
+                and self._mg_pid() is None:
+            self.fw_ecran()                     # already running (window just opened): its phone shows
         if not self.fw_marche and getattr(self, "fw_ecran_proc", None) is not None:
             self._fw_ecran_fermer()             # the firmware stopped: its phone leaves the frame
-            self.fw_cadre.add(Gtk.Label(label="« Lancer », puis « Ecran » :\nle telephone s affiche ici"))
+            self.fw_cadre.add(Gtk.Label(label="« Lancer » :\nle telephone s affiche ici"))
             self.fw_cadre.show_all()
         self._fw_boutons()
         return False
@@ -2921,7 +2936,7 @@ class Fenetre(Gtk.Window):
 
         def apres(_rc):
             self.mg_occupe = False
-            self._fw_ecrire("Magnetite installe : « Demarrer », puis « Ecran ».\n" if os.path.isfile(MG_IMG) else
+            self._fw_ecrire("Magnetite installe : « Demarrer », l ecran s affiche tout seul.\n" if os.path.isfile(MG_IMG) else
                             "Installation non aboutie : l image %s n existe pas (voir la sortie ci-dessus).\n" % MG_IMG)
             self._fw_boutons()
         self.lancer([], argv=argv, cwd=REPO, ecrire=self._fw_ecrire, root=True, env={"GSM_ROOT": GSM_ROOT}, apres=apres)

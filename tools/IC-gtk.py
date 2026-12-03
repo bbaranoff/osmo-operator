@@ -35,6 +35,31 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
 LARGEUR, HAUTEUR = 1900, 940
+PAS_BIT, AMP_BIT = 7.0, 7.0   # a bit on a wire: its length and the height of the high level, in pixels
+
+
+def bits_de(x):
+    """The bits of a register value as they travel, most significant first (8 to 32 of them)."""
+    try:
+        v = int(x)
+    except (TypeError, ValueError):
+        v = hash(str(x))
+    n = min(32, max(8, 8 * ((max(1, (v & 0xFFFFFFFF).bit_length()) + 7) // 8)))
+    return [(v >> k) & 1 for k in range(n - 1, -1, -1)]
+
+
+def sur_chemin(pts, s):
+    """Point at distance s along the polyline, and the unit normal of its segment there."""
+    for a, b in zip(pts, pts[1:]):
+        seg = math.dist(a, b)
+        if s <= seg or (a, b) == (pts[-2], pts[-1]):
+            f = min(1.0, s / seg) if seg else 0.0
+            dx, dy = ((b[0] - a[0]) / seg, (b[1] - a[1]) / seg) if seg else (1.0, 0.0)
+            # the high level always on the same visual side: above a horizontal wire, right of a vertical one
+            nx, ny = (dy, -dx) if dx > 0 or (dx == 0 and dy < 0) else (-dy, dx)
+            return a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, nx, ny
+        s -= seg
+    return pts[-1][0], pts[-1][1], 0.0, -1.0
 VITESSE = 520.0          # pixels per second, at speed 1
 
 # ── the schematic ───────────────────────────────────────────────────────────
@@ -469,7 +494,7 @@ class Schema(Gtk.DrawingArea):
         self.sources, self.choisi = sources, choisi
         self.vitesse, self.pause = 1.0, False
         self.montre, self.eclat, self.attendu = {}, {}, {}     # key -> shown value / flash / value on its way
-        self.electrons = []                                     # [key, distance, total, points, colour]
+        self.electrons = []                     # [key, head distance, total, points, colour, bits, arrived]
         self.activite = {}                                      # wire -> glow
         self.pos = {}                                           # key -> (x, y, w) of its row
         self.selection = None
@@ -522,19 +547,21 @@ class Schema(Gtk.DrawingArea):
                 pts = self._chemin(cle, fils)
                 total = sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
                 col = FILS[fils[-1][0]][2]
-                for k in range(5):
-                    self.electrons.append([cle, -14.0 * k, total, pts, col])
+                # [2026-12-03] ONE TRAIN OF PULSES PER VALUE, not dots: the bits of the value that
+                # travels, most significant first, as the square wave a probe would show on the wire
+                self.electrons.append([cle, 0.0, total, pts, col, bits_de(x), False])
                 for f, _s in fils:
                     self.activite[f] = 1.0
         reste = []
         for e in self.electrons:
             e[1] += VITESSE * self.vitesse * dt
-            if e[1] >= e[2]:
+            if e[1] >= e[2] and not e[6]:
                 cle = e[0]
+                e[6] = True
                 if self.montre.get(cle) != self.attendu.get(cle):
-                    self.montre[cle] = self.attendu[cle]        # the electrons are in: the register takes its value
+                    self.montre[cle] = self.attendu[cle]        # the first bit is in: the register takes its value
                 self.eclat[cle] = 1.0
-            else:
+            if e[1] - len(e[5]) * PAS_BIT < e[2]:               # until the last bit has entered
                 reste.append(e)
         self.electrons = reste
         for d in (self.eclat, self.activite):
@@ -676,26 +703,33 @@ class Schema(Gtk.DrawingArea):
                     else:
                         cr.set_source_rgb(0.18, 0.2, 0.24)
                     cr.fill()
-        # electrons
-        for cle, d, _total, pts, col in self.electrons:
-            if d < 0:
+        # the values on their way: square waves along the wires
+        for _cle, d, total, pts, col, bits, _arrive in self.electrons:
+            haut, bas = [], []
+            for k, bit in enumerate(bits):
+                s1, s0 = d - k * PAS_BIT, d - (k + 1) * PAS_BIT       # this bit, head first
+                if s0 >= total or s1 <= 0:
+                    continue
+                s0, s1 = max(0.0, s0), min(total, s1)
+                n = max(1, int((s1 - s0) / 3))
+                for q in range(n, -1, -1):                              # from the head to the tail
+                    x, y, nx, ny = sur_chemin(pts, s0 + (s1 - s0) * q / n)
+                    bas.append((x, y))
+                    haut.append((x + nx * AMP_BIT * bit, y + ny * AMP_BIT * bit))
+            if not haut:
                 continue
-            for a, b in zip(pts, pts[1:]):
-                seg = math.dist(a, b)
-                if d <= seg:
-                    f = d / seg if seg else 0
-                    x, y = a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f
-                    cr.set_source_rgba(col[0], col[1], col[2], 0.18)
-                    cr.arc(x, y, 9, 0, 2 * math.pi)
-                    cr.fill()
-                    cr.set_source_rgba(col[0], col[1], col[2], 0.45)
-                    cr.arc(x, y, 5.5, 0, 2 * math.pi)
-                    cr.fill()
-                    cr.set_source_rgb(1.0, 0.97, 0.75)
-                    cr.arc(x, y, 2.6, 0, 2 * math.pi)
-                    cr.fill()
-                    break
-                d -= seg
+            cr.set_line_width(5.0)
+            cr.set_source_rgba(col[0], col[1], col[2], 0.22)            # halo
+            cr.move_to(*haut[0])
+            for pt in haut[1:]:
+                cr.line_to(*pt)
+            cr.stroke()
+            cr.set_line_width(1.8)
+            cr.set_source_rgb(1.0, 0.97, 0.75)
+            cr.move_to(*haut[0])
+            for pt in haut[1:]:
+                cr.line_to(*pt)
+            cr.stroke()
         return False
 
 
