@@ -2889,6 +2889,16 @@ class Fenetre(Gtk.Window):
             except OSError:
                 continue
             return genre, mots[0] if mots else "", mots[1] if len(mots) > 1 else ""
+        # [2026-12-04] THE MAGNETITE OF THE BENCH (start.sh --ms-magnetite, « Demarrage Magnetite »)
+        # leaves no mark: it is the phone of the bench itself, and it was taken for the osmocom
+        # mobile (its empty osmocon.log, the C123 image). Its QEMU runs a flash image (-drive
+        # if=pflash), which no osmocom firmware does: ("banc", "magnetite", ...).
+        try:
+            with open(d + "/qemu.pid") as f, open("/proc/%d/cmdline" % int(f.read().split()[0]), "rb") as c:
+                if b"if=pflash" in c.read():
+                    return "banc", "magnetite", "c139-flash.img"
+        except (OSError, ValueError, IndexError):
+            pass
         return None
 
     def _mo_skin_de(self, marque):
@@ -3155,7 +3165,9 @@ class Fenetre(Gtk.Window):
         if not self._mo_vivant(n):
             return ""
         if n == 1:
-            return "le banc (%s)" % ("sa radio" if os.path.exists("/tmp/c54x-pont2/air.pid") else "son mobile")
+            m = self._mo_marque(1)
+            return "le banc (%s)" % ("sa radio" if os.path.exists("/tmp/c54x-pont2/air.pid") else
+                                     "Magnetite" if m and m[1] == "magnetite" else "son mobile")
         d = "/tmp/c54x-pont%d" % n
         if os.path.exists(d + "/firmware-seul"):            # the mark of tools/osmo-firmware-seul.sh
             try:
@@ -3320,8 +3332,12 @@ class Fenetre(Gtk.Window):
             prog = "aucune" if q == "mg" else self._l23_prog(int(q))[0]
             genre = "couche 2/3 (%s)" % ("pas de programme" if prog == "aucune" else prog)
             if mg:
-                self.mo_log_absent = ("Magnetite : la couche 2/3 est dans le firmware, il n y a pas de mobile.log.\n"
-                                      "Ses traces : journal « osmocon (le firmware) ».\n")
+                # the layer 2/3 of a Magnetite is in the firmware: its traces (RVTMUX), decoded by rvinterf
+                self.mo_log_chemin = d + "/rvinterf.log"
+                genre = "couche 2/3 dans le firmware Magnetite (traces rvinterf)"
+                self.mo_log_absent = ("Magnetite : la couche 2/3 est dans le firmware, ses traces sont decodees par rvinterf,\n"
+                                      "qui n est pas installe ici (/opt/GSM/fc-host-tools ; « Demarrage Magnetite » le compile).\n"
+                                      "Le journal du firmware : « osmocon (le firmware) ».\n")
             elif m and m[0] == "seul":
                 self.mo_log_absent = ("Firmware seul (%s %s) : pas de couche 2/3 sur cette instance.\n"
                                       "Sa console : journal « osmocon (le firmware) ».\n" % m[1:])
@@ -3329,10 +3345,10 @@ class Fenetre(Gtk.Window):
                 self.mo_log_absent = ("Pas de couche 2/3 sur cette instance : la lancer avec « Changer le programme du "
                                       "telephone affiche ».\n")
         elif mg:
-            # Magnetite has no osmocon: its RVTMUX traces (rvinterf, when installed), else QEMU's log
-            noms = ("rvinterf.log",) if q == "mg" else ("rvinterf.log", "qemu.log")
-            self.mo_log_chemin = next((os.path.join(d, n) for n in noms if os.path.exists(os.path.join(d, n))),
-                                      os.path.join(d, noms[-1]))
+            # Magnetite has no osmocon: the log of its firmware is QEMU's (UART, SIM, keypad...), as
+            # before rvinterf was installed; the rvinterf traces are the « couche 2/3 » entry.
+            # scripts/magnetite-c139.sh (q == "mg") only has rvinterf.log.
+            self.mo_log_chemin = os.path.join(d, "rvinterf.log" if q == "mg" else "qemu.log")
             genre = "traces du firmware Magnetite"
         else:
             self.mo_log_chemin = d + "/osmocon.log"

@@ -12,7 +12,9 @@
 #                              (Magnetite on the bridge, instance 1; voice by the host)
 #   4. the ciphering           A5/0 (the call of the TI firmware does not pass with A5/1)       set here
 #   5. the sound               PulseAudio gsm_audio / gsm_mic (loudspeaker, microphone)         warning
-#   6. nothing else running    the bench, the added phones and the lone firmware are stopped    done here
+#   6. the log                 rvinterf (FreeCalypso host tools) decodes the firmware traces    built here
+#                              into $RUNDIR/rvinterf.log; without it the Magnetite has no log
+#   7. nothing else running    the bench, the added phones and the lone firmware are stopped    done here
 #
 #   osmo-demarrage-magnetite.sh            check, set, start
 #   osmo-demarrage-magnetite.sh verifier   check only: nothing is written, nothing is started
@@ -56,9 +58,22 @@ if command -v pactl >/dev/null 2>&1; then
     if echo "$s" | grep -q gsm_audio && echo "$s" | grep -q gsm_mic; then ok "son : gsm_audio (haut-parleur) et gsm_mic (micro)"
     else note "son : gsm_audio / gsm_mic introuvables (osmo-pulse.service) - l appel passera, sans son"; fi
 else note "son : pactl absent, PulseAudio non verifie"; fi
+# 6
+RV="${RVINTERF_BIN:-$GSM_ROOT/fc-host-tools/rvinterf/lowlevel/rvinterf}"
+if [ -x "$RV" ]; then ok "journal : rvinterf ($RV) -> rvinterf.log"
+elif [ "$SEUL" = 1 ]; then note "journal : rvinterf absent ($RV) - sera recupere et compile (hg.themyscira.org)"
+else
+    echo "  … journal : rvinterf absent, recuperation et compilation des outils hote FreeCalypso"
+    command -v hg >/dev/null 2>&1 || apt-get install -y -q mercurial >/dev/null 2>&1
+    F="$GSM_ROOT/fc-host-tools"
+    { [ -f "$F/Makefile" ] || bash "$REPO/tools/freecalypso-fetch.sh" --hg freecalypso-tools "$F" >/dev/null 2>&1; } \
+        && make -C "$F" -j"$(nproc)" >/tmp/fc-host-tools.log 2>&1
+    [ -x "$RV" ] && ok "journal : rvinterf compile -> rvinterf.log" \
+        || note "journal : rvinterf non obtenu (reseau ? /tmp/fc-host-tools.log) - le Magnetite demarrera SANS journal"
+fi
 [ "$SEUL" = 1 ] && exit 0
 
-# 6
+# 7
 echo "Arret de ce qui tourne (banc, telephones ajoutes, firmware seul)"
 systemctl stop osmo-banc 2>/dev/null
 bash "$REPO/tools/osmo-ms-ajouter.sh" retirer tous >/dev/null 2>&1
