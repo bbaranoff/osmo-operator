@@ -896,6 +896,24 @@ RUN --mount=type=bind,source=.cache/freecalypso,target=/opt/GSM/.cache/freecalyp
              /opt/GSM/calypso_dsp.Registers.bin /opt/GSM/calypso_dsp.txt; \
     fi
 
+# [2026-12-04] qosmocon (qosmo/tools/qosmocon): osmocon + the QEMU Calypso it starts, phase 4 of
+# start.sh (c54x_exe/run.sh --qosmo, qosmo/run.sh). meson only builds it when libosmocore is there,
+# and the qemu stage derives from base, without it: built here, where osmo-core's /usr/local is, at
+# the path the launchers expect. Its own package 0.git.<qosmo commit>, so it follows qosmo.
+RUN q="$(git -c safe.directory='*' -C /opt/GSM/qosmo rev-parse --short=7 HEAD 2>/dev/null || true)"; \
+    v="0.git${q:+.$q}"; \
+    if ! osmo-deb install qosmocon "$v"; then \
+      cd /opt/GSM/qosmo/tools/qosmocon \
+      && mkdir -p /opt/GSM/qosmo/build/tools/qosmocon \
+      && gcc -O2 -DHOST_BUILD -DPACKAGE_VERSION="\"$v\"" -Wno-unused-result -Wno-discarded-qualifiers \
+             -Wno-format-truncation -I. qosmocon.c tpu_debug.c sercomm.c \
+             $(pkg-config --cflags --libs libosmocore) -o /opt/GSM/qosmo/build/tools/qosmocon/qosmocon \
+      && /opt/GSM/qosmo/build/tools/qosmocon/qosmocon -h >/dev/null 2>&1; \
+      test -x /opt/GSM/qosmo/build/tools/qosmocon/qosmocon \
+      && osmo-deb snapshot qosmocon "$v" /opt/GSM/qosmo/build/tools/qosmocon/qosmocon; \
+    fi; \
+    test -x /opt/GSM/qosmo/build/tools/qosmocon/qosmocon
+
 ARG OSMO_WITH_GRGSM_EXE=1
 # grgsm_exe, as c54x_exe: built against qosmo, so 0.git.<grgsm_exe>.q<qosmo>, rebuilt with it.
 ARG GRGSM_EXE_REF=

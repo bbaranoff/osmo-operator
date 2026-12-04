@@ -170,6 +170,7 @@ jobs:
               echo "${f[0]}"
           }
           un qosmo            "0.git.$QOSMO_REF" >/dev/null
+          un qosmocon         "0.git.$QOSMO_REF" >/dev/null
           un grgsm-exe        "0.git.$GRGSM_EXE_REF.q$QOSMO_REF" >/dev/null
           un calypso-firmware "0.git.$FIRMWARE_REF" >/dev/null
           # gnuradio, gr-osmosdr, gr-gsm : le venv du banc, en trois paquets
@@ -185,8 +186,8 @@ jobs:
           sudo sed -i 's/^Package: .*/Package: c54x-exe-norom/' "$T/DEBIAN/control"
           sudo rm -f "$T/DEBIAN/md5sums"
           # make ET make isa_test : les deux binaires sont dans le paquet, ou rien
-          for b in c54x_exe isa_test; do
-              [ -x "$T/opt/GSM/c54x_exe/$b" ] || { echo "::error::c54x-exe : binaire $b absent du paquet (make / make isa_test)"; exit 1; }
+          for b in c54x_exe isa_test dspcon; do
+              [ -x "$T/opt/GSM/c54x_exe/$b" ] || { echo "::error::c54x-exe : binaire $b absent du paquet (make / make isa_test ; dspcon : make)"; exit 1; }
           done
           sudo dpkg-deb --root-owner-group -b "$T" "$OUT/fast/c54x-exe-norom_${vc54}~noble_amd64.deb" >/dev/null
           {
