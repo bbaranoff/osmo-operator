@@ -83,9 +83,10 @@ if [ ! -x /usr/local/bin/toast ]; then
     ) && log "toast compile" || log "toast non compile (on continue)"
 fi
 for fork in qosmo; do
-    if [ -d "/opt/GSM/$fork/tools/qosmo-launch" ]; then
-        make -s -C "/opt/GSM/$fork/tools/qosmo-launch" ALIAS="$fork" "$fork" && install -Dm755 "/opt/GSM/$fork/tools/qosmo-launch/$fork" "/usr/local/bin/$fork" \
-            && log "lanceur /usr/local/bin/$fork compile" || log "lanceur $fork : echec (run.sh appellera qemu-system-arm directement)"
+    # [2026-12-04] the launcher comes from qosmo's meson build (tools/qosmo)
+    if [ -x "/opt/GSM/$fork/build/tools/qosmo/qosmo" ]; then
+        install -Dm755 "/opt/GSM/$fork/build/tools/qosmo/qosmo" "/usr/local/bin/$fork" \
+            && log "lanceur /usr/local/bin/$fork installe" || log "lanceur $fork : echec (run.sh lance qosmocon de toute facon)"
     fi
 done
 for e in c54x_exe grgsm_exe; do

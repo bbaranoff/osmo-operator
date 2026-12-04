@@ -73,7 +73,7 @@ All overridable from the environment; check with `./run.sh --check-paths`.
 | `LOG_DIR` | `$RUN_DIR/logs` | logs; must stay on a tmpfs (tmux follows them with `tail -F`, which needs inotify) |
 | `QEMU_TREE` | `$OQC_ROOT` | the emulation tree as the shared modules name it |
 | `QEMU_BIN` | `$OQC_ROOT/build/qemu-system-arm` | |
-| `QOSMO_LAUNCHER` | `/usr/local/bin/<fork>` | C launcher (`tools/qosmo-launch`); `40-qemu.sh` falls back to `QEMU_BIN` if absent |
+| `QOSMO_LAUNCHER` | `/usr/local/bin/<fork>` | C launcher (qosmo `tools/qosmo`, meson); not used by `40-qemu.sh`, which starts qosmocon |
 
 Two switches reduce the log volume if the tmpfs fills up:
 `CALYPSO_INTM_TRANS=0` (about half of `qemu.log`) and `CALYPSO_MAILBOX=0`

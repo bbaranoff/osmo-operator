@@ -271,17 +271,15 @@ else
     # For the operator role the check above already aborted the build.
     echo -e "  ${CYAN}Role inter-STP : pas de QEMU (aucun MS a emuler)${NC}"
 fi
-# ── qosmo C launcher: called by 40-qemu.sh ──────────────────────────────────
-# tools/qosmo-launch/qosmo-launch.c is built in its directory (make) and
-# installed as /usr/local/bin/<fork>. Without it run.sh calls qemu-system-arm
-# directly: the ISO works, but without stable pty links nor network/socket
-# options. Built on the host (plain C, libc only), else the binary already
-# installed on the host is reused. Never fatal.
+# ── qosmo C launcher: /usr/local/bin/<fork>, QEMU -M calypso by hand ─────────
+# [2026-12-04] built by qosmo's meson (tools/qosmo -> build/tools/qosmo/qosmo); the old
+# tools/qosmo-launch is gone. The bench does not need it (40-qemu.sh starts qosmocon).
+# Never fatal.
 if [ "$ISO_ROLE" != "interstp" ]; then
     for fork in qosmo; do
         lsrc=""
-        for c in "/opt/GSM/$fork/tools/qosmo-launch" "$ROOTFS/opt/GSM/$fork/tools/qosmo-launch"; do
-            [ -f "$c/qosmo-launch.c" ] && { lsrc="$c"; break; }
+        for c in "/opt/GSM/$fork/build/tools/qosmo" "$ROOTFS/opt/GSM/$fork/build/tools/qosmo"; do
+            [ -x "$c/qosmo" ] && { lsrc="$c"; break; }
         done
         if [ "${ISO_ARCH:-amd64}" != "$(dpkg --print-architecture)" ]; then
             # Cross build: neither host gcc nor host binary (both x86). The launcher is
@@ -291,17 +289,16 @@ if [ "$ISO_ROLE" != "interstp" ]; then
             else
                 echo -e "  ${CYAN}·${NC} lanceur $fork : compile dans le chroot ${ISO_ARCH} plus loin"
             fi
-        elif [ -n "$lsrc" ] && command -v gcc >/dev/null 2>&1 \
-           && make -s -C "$lsrc" ALIAS="$fork" TREE="/opt/GSM/$fork" "$fork" >/dev/null 2>&1 && [ -x "$lsrc/$fork" ]; then
-            install -Dm755 "$lsrc/$fork" "$ROOTFS/usr/local/bin/$fork"
-            echo -e "  ${GREEN}✓${NC} lanceur ${CYAN}/usr/local/bin/$fork${NC} (compile depuis $lsrc)"
+        elif [ -n "$lsrc" ]; then
+            install -Dm755 "$lsrc/qosmo" "$ROOTFS/usr/local/bin/$fork"
+            echo -e "  ${GREEN}✓${NC} lanceur ${CYAN}/usr/local/bin/$fork${NC} (build meson de $lsrc)"
         elif [ -x "/usr/local/bin/$fork" ]; then
             install -Dm755 "/usr/local/bin/$fork" "$ROOTFS/usr/local/bin/$fork"
             echo -e "  ${GREEN}✓${NC} lanceur ${CYAN}/usr/local/bin/$fork${NC} (repris de l'hote)"
         elif [ -x "$ROOTFS/usr/local/bin/$fork" ]; then
             echo -e "  ${GREEN}✓${NC} lanceur ${CYAN}/usr/local/bin/$fork${NC} (deja dans l'image)"
         else
-            echo -e "  ${YELLOW}!${NC} lanceur $fork absent (ni source, ni binaire) : run.sh appellera qemu-system-arm directement" >&2
+            echo -e "  ${YELLOW}!${NC} lanceur $fork absent (ni build meson, ni binaire) : sans effet sur le banc (qosmocon)" >&2
         fi
         # ── gdb console over telnet (44-gdb-telnet.sh): the cmd.gdb panel ─────
         # tools/gdb-telnet.py serves `telnet localhost 44444` -> gdb-multiarch on the

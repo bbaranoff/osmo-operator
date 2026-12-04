@@ -364,10 +364,9 @@ if [ -z "${found:-}" ]; then
     exit 2
 fi
 
-# A fork update may change tools/qosmo-launch: the installed launcher
-# (/usr/local/bin/<fork>, called by 40-qemu.sh) is rebuilt in place (plain C,
-# libc only). Without gcc the old binary is kept (40-qemu.sh otherwise falls
-# back to QEMU_BIN).
+# A fork update may change the launcher: /usr/local/bin/<fork> is reinstalled
+# from the fork's meson build (build/tools/qosmo/qosmo). The bench does not need
+# it (40-qemu.sh starts qosmocon); it is the by-hand QEMU launcher.
 # scripts/voix-forks.sh reapplies the fork voice settings that
 # "git reset --hard FETCH_HEAD" wipes ("io-tch-format rtp" in
 # cfgs/mobile_group1.cfg and CALYPSO_PULSE_LATENCY_MSEC); see that script.
@@ -375,12 +374,12 @@ fi
     && /opt/GSM/osmo-operator/scripts/voix-forks.sh
 
 for f in $forks_moved; do
-    src="/opt/GSM/$f/tools/qosmo-launch"
-    [ -f "$src/qosmo-launch.c" ] || continue
-    if command -v gcc >/dev/null 2>&1 && make -s -C "$src" ALIAS="$f" install >/dev/null 2>&1; then
-        printf "  ${G}✓${N} lanceur %s recompile (/usr/local/bin/%s)\n" "$f" "$f"
+    # [2026-12-04] the launcher is built by qosmo's meson (tools/qosmo): install it from build/
+    q="/opt/GSM/$f/build/tools/qosmo/qosmo"
+    if [ -x "$q" ] && install -m755 "$q" "/usr/local/bin/$f" 2>/dev/null; then
+        printf "  ${G}✓${N} lanceur %s installe (/usr/local/bin/%s)\n" "$f" "$f"
     else
-        printf "  ${Y}⚠${N} lanceur %s non recompile (gcc/make ?) - l'ancien reste en place\n" "$f"
+        printf "  ${Y}⚠${N} lanceur %s absent de build/ (ninja -C /opt/GSM/%s/build) - l'ancien reste en place\n" "$f" "$f"
     fi
 done
 
@@ -452,19 +451,16 @@ mkdir -p "$TREE/build"
 ln -sfn "$SRC" "$LNK"
 echo "osmo-qemu-link: $LNK -> $SRC"
 
-# ── C launchers (tools/qosmo-launch), called by 40-qemu.sh ──────────────────
+# ── C launcher (meson tools/qosmo), the by-hand QEMU launcher ──────────────────
 # /usr/local/bin/<fork> is rebuilt if missing or older than the tree source.
 # Only one tree, qosmo; the DSP (--dsp) is c54x_exe, outside QEMU: report if
 # it is missing.
 for fork in qosmo; do
-    src="/opt/GSM/$fork/tools/qosmo-launch"
-    [ -f "$src/qosmo-launch.c" ] || continue
-    if [ ! -x "/usr/local/bin/$fork" ] || [ "$src/qosmo-launch.c" -nt "/usr/local/bin/$fork" ]; then
-        if command -v gcc >/dev/null 2>&1 && make -s -C "$src" ALIAS="$fork" install >/dev/null 2>&1; then
-            echo "osmo-qemu-link: lanceur /usr/local/bin/$fork (re)compile"
-        else
-            echo "osmo-qemu-link: lanceur $fork non compile (gcc/make absents ?) - 40-qemu.sh retombe sur QEMU_BIN"
-        fi
+    # [2026-12-04] built by qosmo's meson (tools/qosmo); tools/qosmo-launch is gone
+    q="/opt/GSM/$fork/build/tools/qosmo/qosmo"
+    [ -x "$q" ] || continue
+    if [ ! -x "/usr/local/bin/$fork" ] || [ "$q" -nt "/usr/local/bin/$fork" ]; then
+        install -m755 "$q" "/usr/local/bin/$fork" && echo "osmo-qemu-link: lanceur /usr/local/bin/$fork installe depuis build/"
     fi
 done
 if [ -d /opt/GSM/c54x_exe ] && [ ! -x /opt/GSM/c54x_exe/c54x_exe ]; then

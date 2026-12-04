@@ -227,16 +227,12 @@ if wanted qemu-calypso; then
     if [ "$STRIP" = 1 ] && command -v strip >/dev/null 2>&1; then
         strip --strip-unneeded "$D/build/qemu-system-arm" || true
     fi
-    # qosmo C launcher (tools/qosmo-launch): the one 40-qemu.sh calls instead
-    # of qemu-system-arm. Compiled in its folder, shipped as
-    # /usr/local/bin/qosmo; the source goes with the tree.
-    if [ -f "$QOSMO_SRC/tools/qosmo-launch/qosmo-launch.c" ]; then
-        mkdir -p "$D/tools/qosmo-launch" "$P/usr/local/bin"
-        install -m644 "$QOSMO_SRC/tools/qosmo-launch/qosmo-launch.c" "$QOSMO_SRC/tools/qosmo-launch/Makefile" "$D/tools/qosmo-launch/"
-        make -s -C "$QOSMO_SRC/tools/qosmo-launch" ALIAS=qosmo TREE=/opt/GSM/qosmo qosmo >/dev/null \
-            || { echo "compilation du lanceur qosmo echouee ($QOSMO_SRC/tools/qosmo-launch)" >&2; exit 1; }
-        install -m755 "$QOSMO_SRC/tools/qosmo-launch/qosmo" "$P/usr/local/bin/qosmo"
-    fi
+    # qosmo C launcher, /usr/local/bin/qosmo (QEMU -M calypso by hand; the bench itself starts
+    # qosmocon). [2026-12-04] the meson one (tools/qosmo, ninja -C build); the old
+    # tools/qosmo-launch (two-fork era) is gone from qosmo.
+    QL="$QOSMO_SRC/build/tools/qosmo/qosmo"
+    [ -x "$QL" ] || ninja -C "$QOSMO_SRC/build" tools/qosmo/qosmo >/dev/null || { echo "lanceur qosmo absent : $QL" >&2; exit 1; }
+    install -D -m755 "$QL" "$P/usr/local/bin/qosmo"
     # [2026-12-04] qosmocon (ninja -C build qosmocon): QEMU -M calypso + the romload of the
     # firmware, what run.sh (40-qemu.sh) and c54x_exe/run.sh start. In build/ like the binary,
     # where bench.env names it (QOSMOCON); it finds qemu-system-arm next to it in ../../.
