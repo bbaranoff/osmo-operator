@@ -34,6 +34,8 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
+import osmo_gtk_style as style  # noqa: E402
+
 try:
     from osmo_gtk_nav import section
 except ImportError:                                # the module alone (tests)
@@ -230,8 +232,13 @@ class PageTrames(Gtk.Box):
         self.pack_start(self.info, False, False, 0)
 
         # ── the frames, and the frame selected ───────────────────────────────
-        # n, time, dir, operator, protocol, channel, arfcn, ts, fn, info, colour, frameNum
-        self.modele = Gtk.ListStore(int, str, str, str, str, str, str, str, str, str, str, int)
+        # [2026-12-04] THE FRAMES IN COLOURS, PER PROTOCOL FAMILY (osmo_gtk_style.PROTOS): the
+        # beacon (System Information) and the paging stay dim, RR / MM / CC / SMS / GPRS each have
+        # their colour, and so do SCTP, SS7 (M3UA, SCCP), BSSAP, MAP / GSUP, MGCP / SIP. The
+        # protocol, the channel and the message of a row take it; the legend is under the table.
+        # n, time, dir, operator, protocol, channel, arfcn, ts, fn, info, colour of the direction,
+        # frameNum, colour of the family
+        self.modele = Gtk.ListStore(int, str, str, str, str, str, str, str, str, str, str, int, str)
         self.filtre = self.modele.filter_new()
         self.filtre.set_visible_func(self._visible)
         self.vue = Gtk.TreeView(model=self.filtre)
@@ -245,6 +252,8 @@ class PageTrames(Gtk.Box):
             c = Gtk.TreeViewColumn(titre, r, text=i)
             if i == 2:
                 c.add_attribute(r, "foreground", 10)
+            elif i in (4, 5, 9):
+                c.add_attribute(r, "foreground", 12)
             c.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
             c.set_fixed_width(larg)
             c.set_resizable(True)
@@ -256,7 +265,9 @@ class PageTrames(Gtk.Box):
         sw.add(self.vue)
         self.sw_trames = sw
 
-        self.arbre = Gtk.TreeStore(str, str)
+        # the tshark decode of the frame selected: each layer in the colour of its family, bold;
+        # the fields under it, their name dimmed and their value plain
+        self.arbre = Gtk.TreeStore(str, str, str, int)      # name, value, colour of the name, weight
         va = Gtk.TreeView(model=self.arbre)
         va.set_headers_visible(False)
         for i in range(2):
@@ -265,6 +276,9 @@ class PageTrames(Gtk.Box):
             if i == 1:
                 r.set_property("ellipsize", Pango.EllipsizeMode.END)
             c = Gtk.TreeViewColumn("", r, text=i)
+            if i == 0:
+                c.add_attribute(r, "foreground", 2)
+                c.add_attribute(r, "weight", 3)
             c.set_resizable(True)
             c.set_expand(i == 1)
             va.append_column(c)
@@ -274,6 +288,7 @@ class PageTrames(Gtk.Box):
         self.hexa = Gtk.TextView()
         self.hexa.set_editable(False)
         self.hexa.set_monospace(True)
+        self.hexa.get_style_context().add_class("osmo-journal")
         sh = Gtk.ScrolledWindow()
         sh.add(self.hexa)
         self.detail = Gtk.Notebook()
@@ -282,7 +297,14 @@ class PageTrames(Gtk.Box):
         self.l_detail = Gtk.Label(xalign=0)
         self.l_detail.set_ellipsize(Pango.EllipsizeMode.END)
         self.l_detail.set_markup("<i>une trame de la table : son decodage ici</i>")
-        bd = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        legende = Gtk.Label(xalign=0)
+        legende.set_line_wrap(True)
+        legende.set_markup('<span size="small">' + "   ".join(
+            '<span foreground="%s">■</span> %s' % (c, GLib.markup_escape_text(t)) for _f, c, t in style.PROTOS[:-1])
+            + "</span>")
+        legende.set_tooltip_text("la couleur d une trame dans la table et de ses couches dans le decodage tshark")
+        bd = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        bd.pack_start(legende, False, False, 0)
         bd.pack_start(self.l_detail, False, False, 0)
         bd.pack_start(self.detail, True, True, 0)
 
@@ -371,11 +393,11 @@ class PageTrames(Gtk.Box):
     def _etat(self, ok, texte):
         if ok:
             self.info.hide()
-            self.l_etat.set_markup('<span foreground="#2da44e">● console %s</span>' % GLib.markup_escape_text(texte))
+            self.l_etat.set_markup('<span foreground="#50FA7B">● console %s</span>' % GLib.markup_escape_text(texte))
         else:
             self.capture = False
             self.b_cap.set_label("Capturer")
-            self.l_etat.set_markup('<span foreground="#cf222e">● console absente</span>')
+            self.l_etat.set_markup('<span foreground="#FF5555">● console absente</span>')
             self.l_info.set_text("La console web (osmo-egprs-web, %s) ne repond pas : %s. "
                                  "Cette page lit ses trames." % (self.url, texte))
             self.info.show_all()
@@ -474,7 +496,8 @@ class PageTrames(Gtk.Box):
             info = "  ".join(noms + [str(p.get("info") or "")]).strip()
             self.modele.append([num, heure, sens, op, proto, str(p.get("channel") or p.get("sctpPorts") or ""),
                                 str(p.get("arfcn") or ""), str(p.get("timeslot") or ""), str(p.get("fn") or p.get("sfn") or ""),
-                                info, COULEURS.get(sens, "#888888"), num])
+                                info, COULEURS.get(sens, style.GRIS), num,
+                                style.PROTO_COULEUR[style.famille(proto, info)]])
         trop = len(self.modele) - MAX_TRAMES
         while trop > 0:
             it = self.modele.get_iter_first()
@@ -499,7 +522,7 @@ class PageTrames(Gtk.Box):
         self.l_detail.set_markup("trame <b>%d</b>  %s  %s" % (num, GLib.markup_escape_text(modele[it][4]),
                                                                GLib.markup_escape_text(modele[it][9])))
         self.arbre.clear()
-        self.arbre.append(None, ["decodage demande a la console...", ""])
+        self.arbre.append(None, ["decodage demande a la console (tshark)...", "", style.ENCRE_DOUCE, 400])
         self.hexa.get_buffer().set_text("")
         if self.ws:
             self.ws.envoyer({"type": "packet_dissect_request", "frameNum": num})
@@ -511,7 +534,8 @@ class PageTrames(Gtk.Box):
         self.arbre.clear()
         couches = d.get("layers")
         if not couches:
-            self.arbre.append(None, ["pas de decodage pour cette trame (elle n est plus dans la capture)", ""])
+            self.arbre.append(None, ["pas de decodage pour cette trame (elle n est plus dans la capture)", "",
+                                     style.ENCRE_DOUCE, 400])
             return
         self._arbre(None, couches, 0)
         # the layers closed, the last one (the message) open
@@ -522,18 +546,24 @@ class PageTrames(Gtk.Box):
     def _arbre(self, parent, v, prof):
         if prof > 12:
             return
+
+        def ligne(nom, valeur):
+            # a layer (first level): the colour of its protocol family, bold; a field: dimmed
+            if parent is None:
+                return [nom, valeur, style.couleur_couche(nom), 700]
+            return [nom, valeur, "#a9b1c0", 400]
         if isinstance(v, dict):
             for k, x in v.items():
                 if isinstance(x, (dict, list)):
-                    self._arbre(self.arbre.append(parent, [str(k), ""]), x, prof + 1)
+                    self._arbre(self.arbre.append(parent, ligne(str(k), "")), x, prof + 1)
                 else:
-                    self.arbre.append(parent, [str(k), "" if x is None else str(x)])
+                    self.arbre.append(parent, ligne(str(k), "" if x is None else str(x)))
         elif isinstance(v, list):
             for i, x in enumerate(v):
                 if isinstance(x, (dict, list)):
-                    self._arbre(self.arbre.append(parent, ["[%d]" % i, ""]), x, prof + 1)
+                    self._arbre(self.arbre.append(parent, ligne("[%d]" % i, "")), x, prof + 1)
                 else:
-                    self.arbre.append(parent, ["[%d]" % i, str(x)])
+                    self.arbre.append(parent, ligne("[%d]" % i, str(x)))
 
     # ── the side ─────────────────────────────────────────────────────────────
     def _cellules(self, ops):
@@ -544,7 +574,7 @@ class PageTrames(Gtk.Box):
             bts = comp.get("btsList") or ([comp["bts"]] if comp.get("bts") else [])
             t.append('<b>Operateur %s</b>  %s   relais SMS %s' % (
                 GLib.markup_escape_text(str(oid)),
-                '<span foreground="#2da44e">en ligne</span>' if op.get("online") else '<span foreground="#cf222e">hors ligne</span>',
+                '<span foreground="#50FA7B">en ligne</span>' if op.get("online") else '<span foreground="#FF5555">hors ligne</span>',
                 "actif" if op.get("smsRelayUp") else "arrete"))
             for b in bts:
                 t.append('<tt>  BTS %s  %-8s ARFCN %-4s CI %s LAC %s BSIC %s</tt>' % tuple(

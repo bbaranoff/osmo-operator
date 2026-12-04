@@ -2,7 +2,8 @@
 # "iq-visual", "osmo-gtk"): the bench in one GTK window - full start, air
 # (constellation, eye, I/Q, TDMA grid), core network, mobile L23, Kconfig menu,
 # tests, notebooks, wiki, infos, installation. Pinned in the dock.
-# Right-click: open the window on a given tab (--onglet).
+# Right-click: open the window on a given page (--onglet takes the identifier of the
+# page; the names below are those the window shows).
 [Desktop Entry]
 Type=Application
 Name=osmo-gtk : Constellation
@@ -24,7 +25,7 @@ Name=Journaux (dsp, qemu, osmocon, mailbox, Osmocom)
 Exec=/usr/local/bin/osmo-gtk --onglet Journaux
 
 [Desktop Action Kconfig]
-Name=Kconfig (menu de demarrage et de build)
+Name=Configuration (Kconfig : menu de demarrage et de build)
 Exec=/usr/local/bin/osmo-gtk --onglet Kconfig
 
 [Desktop Action Tests]
@@ -32,15 +33,15 @@ Name=Tests
 Exec=/usr/local/bin/osmo-gtk --onglet Tests
 
 [Desktop Action Mobile]
-Name=Mobile (telephones et firmwares : un de plus, un firmware seul, Magnetite)
+Name=Telephones emules (un de plus, un firmware seul, Magnetite)
 Exec=/usr/local/bin/osmo-gtk --onglet Mobile
 
 [Desktop Action Reseau]
-Name=Reseau (WAN WireGuard, LoRa)
+Name=WAN et LoRa (tunnel WireGuard, voix par LoRa)
 Exec=/usr/local/bin/osmo-gtk --onglet Reseau
 
 [Desktop Action Telephones]
-Name=Telephones (invitation par QR code, comptes, proxy, Bluetooth)
+Name=Invitations et comptes (vrais telephones : QR code, proxy, Bluetooth)
 Exec=/usr/local/bin/osmo-gtk --onglet Telephones
 
 [Desktop Action Notebooks]
@@ -52,7 +53,7 @@ Name=Wiki
 Exec=/usr/local/bin/osmo-gtk --onglet Wiki
 
 [Desktop Action Infos]
-Name=Infos (machine, isolation, budget DSP, services)
+Name=Machine et services (isolation, budget DSP, ports)
 Exec=/usr/local/bin/osmo-gtk --onglet Infos
 
 [Desktop Action Installation]

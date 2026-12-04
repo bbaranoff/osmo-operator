@@ -52,7 +52,7 @@ except ModuleNotFoundError:
     sys.exit(1)
 gi.require_version("Gtk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
-from gi.repository import Gtk, Gdk, GLib, GdkPixbuf  # noqa: E402
+from gi.repository import Gtk, Gdk, GLib, GdkPixbuf, Pango  # noqa: E402
 import cairo  # noqa: E402
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -627,6 +627,19 @@ def main():
         f.remove(contenu)
         plug = Gtk.Plug.new(args.plug)
         plug.add(contenu)
+        # [2026-12-04] the phone stands in the MIDDLE of the frame osmo-gtk gives it, on the same
+        # dark surface as its plots and logs (tools/osmo_gtk_style.py): no light void around the
+        # photo; the status line is one dimmed line under it, cut with "..." when too long
+        import osmo_gtk_style as style
+        css = Gtk.CssProvider()
+        css.load_from_data(("window, box { background-color: %s; } label { color: %s; font-size: 85%%; }"
+                            % (style.FOND_INSTRUMENT, style.ENCRE_DOUCE)).encode())
+        Gtk.StyleContext.add_provider_for_screen(plug.get_screen(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        f.zone.set_halign(Gtk.Align.CENTER)
+        f.zone.set_valign(Gtk.Align.CENTER)
+        f.statut.set_xalign(0.5)
+        f.statut.set_ellipsize(Pango.EllipsizeMode.END)
+        f.statut.set_tooltip_text("l instance, l etat de son ecran partage, la ou vont les touches")
         plug.connect("key-press-event", f.touche_pc)
         plug.connect("key-release-event", f.touche_pc)
         plug.connect("destroy", lambda *_: Gtk.main_quit())

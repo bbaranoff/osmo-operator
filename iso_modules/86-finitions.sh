@@ -386,6 +386,26 @@ if [ -f "$ROOTFS/opt/GSM/osmo-operator/install.sh" ]; then
     fi
 fi
 
+# ── git: THE TREES OF THE BENCH ARE TRUSTED BY EVERY ACCOUNT ───────────────
+# [2026-12-04] The trees of /opt/GSM belong to root (the image is built as root)
+# and the bench runs as osmocom: git then refuses them ("detected dubious
+# ownership in repository"), and the page « Machine et services » of osmo-gtk
+# showed that error four times instead of the versions; update.sh, git log in
+# a terminal: same refusal. /etc/gitconfig names every tree that has a .git
+# (git 2.43 of Ubuntu 24.04 has no "/opt/GSM/*" pattern: one line per tree).
+# Rewritten at each build: the list follows what the image holds.
+_gc="$ROOTFS/etc/gitconfig"
+git config --file "$_gc" --unset-all safe.directory 2>/dev/null || true
+_n=0
+for _g in "$ROOTFS"/opt/GSM/*/.git "$ROOTFS"/opt/GSM/*/*/.git; do
+    [ -e "$_g" ] || continue
+    _d="${_g%/.git}"
+    git config --file "$_gc" --add safe.directory "${_d#"$ROOTFS"}"
+    _n=$((_n + 1))
+done
+chmod 644 "$_gc" 2>/dev/null || true
+echo -e "  ${GREEN}✓${NC} git : ${_n} arbre(s) de /opt/GSM declares surs pour tous les comptes (${CYAN}/etc/gitconfig${NC}, safe.directory)"
+
 # ── No « upgrade to Ubuntu NN.NN » offer ───────────────────────────────────
 # The bench is tied to its release (packages built for it, a read-only system
 # disk): the new-release dialog of update-manager / update-notifier and the

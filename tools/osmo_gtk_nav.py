@@ -1,19 +1,23 @@
 # osmo_gtk_nav.py - the navigation of osmo-gtk (tools/osmo-ms-pont.py).
 #
-# The window had 18 tabs in one flat row: one had to read them all to find a
-# page. Here the pages sit in a LEFT COLUMN, sorted in a few groups that fold
-# (banc, reseau, telephones, observer, construire, documentation), with a search
-# field on top; the page itself gets a title line that says what it is for.
+# The pages sit in a LEFT COLUMN, sorted by what one comes to do (radio, reseau,
+# mobiles emules, vrais telephones, banc, construire, documentation), under a
+# search field; each page gets the same title line (its name, what it is for)
+# and scrolls ON ITS OWN: the top bar, the column and the strip of the window
+# never leave the screen, whatever its size.
 #
 #   NavOnglets      the column + the pages. It answers the few Gtk.Notebook calls
 #                   the window makes (append_page, get_nth_page, get_current_page,
 #                   set_current_page, get_tab_label_text, get_n_pages, the signal
 #                   "switch-page"), so the rest of the window does not change.
+#   NOMS            a page keeps its short historical name as its IDENTIFIER
+#                   (--onglet Core, the .desktop actions, the code); the column
+#                   and the title line show the name given here.
 #   section()       a block of a page under a title that folds (Gtk.Expander):
 #                   the "encarts" of a page, instead of frames one cannot close.
 #
-# The state of the folds (groups and sections) is kept between two runs in
-# ~/.config/osmo-gtk/nav.json.
+# The state of the folded sections is kept between two runs in
+# ~/.config/osmo-gtk/nav.json. The look is in osmo_gtk_style.py.
 import json
 import os
 
@@ -21,16 +25,33 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, GObject, Gtk, Pango  # noqa: E402
 
+import osmo_gtk_style as style  # noqa: E402
+
 # group -> pages, in the order of the column. A page that is in no group goes
 # to "Autres" (a tab added to the window and forgotten here still shows).
 GROUPES = (
-    ("Banc", ("Air", "Etat", "Infos")),
+    ("Radio", ("Air", "FFT", "Trames")),
     ("Reseau", ("Core", "Reseau", "Trunk SIP")),
-    ("Telephones", ("L23", "Mobile", "Telephones", "Network Monitor")),
-    ("Observer", ("Trames", "FFT", "Puces", "Journaux")),
+    ("Mobiles emules", ("Mobile", "L23", "Puces")),
+    ("Vrais telephones", ("Telephones", "Network Monitor")),
+    ("Banc", ("Etat", "Infos", "Journaux")),
     ("Construire", ("Kconfig", "Installation", "Tests")),
-    ("Documentation", ("Notebooks", "Wiki")),
+    ("Documentation", ("Wiki", "Notebooks")),
 )
+# identifier of the page -> the name shown (a page missing here shows its identifier)
+NOMS = {
+    "Air": "Air (I/Q)",
+    "FFT": "Spectres",
+    "Core": "Coeur de reseau",
+    "Reseau": "WAN et LoRa",
+    "Mobile": "Telephones emules",
+    "L23": "Couche 2/3",
+    "Puces": "Puces du telephone",
+    "Telephones": "Invitations et comptes",
+    "Etat": "Vue d ensemble",
+    "Infos": "Machine et services",
+    "Kconfig": "Configuration",
+}
 # what the page is for, under its title and in the tooltip of its line
 RESUMES = {
     "Air": "l air du banc : constellation, oeil, I/Q, grille TDMA",
@@ -41,7 +62,7 @@ RESUMES = {
     "Trunk SIP": "le trunk SIP vers l exterieur",
     "L23": "la couche 2/3 du mobile emule : demarrer, VTY, journal",
     "Mobile": "un telephone de plus sur le reseau : son firmware (seul ou avec sa couche 2/3), FreeCalypso Magnetite",
-    "Telephones": "Network Monitor : invitation, QR code, comptes, ligne Bluetooth",
+    "Telephones": "les vrais telephones du banc : invitation par QR code, comptes, ligne Bluetooth",
     "Network Monitor": "l application telephone du banc (sa propre fenetre)",
     "Trames": "les trames du reseau en direct (GSMTAP, SCTP), leur decodage, l etat des cellules",
     "Journaux": "les journaux de la chaine, des demons et de la fenetre",
@@ -55,17 +76,6 @@ RESUMES = {
 }
 ETAT = os.path.join(GLib.get_user_config_dir(), "osmo-gtk", "nav.json")
 
-CSS = b"""
-.osmo-nav { background-color: @theme_bg_color; border-right: 1px solid alpha(@theme_fg_color, 0.15); }
-.osmo-nav list { background-color: transparent; }
-.osmo-nav row { padding: 3px 8px 3px 18px; border-radius: 6px; margin: 1px 4px; }
-.osmo-nav row:selected { background-color: @theme_selected_bg_color; color: @theme_selected_fg_color; }
-.osmo-nav expander title { font-weight: bold; padding: 4px 4px; opacity: 0.75; }
-.osmo-page-titre { font-size: 130%; font-weight: bold; }
-.osmo-page-resume { opacity: 0.65; }
-.osmo-section > title { font-weight: bold; padding: 4px 2px; }
-.osmo-section { border-top: 1px solid alpha(@theme_fg_color, 0.12); padding-top: 2px; }
-"""
 
 
 def _lire_etat():
@@ -134,40 +144,37 @@ class NavOnglets(Gtk.Box):
 
     def __init__(self):
         super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
-        css = Gtk.CssProvider()
-        css.load_from_data(CSS)
-        Gtk.StyleContext.add_provider_for_screen(self.get_screen(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        self._pages = []            # [page, title, row] in append order (= Notebook index)
+        style.installer()
+        self._pages = []            # [page, identifier, row, child of the stack] in append order (= Notebook index)
         self._courant = -1
-        self._listes = {}           # group -> (expander, listbox)
+        self._listes = {}           # group -> (its title, its listbox)
         self._muet = False
 
-        col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         col.get_style_context().add_class("osmo-nav")
-        col.set_size_request(178, -1)
+        col.set_size_request(196, -1)
         self.cherche = Gtk.SearchEntry()
         self.cherche.set_placeholder_text("Chercher une page")
-        self.cherche.set_margin_start(6)
-        self.cherche.set_margin_end(6)
-        self.cherche.set_margin_top(6)
-        self.cherche.set_margin_bottom(4)
+        self.cherche.set_margin_start(8)
+        self.cherche.set_margin_end(8)
+        self.cherche.set_margin_top(8)
+        self.cherche.set_margin_bottom(2)
         self.cherche.connect("search-changed", self._filtrer)
         self.cherche.connect("activate", self._premier)
         col.pack_start(self.cherche, False, False, 0)
         sw = Gtk.ScrolledWindow()
         sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self._groupes = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self._groupes.set_margin_bottom(8)
         sw.add(self._groupes)
         col.pack_start(sw, True, True, 0)
-        for g, _p in GROUPES + (("Autres", ()),):
-            self._groupe(g)
+        for nom, _pages in GROUPES + (("Autres", ()),):
+            self._groupe(nom)
         self.pack_start(col, False, False, 0)
 
         droite = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        tete = Gtk.Box(spacing=10)
-        tete.set_margin_start(10)
-        tete.set_margin_top(4)
-        tete.set_margin_bottom(4)
+        tete = Gtk.Box(spacing=12)
+        tete.get_style_context().add_class("osmo-page-tete")
         self.l_titre = Gtk.Label(xalign=0)
         self.l_titre.get_style_context().add_class("osmo-page-titre")
         self.l_resume = Gtk.Label(xalign=0)
@@ -184,16 +191,16 @@ class NavOnglets(Gtk.Box):
 
     # ── the column ─────────────────────────────────────────────────────────
     def _groupe(self, nom):
-        e = Gtk.Expander(label=nom)
-        e.set_expanded(bool(_etat.get("groupe:" + nom, True)))
-        e.connect("notify::expanded", lambda w, _p: self._muet or _garder("groupe:" + nom, w.get_expanded()))
+        t = Gtk.Label(label=nom.upper(), xalign=0)
+        t.get_style_context().add_class("osmo-nav-groupe")
+        t.set_no_show_all(True)         # shown when its first page arrives
         lb = Gtk.ListBox()
         lb.set_selection_mode(Gtk.SelectionMode.SINGLE)
         lb.connect("row-selected", self._choisi)
-        e.add(lb)
-        e.set_no_show_all(True)         # shown when its first page arrives
-        self._groupes.pack_start(e, False, False, 0)
-        self._listes[nom] = (e, lb)
+        lb.set_sort_func(lambda a, b: a.osmo_rang - b.osmo_rang)
+        self._groupes.pack_start(t, False, False, 0)
+        self._groupes.pack_start(lb, False, False, 0)
+        self._listes[nom] = (t, lb)
 
     @staticmethod
     def _groupe_de(titre):
@@ -201,6 +208,20 @@ class NavOnglets(Gtk.Box):
             if titre in pages:
                 return g, pages.index(titre)
         return "Autres", 1000
+
+    @staticmethod
+    def nom(titre):
+        """The name shown for the page whose identifier is `titre`."""
+        return NOMS.get(titre, titre)
+
+    def trouver(self, texte):
+        """The index of the page called `texte`: its identifier or the name shown,
+        whatever the case. -1 when there is none."""
+        t = texte.strip().lower()
+        for i, p in enumerate(self._pages):
+            if t in (p[1].lower(), self.nom(p[1]).lower()):
+                return i
+        return -1
 
     def _choisi(self, lb, row):
         if row is None or self._muet:
@@ -210,23 +231,23 @@ class NavOnglets(Gtk.Box):
     def _filtrer(self, *_):
         t = self.cherche.get_text().strip().lower()
         self._muet = True
-        for nom, (e, lb) in self._listes.items():
+        for _nom, (etiquette, lb) in self._listes.items():
             vus = 0
             for row in lb.get_children():
                 titre = self._pages[row.osmo_index][1]
-                ok = not t or t in titre.lower() or t in RESUMES.get(titre, "").lower()
+                ok = (not t or t in titre.lower() or t in self.nom(titre).lower()
+                      or t in RESUMES.get(titre, "").lower())
                 row.set_visible(ok)
                 vus += ok
             if lb.get_children():
-                e.set_visible(vus > 0)
-                e.set_expanded(True if t else bool(_etat.get("groupe:" + nom, True)))
+                etiquette.set_visible(vus > 0)
         self._muet = False
 
     def _premier(self, *_):
         """Enter in the search field: the first page that matches."""
-        for _g, (e, lb) in self._listes.items():
-            for row in lb.get_children():
-                if e.get_visible() and row.get_visible():
+        for _g, (_e, lb) in self._listes.items():
+            for row in sorted(lb.get_children(), key=lambda r: r.osmo_rang):
+                if row.get_visible():
                     self.set_current_page(row.osmo_index)
                     self.cherche.set_text("")
                     return
@@ -238,17 +259,25 @@ class NavOnglets(Gtk.Box):
         groupe, rang = self._groupe_de(titre)
         row = Gtk.ListBoxRow()
         row.osmo_index, row.osmo_rang = i, rang
-        l = Gtk.Label(label=titre, xalign=0)
-        row.add(l)
+        row.add(Gtk.Label(label=self.nom(titre), xalign=0))
         row.set_tooltip_text(RESUMES.get(titre, titre))
-        e, lb = self._listes[groupe]
-        lb.set_sort_func(lambda a, b: a.osmo_rang - b.osmo_rang)
+        t, lb = self._listes[groupe]
         lb.add(row)
         row.show_all()
-        e.set_no_show_all(False)
-        e.show_all()
-        self._pages.append([page, titre, row])
-        self.pile.add_named(page, "p%d" % i)
+        t.set_no_show_all(False)
+        t.show()
+        # THE SAME FRAME FOR EVERY PAGE: one margin (the page's own border is dropped), and
+        # bars of its own when the window is smaller than what the page needs
+        if isinstance(page, Gtk.Container):
+            page.set_border_width(0)
+        for cote in ("start", "end", "top", "bottom"):
+            getattr(page, "set_margin_" + cote)(12)
+        cadre = Gtk.ScrolledWindow()
+        cadre.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        cadre.set_shadow_type(Gtk.ShadowType.NONE)
+        cadre.add(page)
+        self._pages.append([page, titre, row, cadre])
+        self.pile.add_named(cadre, "p%d" % i)
         if self._courant < 0:
             GLib.idle_add(lambda: self._courant < 0 and self.set_current_page(0) and False)
         return i
@@ -263,31 +292,33 @@ class NavOnglets(Gtk.Box):
         return max(self._courant, 0)
 
     def get_tab_label_text(self, page):
-        for p, titre, _r in self._pages:
-            if p is page:
-                return titre
+        for p in self._pages:
+            if p[0] is page:
+                return p[1]
         return None
 
     def page_num(self, page):
-        for i, (p, _t, _r) in enumerate(self._pages):
-            if p is page:
+        for i, p in enumerate(self._pages):
+            if p[0] is page:
                 return i
         return -1
 
     def set_current_page(self, i):
         if not 0 <= i < len(self._pages):
             return
-        page, titre, row = self._pages[i]
+        page, titre, row, cadre = self._pages[i]
         change = i != self._courant
         self._courant = i
+        cadre.show()
+        if cadre.get_child() is not None:
+            cadre.get_child().show()        # the viewport GTK put around the page
         page.show()
-        self.pile.set_visible_child(page)
-        self.l_titre.set_text(titre)
+        self.pile.set_visible_child(cadre)
+        self.l_titre.set_text(self.nom(titre))
         self.l_resume.set_text(RESUMES.get(titre, ""))
         self._muet = True
-        for _g, (e, lb) in self._listes.items():
+        for _g, (_e, lb) in self._listes.items():
             if row.get_parent() is lb:
-                e.set_expanded(True)
                 lb.select_row(row)
             else:
                 lb.unselect_all()

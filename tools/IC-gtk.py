@@ -1238,8 +1238,8 @@ class Page(Gtk.Box):
             if len(self.l_msgs) != 1:
                 self.msgs = []
                 self.l_msgs.clear()
-                self.l_msgs.append(["", "", "pas de journal du bus", "relancer la chaine (« Arreter la chaine » puis "
-                                    "« Chaine seule » ou « Demarrage complet ») : QEMU charge alors busring"])
+                self.l_msgs.append(["", "", "pas de journal du bus", "relancer la chaine (« Arreter la chaine seule » puis "
+                                    "« Demarrer la chaine seule », ou « Demarrer le banc ») : QEMU charge alors busring"])
             return True
         j = list(bus.journal)
         if self.c_filtre.get_active():

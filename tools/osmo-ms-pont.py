@@ -5,22 +5,42 @@
 #
 #   osmo-gtk / constellation / iq-visual / osmo-ms-pont   the same window (links;
 #                                data/desktop/osmo-gtk.desktop, pinned in the dock)
-#   osmo-gtk --onglet Kconfig    opens on a tab (Air, Core, L23, Journaux, Kconfig,
-#                                Tests, Mobile, Reseau, Telephones, Trunk SIP,
-#                                Notebooks, Wiki, Infos, Installation, Etat, Trames,
-#                                Network Monitor)
-#   osmo-ms-pont                 the window; "Demarrage complet" starts the bench
+#   osmo-gtk --onglet Kconfig    opens on a page, named by its identifier (Air, Core,
+#                                L23, Journaux, Kconfig, Tests, Mobile, Reseau,
+#                                Telephones, Trunk SIP, Notebooks, Wiki, Infos,
+#                                Installation, Etat, Trames, FFT, Puces, Network
+#                                Monitor) or by the name the column shows
+#                                ("Coeur de reseau", "Vue d ensemble"...)
+#   osmo-ms-pont                 the window; "Demarrer le banc" starts the bench
 #   osmo-ms-pont --demo          the window fed with random bursts (no chain)
 #   OSMO_MS_PONT_PORT=6790       UDP port of the air (copy of the bridge)
 #
-# THE FULL START. "Demarrage complet" runs launch.sh --service, as the
+# THE LAYOUT (2026-12-04; the look is tools/osmo_gtk_style.py, the column
+# tools/osmo_gtk_nav.py). Three fixed bands around the page:
+#   - on top, THE BAR OF THE BENCH: "Demarrer le banc", "Arreter", then one button
+#     that says the settings of the next start ("osmocom · ROM · A5/1") and opens
+#     them (phone of the bench, vocoder, ciphering) with the other starts (for
+#     Magnetite, the chain alone and its stop); the state of each process of the
+#     chain; the last line the window's commands wrote; the root state;
+#   - on the left, THE PAGES, grouped by what one comes to do: Radio (Air,
+#     Spectres, Trames), Reseau (Coeur de reseau, WAN et LoRa, Trunk SIP), Mobiles
+#     emules (Telephones emules, Couche 2/3, Puces du telephone), Vrais telephones
+#     (Invitations et comptes, Network Monitor), Banc (Vue d ensemble, Machine et
+#     services, Journaux), Construire (Configuration, Installation, Tests),
+#     Documentation (Wiki, Notebooks);
+#   - at the bottom, the 8 timeslots of the cell.
+# Every page has the same frame: a title line (name, what it is for), one margin,
+# its row of controls first, and it scrolls on its own. The window is dark: the
+# plots, logs, consoles and schematics share one instrument surface.
+#
+# THE FULL START. "Demarrer le banc" runs launch.sh --service, as the
 # launcher's "run standalone": osmo-banc.service brings up the whole bench
 # (core network, chain, mobile, bridge; pont_dsp.py copies its bursts to udp
 # 6790 by itself). "Arreter" stops osmo-banc.service, then runs run.sh --stop
-# (for a chain started alone). "Chaine seule" keeps the
+# (for a chain started alone). "Demarrer la chaine seule" keeps the
 # former start, below.
 #
-# THE CHAIN ALONE. "Chaine seule" executes the steps of c54x_exe/run.sh WITHOUT the
+# THE CHAIN ALONE. "Demarrer la chaine seule" executes the steps of c54x_exe/run.sh WITHOUT the
 # mobile (no layer 2/3): 1. c54x_exe --arm (the C54x DSP, TI mask-ROM),
 # b. the noise injector (only if BRUIT_MODE is set), 2. qosmo (the ARM +
 # osmocom-bb layer 1), 3. osmocon (romload, L1CTL relay), 5. pont_dsp.py
@@ -113,6 +133,7 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango  # noqa: E402
 # page) and the page "Trames" (the web console drawn in GTK): tools/osmo_gtk_*.py, next to
 # this file - found through the real path, since osmo-gtk is a symbolic link to it
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import osmo_gtk_style as style  # noqa: E402
 from osmo_gtk_nav import NavOnglets, SectionRepliable, section  # noqa: E402
 from osmo_gtk_trames import PageTrames  # noqa: E402
 from osmo_gtk_fft import PageFft  # noqa: E402
@@ -1106,10 +1127,10 @@ def _rgba(c):
 
 def _inline_pango(t):
     t = GLib.markup_escape_text(t)
-    t = re.sub(r"`([^`]+)`", r'<tt><span background="#ececec">\1</span></tt>', t)
+    t = re.sub(r"`([^`]+)`", r'<tt><span background="#2b303b" foreground="#e6e9ef">\1</span></tt>', t)
     t = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", t)
     t = re.sub(r"(?<![\w*])\*([^*\s][^*]*)\*(?!\w)", r"<i>\1</i>", t)
-    t = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r'<span foreground="#1f6feb">\1</span>', t)
+    t = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r'<span foreground="#6cb0ff">\1</span>', t)
     return t
 
 
@@ -1121,7 +1142,7 @@ def md_pango(src):
             bloc = not bloc
             continue
         if bloc:
-            out.append('<tt><span background="#ececec">%s</span></tt>' % GLib.markup_escape_text(l))
+            out.append('<tt><span background="#2b303b" foreground="#e6e9ef">%s</span></tt>' % GLib.markup_escape_text(l))
             continue
         m = re.match(r"^(#{1,6})\s+(.*)", l)
         if m:
@@ -1135,24 +1156,24 @@ def md_pango(src):
 
 
 NB_CSS = b"""
-.nb-fond { background-color: #eef1f5; }
-.nb-md, .nb-md text { background-color: transparent; color: #1f2328; }
-.nb-carte { background-color: #ffffff; border: 1px solid #d0d7de; border-radius: 10px;
+.nb-fond { background-color: transparent; }
+.nb-md, .nb-md text { background-color: transparent; }
+.nb-carte { background-color: #20242c; border: 1px solid #343a46; border-radius: 10px;
             box-shadow: 0 1px 3px rgba(27,31,36,0.12); }
 .nb-carte.nb-encours { border-color: #d4a72c; box-shadow: 0 0 0 2px rgba(212,167,44,0.35); }
 .nb-carte.nb-ok { border-left: 4px solid #2da44e; }
 .nb-carte.nb-ko { border-left: 4px solid #cf222e; }
 .nb-entete { padding: 4px 8px; }
-.nb-num { font-family: "Ubuntu Mono", monospace; color: #6e7781; }
+.nb-num { font-family: "Ubuntu Mono", monospace; color: #8b94a5; }
 button.nb-run { border-radius: 16px; min-width: 30px; min-height: 30px; padding: 0;
                 background-image: none; background-color: #1f6feb; color: #ffffff; border: none; }
 button.nb-run:hover { background-color: #388bfd; }
-.nb-code, .nb-code text { background-color: #1e1e2e; color: #cdd6f4; }
+.nb-code, .nb-code text { background-color: #16181d; color: #d7dce5; }
 .nb-code { border-radius: 6px; padding: 8px 10px; font-family: "Ubuntu Mono", monospace; }
-.nb-sortie, .nb-sortie text { background-color: #11111b; color: #cdd6f4; }
+.nb-sortie, .nb-sortie text { background-color: #101216; color: #d7dce5; }
 .nb-sortie { border-radius: 6px; padding: 8px 10px; font-family: "Ubuntu Mono", monospace; }
-.nb-barre { padding: 6px; background-color: #ffffff; border-bottom: 1px solid #d0d7de; }
-.nb-pastille { border-radius: 10px; padding: 2px 10px; background-color: #ddf4ff; color: #0969da; }
+.nb-barre { padding: 0 0 8px 0; border-bottom: 1px solid @borders; }
+.nb-pastille { border-radius: 10px; padding: 2px 10px; background-color: alpha(@theme_fg_color, 0.07); }
 """
 
 _PY_MOTS = (r"\b(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|"
@@ -1250,7 +1271,7 @@ def md_markup(t):
             txt = "[image]"
         x = GLib.markup_escape_text(txt)
         if "code" in tags:
-            x = '<tt><span background="#ececec" foreground="#202020">%s</span></tt>' % x
+            x = '<tt><span background="#2b303b" foreground="#e6e9ef">%s</span></tt>' % x
         if "gras" in tags:
             x = "<b>%s</b>" % x
         if "ital" in tags:
@@ -1272,21 +1293,21 @@ def md_tags(buf):
     buf.create_tag("h2", weight=Pango.Weight.BOLD, scale=1.4, pixels_above_lines=14, pixels_below_lines=6)
     buf.create_tag("h3", weight=Pango.Weight.BOLD, scale=1.18, pixels_above_lines=10, pixels_below_lines=4)
     buf.create_tag("h4", weight=Pango.Weight.BOLD, pixels_above_lines=8, pixels_below_lines=2)
-    buf.create_tag("code", family=mono, background="#ececec", foreground="#202020")
-    buf.create_tag("bloc", family=mono, paragraph_background="#f2f2f2", foreground="#202020",
+    buf.create_tag("code", family=mono, background="#2b303b", foreground="#e6e9ef")
+    buf.create_tag("bloc", family=mono, paragraph_background="#20242c", foreground="#d7dce5",
                    wrap_mode=Gtk.WrapMode.NONE, left_margin=28, right_margin=16)
     buf.create_tag("table", family=mono, wrap_mode=Gtk.WrapMode.NONE)
     buf.create_tag("gras", weight=Pango.Weight.BOLD)
     buf.create_tag("ital", style=Pango.Style.ITALIC)
     buf.create_tag("barre", strikethrough=True)
-    buf.create_tag("lien", foreground="#1f6feb", underline=Pango.Underline.SINGLE)
-    buf.create_tag("cite", left_margin=34, style=Pango.Style.ITALIC, foreground="#4a5560",
-                   paragraph_background="#f3f6fa", pixels_above_lines=3, pixels_below_lines=3)
-    buf.create_tag("regle", foreground="#b8b8b8", justification=Gtk.Justification.CENTER)
+    buf.create_tag("lien", foreground="#6cb0ff", underline=Pango.Underline.SINGLE)
+    buf.create_tag("cite", left_margin=34, style=Pango.Style.ITALIC, foreground="#a9b1c0",
+                   paragraph_background="#20242c", pixels_above_lines=3, pixels_below_lines=3)
+    buf.create_tag("regle", foreground="#586070", justification=Gtk.Justification.CENTER)
     buf.create_tag("para", pixels_below_lines=7)
     for k in range(4):
         buf.create_tag("puce%d" % k, left_margin=30 + 24 * k, indent=-14, pixels_below_lines=2)
-    buf.create_tag("trouve", background="#ffe066")
+    buf.create_tag("trouve", background="#ffe066", foreground="#16181d")
 
 
 def md_buffer(buf, texte, vue=None, base=None, ouvrir=None):
@@ -1566,7 +1587,10 @@ def infos_texte():
     titre("VERSIONS")
     for d in (REPO, C54X, os.path.join(GSM_ROOT, "qosmo"), os.path.join(GSM_ROOT, "osmocom-bb")):
         if os.path.isdir(os.path.join(d, ".git")):
-            s.append("%-34s %s" % (d, _cmd(["git", "-C", d, "log", "-1", "--format=%h %ad %s", "--date=short"])))
+            # a tree owned by another account (root's, read as osmocom) is still READ: without this
+            # git answers "detected dubious ownership" instead of the version
+            s.append("%-34s %s" % (d, _cmd(["git", "-c", "safe.directory=" + d, "-C", d, "log", "-1",
+                                            "--format=%h %ad %s", "--date=short"])))
     s.append("noyau : " + _cmd(["uname", "-r"]))
 
     titre("COMMANDES UTILES")
@@ -1687,56 +1711,6 @@ line=yes
 endpoint=trunk_sip
 """
 
-# ILLUSTRATIONS: the bench's own, recent artwork (configs/osmo-balise-*.png, the
-# desktop of the current image) as a band on top of some tabs.
-BANNIERES = {"Telephones": ("osmo-balise-soir.png", "Telephones", "Network Monitor : invitation, QR code, comptes, ligne Bluetooth"),
-             "Installation": ("osmo-balise-jour.png", "Installation", "les etapes de install.sh et leur etat sur cette machine"),
-             "Infos": ("osmo-balise-soir.png", "Le banc", "machine, chaine, services, ports, plan radio")}
-
-
-def banniere(fichier, titre, sous_titre, hauteur=96):
-    """A band: the image covers it (cropped around its middle), darkened on the left
-    under the title. None when the image is not there."""
-    chemin = os.path.join(REPO, "configs", fichier)
-    try:
-        from gi.repository import Gdk, GdkPixbuf
-        import cairo
-        pb = GdkPixbuf.Pixbuf.new_from_file(chemin)
-    except Exception:                                        # noqa: BLE001 - no image: no band
-        return None
-    z = Gtk.DrawingArea()
-    z.set_size_request(-1, hauteur)
-    cache = {}
-
-    def dessin(w, cr):
-        W, H = w.get_allocated_width(), w.get_allocated_height()
-        if cache.get("w") != W:
-            e = W / pb.get_width()
-            cache["pb"] = pb.scale_simple(W, max(H, int(pb.get_height() * e)), GdkPixbuf.InterpType.BILINEAR)
-            cache["w"] = W
-        img = cache["pb"]
-        Gdk.cairo_set_source_pixbuf(cr, img, 0, -(img.get_height() - H) * 0.42)
-        cr.paint()
-        g = cairo.LinearGradient(0, 0, W * 0.75, 0)
-        g.add_color_stop_rgba(0, 0.02, 0.05, 0.10, 0.82)
-        g.add_color_stop_rgba(1, 0.02, 0.05, 0.10, 0.0)
-        cr.set_source(g)
-        cr.paint()
-        cr.set_source_rgb(1, 1, 1)
-        cr.select_font_face("Ubuntu", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
-        cr.set_font_size(26)
-        cr.move_to(22, H / 2 + 2)
-        cr.show_text(titre)
-        cr.select_font_face("Ubuntu", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
-        cr.set_font_size(13)
-        cr.set_source_rgba(1, 1, 1, 0.85)
-        cr.move_to(23, H / 2 + 24)
-        cr.show_text(sous_titre)
-        return False
-    z.connect("draw", dessin)
-    return z
-
-
 # VTY shortcuts PER DAEMON: a command only exists on the daemon that defines
 # it ("show bts" on the BSC and the BTS, "show cs7 ..." on what speaks SS7,
 # "show subscribers all" on the HLR...). Every one below is in that daemon's
@@ -1833,8 +1807,8 @@ class Air:
 
 
 # ── drawing ──────────────────────────────────────────────────────────────────
-FOND = (0.0, 0.17, 0.21)          # the terminal background, rgb(0,43,54)
-GRILLE = (0.20, 0.30, 0.34)
+FOND = style.rgb(style.FOND_INSTRUMENT)   # the one dark surface of the window (osmo_gtk_style.py)
+GRILLE = style.rgb(style.TRAIT)
 TEXTE = (0.51, 0.58, 0.59)
 AMBRE = (1.0, 0.69, 0.0)
 COUL = {"FB": (1.0, 0.84, 0.37), "SB": (0.31, 0.88, 0.83), "AB": (1.0, 0.33, 0.33), "?": (0.36, 0.32, 0.19)}
@@ -1861,6 +1835,8 @@ def cadre(cr, w, h, titre):
 
 
 class Fenetre(Gtk.Window):
+    A5_NOMS = ("A5/0 (en clair)", "A5/1", "A5/3", "A5/0 ou 1", "A5/0, 1 ou 3")
+
     def __init__(self, demo):
         super().__init__(title="Constellation - le banc, son air (I/Q), son coeur, son mobile")
         self.set_icon_name("osmo-constellation")
@@ -1885,20 +1861,14 @@ class Fenetre(Gtk.Window):
         self.chaine = None
         self.journal_txt = ""           # output of the commands the window runs (Journaux tab, "Fenetre")
 
-        css = Gtk.CssProvider()
-        css.load_from_data(b"textview.osmo-journal, textview.osmo-journal text { background-color: #1e1e2e; color: #cdd6f4; }")
-        Gtk.StyleContext.add_provider_for_screen(self.get_screen(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        racine = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        racine.set_border_width(8)
-        # [2026-12-03] THE WHOLE CONTENT IN A SCROLLED AREA. The minimum size of the pages (about
-        # 1600 x 810, more with a wide page) exceeded a scaled or small screen: the window manager
-        # then refuses to maximise (the square left of the cross did nothing) and the window ran
-        # off the screen. With the scrolled area the window has no minimum of its own: it maximises
-        # and tiles on any screen, and bars only appear when it is smaller than its content.
-        cadre = Gtk.ScrolledWindow()
-        cadre.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
-        cadre.add(racine)
-        self.add(cadre)
+        # [2026-12-04] ONE LOOK (tools/osmo_gtk_style.py) AND THREE FIXED BANDS: the bar of the bench
+        # on top, the column of pages on the left, the strip of the timeslots at the bottom. They
+        # never scroll; each PAGE scrolls on its own when the window is smaller than it (NavOnglets),
+        # so the window still has no minimum size of its own: it maximises and tiles on any screen
+        # (the reason of the scrolled area that wrapped the whole window before).
+        style.installer()
+        racine = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.add(racine)
         ecran = Gdk.Screen.get_default()
         if ecran is not None:
             mon = ecran.get_display().get_primary_monitor() or ecran.get_display().get_monitor(0)
@@ -1907,12 +1877,18 @@ class Fenetre(Gtk.Window):
                 self.set_default_size(min(1280, z.width), min(820, z.height))
 
         # the chain: buttons + one state per step
+        # THE BAR OF THE BENCH, left to right: start, stop, the settings of the next start (a
+        # button that says them, a popover to change them and the other starts), the state of the
+        # chain, the last line the window's commands wrote, the root state.
         haut = Gtk.Box(spacing=8)
+        haut.get_style_context().add_class("osmo-barre")
         racine.pack_start(haut, False, False, 0)
-        self.b_go = Gtk.Button(label="Demarrage complet")
+        self.b_go = Gtk.Button(label="Demarrer le banc")
+        self.b_go.get_style_context().add_class("suggested-action")
         self.b_go.set_tooltip_text("launch.sh --service : tout le banc (coeur, chaine, mobile, pont)")
         self.b_go.connect("clicked", lambda *_: self.lancer([], brut=["bash", os.path.join(REPO, "launch.sh"), "--service"]))
         self.b_stop = Gtk.Button(label="Arreter")
+        self.b_stop.get_style_context().add_class("destructive-action")
         # [2026-12-02] THE MAIN STOP STOPS EVERYTHING THIS WINDOW CAN START: the
         # bench (core, radio, mobile), a chain started alone, the phones added
         # (tab Mobile), the lone firmware (instance 4, which the bench's own
@@ -1924,19 +1900,20 @@ class Fenetre(Gtk.Window):
         # THE CHAIN ALONE STOPS ALONE: run.sh --stop takes the Calypso chain of
         # instance 1 down (DSP, ARM, osmocon, bridge - and what hangs on it);
         # the core network, a systemd matter, is not touched.
-        self.b_stop_chaine = Gtk.Button(label="Arreter la chaine")
+        self.b_stop_chaine = Gtk.Button(label="Arreter la chaine seule")
         self.b_stop_chaine.set_tooltip_text("run.sh --stop : la chaine Calypso seulement ; le coeur de reseau continue")
         self.b_stop_chaine.connect("clicked", lambda *_: self.lancer(["--stop"]))
-        self.b_chaine = Gtk.Button(label="Chaine seule")
+        self.b_chaine = Gtk.Button(label="Demarrer la chaine seule")
         self.b_chaine.set_tooltip_text("run.sh etapes 1, b, 2, 3, 5 : DSP, ARM, osmocon, pont, sans coeur ni mobile")
         self.b_chaine.connect("clicked", lambda *_: self.lancer([]))
         haut.pack_start(self.b_go, False, False, 0)
+        haut.pack_start(self.b_stop, False, False, 0)
         # [2026-12-03] THE CIPHERING, CHOSEN BEFORE THE START. tools/osmo-chiffrement.sh writes it in
         # globals.conf and in the MSC and BSC configuration, and applies it at once through their VTY
         # when they already run. A5/0 is what a call to the TI firmware (Magnetite) needs.
         self.c_a5 = Gtk.ComboBoxText()
         self.c_a5_valeurs = ["a5 0", "a5 1", "a5 3", "a5 0 1", "a5 0 1 3"]
-        for v, t in zip(self.c_a5_valeurs, ("A5/0 (en clair)", "A5/1", "A5/3", "A5/0 ou 1", "A5/0, 1 ou 3")):
+        for v, t in zip(self.c_a5_valeurs, self.A5_NOMS):
             self.c_a5.append_text(t)
         self.c_a5.set_tooltip_text("chiffrement du reseau : pris au demarrage, et applique a chaud au MSC et au BSC "
                                    "s ils tournent (tools/osmo-chiffrement.sh). A5/0 pour un appel vers Magnetite.")
@@ -1947,17 +1924,16 @@ class Fenetre(Gtk.Window):
         self.c_a5.set_active(self.c_a5_valeurs.index(cur) if cur in self.c_a5_valeurs else 1)
         self._c_a5_h = self.c_a5.connect("changed", lambda c: c.get_active() >= 0 and self.lancer(
             [], brut=["bash", A5_SH] + self.c_a5_valeurs[c.get_active()].split()))
-        haut.pack_start(self.c_a5, False, False, 0)
         # [2026-12-04] THE VOCODER OF THE BENCH, CHOSEN BEFORE THE START. tools/osmo-banc-args.sh keeps
         # it in OSMO_BANC_ARGS (/etc/default/osmo-banc, read by osmo-banc.service): nothing for the
         # DSP ROM, --gapk for the host (osmo-gapk in the osmocom mobile; with --ms-magnetite the
         # bridge codes the voice, pont/voix_hote.py). Taken at the NEXT start of the bench.
         self.c_voc = Gtk.ComboBoxText()
-        self.c_voc.append("rom", "Vocodeur ROM")
-        self.c_voc.append("gapk", "Vocodeur gapk")
+        self.c_voc.append("rom", "ROM du DSP")
+        self.c_voc.append("gapk", "gapk (hote)")
         self.c_voc.set_tooltip_text("qui code la voix du banc : la ROM du DSP emule (defaut) ou gapk sur l hote (start.sh --gapk : "
                                     "le DSP ne fait que le canal ; c est ce qu il faut pour la voix d un Magnetite). Garde dans "
-                                    "/etc/default/osmo-banc, pris au PROCHAIN « Demarrage complet »")
+                                    "/etc/default/osmo-banc, pris au PROCHAIN « Demarrer le banc »")
         lu = dict(x.split("=", 1) for x in _cmd(["bash", BANC_ARGS, "lire"], timeout=5).split() if "=" in x)
         voc = lu.get("voc", "rom")
         self.c_voc.set_active_id(voc if voc in ("rom", "gapk") else "rom")
@@ -1967,9 +1943,9 @@ class Fenetre(Gtk.Window):
         # bridge - start.sh --bts-classique --ms-magnetite --gapk, the start that gives it its voice
         # (the bridge codes it, so the vocoder goes to gapk with it).
         self.c_ms = Gtk.ComboBoxText()
-        self.c_ms.append("osmocom", "Telephone osmocom")
-        self.c_ms.append("magnetite", "Telephone Magnetite (voix)")
-        self.c_ms.set_tooltip_text("le telephone du banc au PROCHAIN « Demarrage complet » : le mobile osmocom (defaut), ou le "
+        self.c_ms.append("osmocom", "mobile osmocom")
+        self.c_ms.append("magnetite", "Magnetite (firmware TI, voix)")
+        self.c_ms.set_tooltip_text("le telephone du banc au PROCHAIN « Demarrer le banc » : le mobile osmocom (defaut), ou le "
                                    "firmware TI Magnetite sur le pont avec sa voix codee par l hote "
                                    "(start.sh --bts-classique --ms-magnetite --gapk). Garde dans /etc/default/osmo-banc")
         self.c_ms.set_active_id(lu.get("ms") if lu.get("ms") in ("osmocom", "magnetite") else "osmocom")
@@ -1986,7 +1962,7 @@ class Fenetre(Gtk.Window):
         # [2026-12-04] THE START FOR THE MAGNETITE AND ITS VOICE, in one button: the script checks the
         # conditions (flash image, libgsm), sets the ones it can (Magnetite on the bridge + gapk,
         # A5/0), stops what runs and starts the bench. The lists follow, without running twice.
-        self.b_go_mg = Gtk.Button(label="Demarrage Magnetite")
+        self.b_go_mg = Gtk.Button(label="Demarrer le banc pour Magnetite")
         self.b_go_mg.set_tooltip_text("tools/osmo-demarrage-magnetite.sh : verifie l image flash et libgsm, met le telephone du banc "
                                       "sur Magnetite (pont, instance 1) avec le vocodeur gapk et le chiffrement A5/0, arrete ce qui "
                                       "tourne puis demarre le banc - l appel et la voix du Magnetite")
@@ -2002,17 +1978,53 @@ class Fenetre(Gtk.Window):
                 self.c_a5.handler_unblock(self._c_a5_h)
             self.lancer([], brut=["bash", os.path.join(REPO, "tools", "osmo-demarrage-magnetite.sh")])
         self.b_go_mg.connect("clicked", demarrage_magnetite)
-        haut.pack_start(self.b_go_mg, False, False, 0)
-        haut.pack_start(self.c_ms, False, False, 0)
-        haut.pack_start(self.c_voc, False, False, 0)
-        haut.pack_start(self.b_stop, False, False, 0)
-        haut.pack_start(self.b_chaine, False, False, 0)
-        haut.pack_start(self.b_stop_chaine, False, False, 0)
+        # the settings: one button that SAYS them ("osmocom · ROM · A5/1"), a popover to change them
+        self.b_reglages = Gtk.MenuButton()
+        self.b_reglages.set_tooltip_text("les reglages du prochain demarrage (telephone du banc, vocodeur, chiffrement) "
+                                         "et les autres demarrages : pour Magnetite, la chaine seule")
+        bl = Gtk.Box(spacing=6)
+        self.l_reglages = Gtk.Label()
+        bl.pack_start(self.l_reglages, False, False, 0)
+        bl.pack_start(Gtk.Image.new_from_icon_name("pan-down-symbolic", Gtk.IconSize.BUTTON), False, False, 0)
+        self.b_reglages.add(bl)
+        pop = Gtk.Popover()
+        g = Gtk.Grid(column_spacing=10, row_spacing=6)
+        g.set_border_width(12)
+
+        def titre(texte, ligne):
+            l = Gtk.Label(label=texte.upper(), xalign=0)
+            l.get_style_context().add_class("osmo-reglages-titre")
+            g.attach(l, 0, ligne, 2, 1)
+        titre("Prochain demarrage du banc", 0)
+        for ligne, (nom, c) in enumerate((("Telephone du banc", self.c_ms), ("Vocodeur", self.c_voc),
+                                          ("Chiffrement", self.c_a5)), 1):
+            g.attach(Gtk.Label(label=nom, xalign=0), 0, ligne, 1, 1)
+            c.set_hexpand(True)
+            g.attach(c, 1, ligne, 1, 1)
+        sep = Gtk.Separator()
+        sep.set_margin_top(6)
+        g.attach(sep, 0, 4, 2, 1)
+        titre("Autres demarrages", 5)
+        for ligne, b in enumerate((self.b_go_mg, self.b_chaine, self.b_stop_chaine), 6):
+            b.connect("clicked", lambda *_: pop.popdown())
+            g.attach(b, 0, ligne, 2, 1)
+        g.show_all()
+        pop.add(g)
+        self.b_reglages.set_popover(pop)
+        for c in (self.c_ms, self.c_voc, self.c_a5):
+            c.connect("changed", lambda *_: self._reglages_dire())
+        self._reglages_dire()
+        haut.pack_start(self.b_reglages, False, False, 0)
+        pastilles = Gtk.Box(spacing=4)
+        pastilles.get_style_context().add_class("osmo-pastilles")
+        pastilles.set_tooltip_text("la chaine Calypso de l instance 1 : chaque processus, vert s il tourne")
+        haut.pack_start(pastilles, False, False, 0)
         self.etats = {}
         for n in ETAPES:
             l = Gtk.Label()
             l.set_use_markup(True)
-            haut.pack_start(l, False, False, 6)
+            l.get_style_context().add_class("osmo-pastille")
+            pastilles.pack_start(l, False, False, 0)
             self.etats[n] = l
         if demo:
             for b in (self.b_go, self.b_go_mg, self.b_stop, self.b_chaine, self.b_stop_chaine):
@@ -2023,12 +2035,15 @@ class Fenetre(Gtk.Window):
         self.b_root.connect("clicked", lambda *_: self.elever())
         self.b_root.set_no_show_all(True)
         self.l_root = Gtk.Label()
-        haut.pack_start(self.l_root, False, False, 6)
-        haut.pack_start(self.b_root, False, False, 0)
-        haut.pack_end(self._choix_sens(), False, False, 0)
-        self.b_gel = Gtk.ToggleButton(label="Figer")
-        self.b_gel.connect("toggled", lambda b: setattr(self, "gel", b.get_active()))
-        haut.pack_end(self.b_gel, False, False, 0)
+        haut.pack_end(self.b_root, False, False, 0)
+        haut.pack_end(self.l_root, False, False, 0)
+        # the output of the commands the window runs (start, stop, chain, mobile...) goes to the
+        # page Journaux ("Fenetre"); its last line shows here, between the chain and the root state
+        self.l_derniere = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
+        self.l_derniere.get_style_context().add_class("osmo-derniere")
+        self.l_derniere.set_tooltip_text("derniere ligne des commandes lancees par la fenetre ; "
+                                         "sortie complete : page Journaux, « Fenetre : commandes lancees »")
+        haut.pack_start(self.l_derniere, True, True, 0)
 
         # the tabs: Air (the plots), Core, L23
         # [2026-12-03] 18 tabs in one row became a left column of pages, in groups that
@@ -2037,8 +2052,7 @@ class Fenetre(Gtk.Window):
         self.onglets = NavOnglets()
         racine.pack_start(self.onglets, True, True, 0)
         racine.pack_start(self._ts_bande(), False, False, 0)
-        air = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        air.set_border_width(6)
+        air = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.onglets.append_page(air, Gtk.Label(label="Air"))
         self.onglets.append_page(self._onglet_core(), Gtk.Label(label="Core"))
         self.onglets.append_page(self._onglet_l23(), Gtk.Label(label="L23"))
@@ -2061,26 +2075,18 @@ class Fenetre(Gtk.Window):
                      (self._onglet_notebooks, "Notebooks"), (self._onglet_wiki, "Wiki"), (self._onglet_infos, "Infos"),
                      (self._onglet_install, "Installation"), (self._onglet_etat, "Etat"),
                      (self._onglet_netmon, "Network Monitor")):
-            page, bande = f(), banniere(*BANNIERES[t]) if t in BANNIERES else None
-            if bande is not None:                   # an illustration on top of the tab
-                boite = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-                boite.pack_start(bande, False, False, 0)
-                boite.pack_start(page, True, True, 0)
-                page = boite
+            page = f()
             self.onglets.append_page(page, Gtk.Label(label=t))
 
-        # noise: the bench's, or the slider's
+        # the controls of the page: what is shown (direction, frozen or not, rate), then the noise
+        # (the bench's, or the slider's), then the measures of the last burst
         bruit = Gtk.Box(spacing=8)
         air.pack_start(bruit, False, False, 0)
-        self.c_bruit = Gtk.CheckButton(label="bruit blanc, SNR (dB)")
-        self.c_bruit.set_active(True)
-        self.s_snr = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 40, 1)
-        self.s_snr.set_value(20)
-        self.s_snr.set_size_request(260, -1)
-        self.l_bruit = Gtk.Label(xalign=0)
-        bruit.pack_start(self.c_bruit, False, False, 0)
-        bruit.pack_start(self.s_snr, False, False, 0)
-        bruit.pack_start(self.l_bruit, False, False, 0)
+        bruit.pack_start(self._choix_sens(), False, False, 0)
+        self.b_gel = Gtk.ToggleButton(label="Figer")
+        self.b_gel.set_tooltip_text("fige les traces sur ce qui est affiche ; l air continue d etre recu")
+        self.b_gel.connect("toggled", lambda b: setattr(self, "gel", b.get_active()))
+        bruit.pack_start(self.b_gel, False, False, 0)
         # slow by default (it reads better); OSMO_GTK_RAPIDE=1 starts at 30 images/s
         self.periode = CADENCE_RAPIDE_MS if os.environ.get("OSMO_GTK_RAPIDE", "0") == "1" else CADENCE_LENTE_MS
         self.b_cadence = Gtk.ToggleButton(tooltip_text="cadence de l air : 30 images par seconde, ou lent (10)")
@@ -2088,11 +2094,22 @@ class Fenetre(Gtk.Window):
         self._cadence(self.b_cadence)
         self.b_cadence.connect("toggled", self._cadence)
         bruit.pack_start(self.b_cadence, False, False, 0)
-        self.l_info = Gtk.Label(xalign=0)
+        bruit.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 2)
+        self.c_bruit = Gtk.CheckButton(label="Bruit blanc, SNR (dB)")
+        self.c_bruit.set_active(True)
+        self.s_snr = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 40, 1)
+        self.s_snr.set_value(20)
+        self.s_snr.set_value_pos(Gtk.PositionType.RIGHT)
+        self.s_snr.set_size_request(200, -1)
+        self.l_bruit = Gtk.Label(xalign=0)
+        bruit.pack_start(self.c_bruit, False, False, 0)
+        bruit.pack_start(self.s_snr, False, False, 0)
+        bruit.pack_start(self.l_bruit, False, False, 0)
+        self.l_info = Gtk.Label(xalign=1, ellipsize=Pango.EllipsizeMode.START)
         attrs = Pango.AttrList()
         attrs.insert(Pango.attr_family_new("Ubuntu Mono"))
         self.l_info.set_attributes(attrs)
-        bruit.pack_end(self.l_info, False, False, 0)
+        bruit.pack_start(self.l_info, True, True, 0)
 
         # the plots
         g = Gtk.Grid(column_spacing=6, row_spacing=6, column_homogeneous=True, row_homogeneous=True)
@@ -2107,12 +2124,6 @@ class Fenetre(Gtk.Window):
         g.attach(self.z_corr, 2, 0, 1, 1)
         g.attach(self.z_iq, 1, 1, 2, 1)
         g.attach(self.z_grille, 0, 2, 3, 1)
-
-        # the output of the commands the window runs (full start, stop, chain, mobile...): no band at
-        # the bottom any more, it goes to the Journaux tab ("Fenetre") and its last line to the top bar
-        self.l_derniere = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=60)
-        self.l_derniere.set_tooltip_text("sortie complete : onglet Journaux, « Fenetre : commandes lancees »")
-        haut.pack_start(self.l_derniere, True, True, 6)
 
         threading.Thread(target=self.air.demo if demo else self.air.ecouter, daemon=True).start()
         # THE AIR, TWO SPEEDS (button of the Air tab): 30 images per second, or
@@ -2133,7 +2144,7 @@ class Fenetre(Gtk.Window):
 
     # ── Core and L23 tabs ──────────────────────────────────────────────────
     @staticmethod
-    def _texte(h=-1, sombre=False):
+    def _texte(h=-1, sombre=True):      # every output is an instrument surface (dark)
         t = Gtk.TextView(editable=False, monospace=True)
         t.set_wrap_mode(Gtk.WrapMode.NONE)
         if sombre:
@@ -2208,7 +2219,8 @@ class Fenetre(Gtk.Window):
                             column_spacing=4, row_spacing=2, homogeneous=False)
         b.pack_start(ligne, False, False, 0)
         e = Gtk.Entry(placeholder_text="commande VTY (Entree) - « list » donne celles de ce demon")
-        sortie, sw = self._texte()
+        sortie, sw = self._texte(110)
+        sortie.get_buffer().set_text("la reponse du VTY : un bouton ci-dessus, ou une commande\n")
 
         def executer(port, cmd):
             if "{ms}" in cmd:
@@ -2287,28 +2299,52 @@ class Fenetre(Gtk.Window):
     # INSTANCE among those whose firmware serves L1CTL (a socket
     # /tmp/osmocom_l2[_N] exists), pick the program, put it. One client per
     # socket: the one in place is replaced (osmo-ms-ajouter.sh changer).
-    def _l23_lanceur(self):
-        cadre = SectionRepliable(" Couche 2/3 d une MS ")
-        v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        v.set_border_width(8)
-        cadre.add(v)
+    # [2026-12-04] THE PAGE IS BUILT LIKE « Telephones emules »: bold titles, a grid of choices,
+    # one row of actions with the state at its end, separators, "Journal" and its list right above
+    # the log. Same words too: Lancer (suggested), Programme, Vocodeur. The page used to open on a
+    # folding frame with one row of four lists and four buttons, wider than the page.
+    #   MS affichee            the instance the whole page is on (state, VTY console, log)
+    #   Sa couche 2/3          the program and the layer 1 to put on it: Appliquer / Liberer
+    # NO REDUNDANCY between the two pages: an MS is started and stopped on « Telephones emules »
+    # only, the layer 2/3 of a running MS is changed here only.
+    #   Le mobile du banc      MS 1 is the bench's: its step 4
+    def _l23_lanceur(self, v):
+        def titre(texte):
+            t = Gtk.Label(xalign=0)
+            t.set_markup("<b>%s</b>" % texte)
+            return t
+
+        def champ(texte):
+            return Gtk.Label(label=texte, xalign=0)
+
         l = Gtk.Box(spacing=6)
         v.pack_start(l, False, False, 0)
-        l.pack_start(Gtk.Label(label="MS"), False, False, 0)
+        l.pack_start(titre("MS affichee"), False, False, 0)
         self.l23_inst = Gtk.ComboBoxText()
         # [2026-12-03] THE VIEW FOLLOWS THE INSTANCE. The list only holds the instances that exist now
         # (a live L1CTL socket), each with the program on it ("2 - mobile", "4 - ccch_scan"), and is
         # rebuilt by the timer when one starts, stops or changes program. Picking one moves the
-        # whole tab onto it: the state line, the VTY console and the log below - they used to stay
-        # on the bench's mobile whatever was chosen here. A new MS is started from the Mobile tab.
+        # whole tab onto it: the state line, the VTY console and the log below.
         self.l23_inst.set_tooltip_text("les MS qui existent, avec leur programme ; en choisir une bascule la console VTY et le journal "
-                                       "du bas sur elle. Socket /tmp/osmocom_l2_X, VTY 4247 + 100 x (X - 1). Une nouvelle MS se lance de l onglet Mobile.")
+                                       "du bas sur elle. Socket /tmp/osmocom_l2_X, VTY 4247 + 100 x (X - 1). Une nouvelle MS se lance de la page « Telephones emules ».")
         self._l23_vu = None
         self._l23_gel = False
         self.l23_inst.connect("changed", lambda *_: self._l23_choisi())
-        l.pack_start(self.l23_inst, False, False, 0)
+        l.pack_start(self.l23_inst, False, False, 6)
+        bt = Gtk.Button.new_from_icon_name("view-refresh-symbolic", Gtk.IconSize.BUTTON)
+        bt.set_tooltip_text("relit les MS en marche")
+        bt.connect("clicked", lambda *_: self.l23_lister())
+        l.pack_start(bt, False, False, 0)
+        self.l23_l_etat = Gtk.Label(xalign=0)
+        self.l23_l_etat.set_ellipsize(Pango.EllipsizeMode.END)
+        l.pack_start(self.l23_l_etat, True, True, 6)
+
+        v.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 4)
+        v.pack_start(titre("Sa couche 2/3"), False, False, 0)
+        g = Gtk.Grid(column_spacing=8, row_spacing=6)
+        v.pack_start(g, False, False, 0)
         # THE LAYER 1 UNDER THIS MS, one choice per MS (start.sh --ms-only X --qemu | --faketrx | --virtphy)
-        l.pack_start(Gtk.Label(label="Couche 1"), False, False, 6)
+        g.attach(champ("Couche 1"), 0, 0, 1, 1)
         self.l23_l1 = Gtk.ComboBoxText()
         for i, t in (("qemu", "QEMU (Calypso emule, par l air)"), ("faketrx", "fake_trx (side-car)"),
                      ("virtphy", "virtphy (cellule virtuelle)")):
@@ -2316,36 +2352,58 @@ class Fenetre(Gtk.Window):
         self.l23_l1.set_active_id("qemu")
         self.l23_l1.set_tooltip_text("QEMU : la cellule du banc, demarre avec --bts. fake_trx : le banc demarre avec --sidecar "
                                      "et FLOTTE_FAKETRX. virtphy : la cellule virtuelle, lancee au besoin.")
-        l.pack_start(self.l23_l1, False, False, 0)
-        # [2026-12-03] THE VOCODER, when the layer 1 is QEMU and the program the mobile: the DSP ROM
-        # (voice port of the emulated Calypso) or gapk on the host (osmo-ms-ajouter.sh, 4th argument)
-        self.l23_voc = self._vocodeur_choix(l)
-        self.l23_l1.connect("changed", lambda *_: self._l23_voc_maj())
-        l.pack_start(Gtk.Label(label="Programme"), False, False, 6)
+        self.l23_l1.set_hexpand(True)
+        g.attach(self.l23_l1, 1, 0, 1, 1)
+        g.attach(champ("Programme"), 0, 1, 1, 1)
+        l = Gtk.Box(spacing=6)
+        g.attach(l, 1, 1, 1, 1)
         self.l23_app = Gtk.ComboBoxText()
         for i, t in (("mobile", "mobile (un telephone complet)"), ("ccch_scan", "ccch_scan (ecoute du CCCH)"),
                      ("bcch_scan", "bcch_scan (lecture du BCCH)"), ("cell_log", "cell_log (journal des cellules)")):
             self.l23_app.append(i, t)
         self.l23_app.set_active_id("mobile")
+        l.pack_start(self.l23_app, True, True, 0)
+        # [2026-12-03] THE VOCODER, when the layer 1 is QEMU and the program the mobile: the DSP ROM
+        # (voice port of the emulated Calypso) or gapk on the host (osmo-ms-ajouter.sh, 4th argument)
+        self.l23_voc = self._vocodeur_choix(l)
+        self.l23_l1.connect("changed", lambda *_: self._l23_voc_maj())
         self.l23_app.connect("changed", lambda *_: self._l23_voc_maj())
-        l.pack_start(self.l23_app, False, False, 0)
         self._l23_voc_maj()
+        l = Gtk.Box(spacing=6)
+        v.pack_start(l, False, False, 0)
         self.l23_boutons = []
-        for lab, tip, f in (("Lancer", "lance la MS avec cette couche 1 et ce programme ; si elle tourne deja, seul ce qui change est refait",
+        for lab, tip, f in (("Appliquer", "met ce programme (et cette couche 1) sur la MS affichee ; seul ce qui change est refait",
                              lambda: self._l23_commande("lancer")),
                             ("Liberer le socket", "plus de couche 2/3 sur cette MS ; sa couche 1 continue",
-                             lambda: self._l23_commande("liberer")),
-                            ("Eteindre la MS", "arrete la couche 1 et la couche 2/3 de cette MS, rien d autre",
-                             lambda: self._l23_commande("eteindre")),
-                            ("Relire", "relit les MS en marche", self.l23_lister)):
+                             lambda: self._l23_commande("liberer"))):
             bt = Gtk.Button(label=lab)
             bt.set_tooltip_text(tip)
             bt.connect("clicked", lambda _b, f=f: f())
             l.pack_start(bt, False, False, 0)
             self.l23_boutons.append(bt)
-        self.l23_l_etat = Gtk.Label(xalign=0)
-        v.pack_start(self.l23_l_etat, False, False, 0)
-        return cadre
+        self.l23_boutons[0].get_style_context().add_class("suggested-action")
+        note = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
+        note.set_text("lancer ou eteindre une MS : page « Telephones emules »")
+        note.get_style_context().add_class("osmo-page-resume")
+        l.pack_start(note, True, True, 6)
+
+        v.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 4)
+        l = Gtk.Box(spacing=6)
+        v.pack_start(l, False, False, 0)
+        l.pack_start(titre("Le mobile du banc (MS 1)"), False, False, 0)
+        go = Gtk.Button(label="Demarrer le mobile (etape 4)")
+        go.connect("clicked", lambda *_: self.lancer(["--step", "4"]))
+        stop = Gtk.Button(label="Arreter le mobile")
+        r = os.path.join(RUNDIR, "mobile.pid").replace("'", "")
+        stop.connect("clicked", lambda *_: self.lancer([], brut=["bash", "-c",
+                     "p=$(cat '%s' 2>/dev/null) && kill $p && rm -f '%s' && echo mobile arrete" % (r, r)]))
+        self.l23_etat = Gtk.Label(xalign=0)
+        self.l23_etat.set_use_markup(True)
+        l.pack_start(go, False, False, 6)
+        l.pack_start(stop, False, False, 0)
+        l.pack_start(self.l23_etat, True, True, 6)
+        v.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 4)
+        return titre
 
     @staticmethod
     def _l23_prog(n):
@@ -2436,7 +2494,7 @@ class Fenetre(Gtk.Window):
         self._l23_gel = False
         if not ids:
             self.l23_l_etat.set_markup('<span foreground="#888888">●</span> aucune MS en marche : demarrer le banc, '
-                                       'ou une MS depuis l onglet Mobile')
+                                       'puis lancer une MS de la page « Telephones emules »')
         elif apres != avant or not doux:
             self._l23_choisi()
         return False
@@ -2489,10 +2547,7 @@ class Fenetre(Gtk.Window):
             argv = ["lancer", n, app, self.l23_l1.get_active_id() or "qemu", voc] if seule else ["changer", n, app, voc]
         elif quoi == "liberer":
             argv = ["changer", n, "aucune"]
-        elif seule:
-            argv = ["arreter", n]
         else:
-            self.l23_l_etat.set_text("MS %s : elle s eteint d ou elle a ete lancee (onglet Mobile)" % n)
             return
         self.l23_occupe = True
         for bt in self.l23_boutons:
@@ -2507,35 +2562,27 @@ class Fenetre(Gtk.Window):
 
     def _onglet_l23(self):
         b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        b.set_border_width(6)
-        b.pack_start(self._l23_lanceur(), False, False, 0)
-        haut = Gtk.Box(spacing=8)
-        b.pack_start(haut, False, False, 0)
-        go = Gtk.Button(label="Demarrer le mobile (etape 4)")
-        go.connect("clicked", lambda *_: self.lancer(["--step", "4"]))
-        stop = Gtk.Button(label="Arreter le mobile")
-        r = os.path.join(RUNDIR, "mobile.pid").replace("'", "")
-        stop.connect("clicked", lambda *_: self.lancer([], brut=["bash", "-c",
-                     "p=$(cat '%s' 2>/dev/null) && kill $p && rm -f '%s' && echo mobile arrete" % (r, r)]))
-        self.l23_etat = Gtk.Label()
-        self.l23_etat.set_use_markup(True)
-        haut.pack_start(go, False, False, 0)
-        haut.pack_start(stop, False, False, 0)
-        haut.pack_start(self.l23_etat, False, False, 6)
+        titre = self._l23_lanceur(b)
         # [2026-12-03] THE LOG SHOWN, one list right above it: "mobile (MS 1)", "ccch_scan (MS 2)"...
-        # It is the "MS" list of the section above (which may be folded) by the name of the program:
-        # picking a line moves the console and the log onto that instance, and each follows the other.
+        # It is the "MS affichee" list by the name of the program: each follows the other.
         self.l23_jn = Gtk.ComboBoxText()
         self.l23_jn.set_tooltip_text("le journal affiche en bas : celui du programme de couche 2/3 de chaque MS en marche "
                                      "(mobile, ccch_scan, bcch_scan, cell_log)")
         self.l23_jn.connect("changed", lambda *_: self._l23_jn_choisi())
-        haut.pack_end(self.l23_jn, False, False, 0)
-        haut.pack_end(Gtk.Label(label="Journal"), False, False, 0)
         p = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
         b.pack_start(p, True, True, 0)
-        p.pack1(self._console(self._l23_port, RACCOURCIS_MOBILE), True, False)
-        self.l23_log, sw = self._texte(200, sombre=True)
-        p.pack2(sw, True, False)
+        haut = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        haut.pack_start(titre("Console VTY"), False, False, 0)
+        haut.pack_start(self._console(self._l23_port, RACCOURCIS_MOBILE), True, True, 0)
+        p.pack1(haut, True, False)
+        bas = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        lj = Gtk.Box(spacing=6)
+        lj.pack_start(titre("Journal"), False, False, 0)
+        lj.pack_start(self.l23_jn, False, False, 6)
+        bas.pack_start(lj, False, False, 0)
+        self.l23_log, sw = self._texte(160, sombre=True)
+        bas.pack_start(sw, True, True, 0)
+        p.pack2(bas, True, False)
         return b
 
     def _onglet_install(self):
@@ -2658,7 +2705,7 @@ class Fenetre(Gtk.Window):
 
     def _skin_choix(self, boite, change):
         """Packs « Habillage », the list and - with several skins - the two arrows; returns the list."""
-        boite.pack_start(Gtk.Label(label="Habillage"), False, False, 6)
+        boite.pack_start(Gtk.Label(label="Habillage"), False, False, 0)
         combo = Gtk.ComboBoxText()
         combo.append("auto", "selon le firmware")
         skins = self._skins()
@@ -2678,9 +2725,9 @@ class Fenetre(Gtk.Window):
                 bt.connect("clicked", lambda _b, pas=pas: tourner(pas))
                 boite.pack_start(bt, False, False, 0)
                 if pas == -1:
-                    boite.pack_start(combo, False, False, 0)
+                    boite.pack_start(combo, True, True, 0)
         else:
-            boite.pack_start(combo, False, False, 0)
+            boite.pack_start(combo, True, True, 0)
         combo.connect("changed", lambda *_: change())
         return combo
 
@@ -2889,7 +2936,7 @@ class Fenetre(Gtk.Window):
             except OSError:
                 continue
             return genre, mots[0] if mots else "", mots[1] if len(mots) > 1 else ""
-        # [2026-12-04] THE MAGNETITE OF THE BENCH (start.sh --ms-magnetite, « Demarrage Magnetite »)
+        # [2026-12-04] THE MAGNETITE OF THE BENCH (start.sh --ms-magnetite, « Demarrer le banc pour Magnetite »)
         # leaves no mark: it is the phone of the bench itself, and it was taken for the osmocom
         # mobile (its empty osmocon.log, the C123 image). Its QEMU runs a flash image (-drive
         # if=pflash), which no osmocom firmware does: ("banc", "magnetite", ...).
@@ -2953,7 +3000,7 @@ class Fenetre(Gtk.Window):
             self.mg_occupe = False
             self.fw_lister()
             self.fw_note.set_text("Magnetite installe : il est dans la liste des telephones." if os.path.isfile(MG_IMG) else
-                                  "Installation non aboutie : l image %s n existe pas (sortie : onglet Journaux, « Fenetre »)." % MG_IMG)
+                                  "Installation non aboutie : l image %s n existe pas (sortie : page Journaux, « Fenetre »)." % MG_IMG)
         self._mo_commande(["--magnetite"], script=os.path.join(REPO, "addition.sh"), apres=apres)
 
     # ══ MOBILE: the phones and their firmwares - ONE launcher, one phone shown ══
@@ -2976,58 +3023,74 @@ class Fenetre(Gtk.Window):
                      ("aucun", "aucun (le firmware seul)"))
 
     def _onglet_mobile(self):
-        b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        b.set_border_width(6)
+        # [2026-12-04] TWO COLUMNS. On the left THE PHONE SHOWN, full height on the instrument
+        # surface: which one, its photo and live screen, its skin, switching it off. On the right
+        # what one DOES, top to bottom: launch a phone (a form: model, firmware, instance, program,
+        # vocoder), the phones added on the cell of the bench, then the log of the phone shown.
+        # The long sentences that explained each block are the tooltips of their titles.
+        b = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
         self.mo_page = b
         self.mo_proc = None
         self.mo_occupe = False
         self.mg_occupe = False
         self.fw_elfs = {}           # model -> [(file, app, variant, launchable, note)]
         self.fw_marche = False
-        titre = Gtk.Label(xalign=0)
-        titre.set_markup("<b>Un telephone de plus sur le reseau</b> : comme en allumer un - sa carte SIM, son numero, il s inscrit sur la cellule du banc")
-        b.pack_start(titre, False, False, 0)
-        l = Gtk.Box(spacing=6)
-        b.pack_start(l, False, False, 0)
-        self.mo_b_ajouter = Gtk.Button(label="Ajouter un telephone")
-        self.mo_b_ajouter.set_tooltip_text("osmo-ms-ajouter.sh ajouter : le banc doit tourner (la cellule est sa radio). "
-                                           "Il prend le firmware choisi ci-dessous si c est un layer1, sinon celui du banc")
-        self.mo_b_ajouter.connect("clicked", lambda *_: self.mo_ajouter())
-        l.pack_start(self.mo_b_ajouter, False, False, 0)
-        self.mo_b_retirer = Gtk.Button(label="Eteindre celui affiche")
-        self.mo_b_retirer.connect("clicked", lambda *_: self.mo_retirer())
-        l.pack_start(self.mo_b_retirer, False, False, 0)
-        self.mo_b_tous = Gtk.Button(label="Eteindre les telephones ajoutes")
-        self.mo_b_tous.connect("clicked", lambda *_: self._mo_commande(["retirer", "tous"]))
-        l.pack_start(self.mo_b_tous, False, False, 0)
-        self.mo_etat = Gtk.Label(xalign=0)
-        l.pack_start(self.mo_etat, False, False, 6)
 
-        b.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 4)
-        titre = Gtk.Label(xalign=0)
-        titre.set_markup("<b>Un firmware dans une instance</b> : un telephone emule de plus a cote du banc "
-                         "(il ecoute l air du banc s il tourne), seul ou avec sa couche 2/3")
-        b.pack_start(titre, False, False, 0)
+        def titre(texte, aide):
+            t = Gtk.Label(xalign=0)
+            t.set_markup("<b>%s</b>" % texte)
+            t.set_tooltip_text(aide)
+            return t
+
+        def champ(texte):
+            return Gtk.Label(label=texte, xalign=0)
+
+        # ── left: the phone shown ───────────────────────────────────────────
+        gauche = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        b.pack_start(gauche, False, False, 0)
+        gauche.pack_start(titre("Telephone affiche", "le telephone montre ici, avec son ecran vivant et son clavier ; "
+                                "son journal est a droite"), False, False, 0)
+        self.mo_qui = Gtk.ComboBoxText()
+        self.mo_qui.connect("changed", lambda *_: self.mo_afficher())
+        gauche.pack_start(self.mo_qui, False, False, 0)
+        self.mo_cadre = Gtk.ScrolledWindow()
+        self.mo_cadre.get_style_context().add_class("osmo-instrument")
+        self.mo_cadre.set_size_request(290, 300)
+        gauche.pack_start(self.mo_cadre, True, True, 0)
         l = Gtk.Box(spacing=6)
-        b.pack_start(l, False, False, 0)
-        l.pack_start(Gtk.Label(label="Telephone"), False, False, 0)
+        gauche.pack_start(l, False, False, 0)
+        self.mo_skin = self._skin_choix(l, self.mo_afficher)
+        self.mo_b_retirer = Gtk.Button(label="Eteindre ce telephone")
+        self.mo_b_retirer.set_tooltip_text("eteint le telephone affiche, s il a ete ajoute d ici")
+        self.mo_b_retirer.connect("clicked", lambda *_: self.mo_retirer())
+        gauche.pack_start(self.mo_b_retirer, False, False, 0)
+
+        # ── right: launch a phone ───────────────────────────────────────────
+        droite = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        b.pack_start(droite, True, True, 0)
+        droite.pack_start(titre("Lancer un telephone emule",
+                                "un firmware dans une instance : un telephone emule de plus a cote du banc (il ecoute l air "
+                                "du banc s il tourne), seul ou avec sa couche 2/3"), False, False, 0)
+        g = Gtk.Grid(column_spacing=8, row_spacing=6)
+        droite.pack_start(g, False, False, 0)
+        g.attach(champ("Telephone"), 0, 0, 1, 1)
         self.fw_modele = Gtk.ComboBoxText()
         self.fw_modele.set_tooltip_text("les dossiers de %s, et Magnetite (le vrai firmware TI du C139) s il est installe"
                                         % os.path.join(GSM_ROOT, "firmware", "board"))
         self.fw_modele.connect("changed", lambda *_: self._fw_modele_choisi())
-        l.pack_start(self.fw_modele, False, False, 0)
-        l.pack_start(Gtk.Label(label="Firmware"), False, False, 6)
+        self.fw_modele.set_hexpand(True)
+        g.attach(self.fw_modele, 1, 0, 1, 1)
+        g.attach(champ("Firmware"), 0, 1, 1, 1)
         self.fw_fichier = Gtk.ComboBoxText()
         self.fw_fichier.set_tooltip_text("les .elf du telephone choisi : application (variante)")
         self.fw_fichier.connect("changed", lambda *_: self._fw_fichier_choisi())
-        l.pack_start(self.fw_fichier, False, False, 0)
-        bt = Gtk.Button(label="Relire")
+        self.fw_fichier.set_hexpand(True)
+        g.attach(self.fw_fichier, 1, 1, 1, 1)
+        bt = Gtk.Button.new_from_icon_name("view-refresh-symbolic", Gtk.IconSize.BUTTON)
         bt.set_tooltip_text("relit les firmwares presents sur le disque et les telephones en marche")
         bt.connect("clicked", lambda *_: self.mo_ouvrir())
-        l.pack_end(bt, False, False, 0)
-        l = Gtk.Box(spacing=6)
-        b.pack_start(l, False, False, 0)
-        l.pack_start(Gtk.Label(label="Instance"), False, False, 0)
+        g.attach(bt, 2, 0, 1, 1)
+        g.attach(champ("Instance"), 0, 2, 1, 1)
         # EVERY INSTANCE, WITH WHAT RUNS THERE NOW: the list is rebuilt by _mo_tic when an instance
         # starts or stops (1 is the bench's own: shown, nothing is launched in it from here)
         self.mo_x = Gtk.ComboBoxText()
@@ -3036,8 +3099,10 @@ class Fenetre(Gtk.Window):
                                    "firmwares = plusieurs instances. La liste suit ce qui tourne dans chacune : prendre une "
                                    "instance libre (2 et 3 sont aussi celles du mobile du banc et du telephone du TS1 ; "
                                    "ce qui tourne dans l instance choisie est arrete d abord)")
-        l.pack_start(self.mo_x, False, False, 0)
-        l.pack_start(Gtk.Label(label="Programme"), False, False, 6)
+        g.attach(self.mo_x, 1, 2, 1, 1)
+        g.attach(champ("Programme"), 0, 3, 1, 1)
+        l = Gtk.Box(spacing=6)
+        g.attach(l, 1, 3, 1, 1)
         self.mo_app = Gtk.ComboBoxText()
         for i, t in self.MO_PROGRAMMES:
             self.mo_app.append(i, t)
@@ -3045,8 +3110,8 @@ class Fenetre(Gtk.Window):
         self._mo_app_genre = "layer1"
         self.mo_app.set_tooltip_text("la couche 2/3 posee sur un firmware layer1 (start.sh --ms-only X --<programme>) ; rssi, "
                                      "hello_world, menu, loader et Magnetite n en ont pas : « aucun », liste grisee. Elle se "
-                                     "change aussi de l onglet L23, en choisissant cette instance")
-        l.pack_start(self.mo_app, False, False, 0)
+                                     "change aussi de la page « Couche 2/3 », en choisissant cette instance")
+        l.pack_start(self.mo_app, True, True, 0)
         self.mo_voc = self._vocodeur_choix(l)       # these MS are QEMU chains
         self.mo_voc.set_tooltip_text("qui code la voix : la ROM du DSP emule ou gapk sur l hote. Mobile sur un layer1 : ROM par "
                                      "defaut. Magnetite : gapk par defaut (le codec ROM ne tient pas le temps reel dans le DSP "
@@ -3058,47 +3123,57 @@ class Fenetre(Gtk.Window):
         self.mo_voc.connect("changed", lambda *_: self._mo_voc_maj())
 
         l = Gtk.Box(spacing=6)
-        b.pack_start(l, False, False, 0)
+        droite.pack_start(l, False, False, 0)
         self.mo_b_x_lancer = Gtk.Button(label="Lancer")
+        self.mo_b_x_lancer.get_style_context().add_class("suggested-action")
         self.mo_b_x_lancer.set_tooltip_text("lance ce firmware dans l instance choisie, avec ce programme (ou seul) ; "
                                             "rien du banc n est relance")
         self.mo_b_x_lancer.connect("clicked", lambda *_: self.mo_lancer())
         l.pack_start(self.mo_b_x_lancer, False, False, 0)
-        self.mo_b_x_arreter = Gtk.Button(label="Arreter")
+        self.mo_b_x_arreter = Gtk.Button(label="Arreter l instance")
         self.mo_b_x_arreter.set_tooltip_text("arrete l instance choisie seulement ; le banc n est pas touche")
         self.mo_b_x_arreter.connect("clicked", lambda *_: self.mo_arreter())
         l.pack_start(self.mo_b_x_arreter, False, False, 0)
         # ANY MS, not only 2..5: the swap applies to the phone SHOWN below (the
         # bench's mobile, an added phone, a lone layer1) - else to the instance chosen here
-        self.mo_b_x_changer = Gtk.Button(label="Changer le programme du telephone affiche")
-        self.mo_b_x_changer.set_tooltip_text("remplace mobile / ccch_scan / ... (ou « aucun » : socket libre) sur le telephone affiche "
-                                             "ci-dessous (ou, sans telephone affiche, sur l instance choisie) sans arreter sa chaine")
-        self.mo_b_x_changer.connect("clicked", lambda *_: self._mo_commande(
-            ["changer", self._mo_cible(), (self.mo_app.get_active_id() or "mobile").replace("aucun", "aucune"),
-             self.mo_voc.get_active_id() or "rom"]))
-        l.pack_start(self.mo_b_x_changer, False, False, 0)
-        self.fw_etat = Gtk.Label(xalign=0)
-        l.pack_start(self.fw_etat, False, False, 6)
+        # [2026-12-04] no "Changer le programme" here any more: the layer 2/3 of a phone that runs
+        # is changed on the page « Couche 2/3 » (one place for it); here a phone is started and stopped
+        self.fw_etat = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
+        l.pack_start(self.fw_etat, True, True, 6)
         self.fw_note = Gtk.Label(xalign=0, wrap=True)
-        b.pack_start(self.fw_note, False, False, 0)
+        self.fw_note.get_style_context().add_class("osmo-page-resume")
+        droite.pack_start(self.fw_note, False, False, 0)
         self.mg_b_installer2 = Gtk.Button(label="Installer FreeCalypso Magnetite (le vrai firmware du C139)")
         self.mg_b_installer2.set_tooltip_text("addition.sh --magnetite : Wine, compilateur TI, compilation ; long, une seule fois. "
                                               "Il apparait ensuite dans la liste des telephones.")
         self.mg_b_installer2.set_halign(Gtk.Align.START)
         self.mg_b_installer2.set_no_show_all(True)
         self.mg_b_installer2.connect("clicked", lambda *_: self.mg_installer())
-        b.pack_start(self.mg_b_installer2, False, False, 0)
+        droite.pack_start(self.mg_b_installer2, False, False, 0)
 
-        b.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 4)
+        # ── right: the phones added on the cell of the bench ────────────────
+        droite.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 4)
         l = Gtk.Box(spacing=6)
-        b.pack_start(l, False, False, 0)
-        l.pack_start(Gtk.Label(label="Telephone affiche"), False, False, 0)
-        self.mo_qui = Gtk.ComboBoxText()
-        self.mo_qui.connect("changed", lambda *_: self.mo_afficher())
-        l.pack_start(self.mo_qui, False, False, 0)
-        self.mo_skin = self._skin_choix(l, self.mo_afficher)
+        droite.pack_start(l, False, False, 0)
+        l.pack_start(titre("Sur la cellule du banc", "un telephone de plus sur le reseau, comme en allumer un : sa carte SIM, "
+                           "son numero, il s inscrit sur la cellule du banc"), False, False, 0)
+        self.mo_b_ajouter = Gtk.Button(label="Ajouter un telephone")
+        self.mo_b_ajouter.set_tooltip_text("osmo-ms-ajouter.sh ajouter : le banc doit tourner (la cellule est sa radio). "
+                                           "Il prend le firmware choisi ci-dessous si c est un layer1, sinon celui du banc")
+        self.mo_b_ajouter.connect("clicked", lambda *_: self.mo_ajouter())
+        l.pack_start(self.mo_b_ajouter, False, False, 6)
+        self.mo_b_tous = Gtk.Button(label="Eteindre les telephones ajoutes")
+        self.mo_b_tous.connect("clicked", lambda *_: self._mo_commande(["retirer", "tous"]))
+        l.pack_start(self.mo_b_tous, False, False, 0)
+        self.mo_etat = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
+        l.pack_start(self.mo_etat, True, True, 6)
+
+        # ── right: the log of the phone shown ───────────────────────────────
+        droite.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 4)
+        l = Gtk.Box(spacing=6)
+        droite.pack_start(l, False, False, 0)
         # WHICH LOG next to the phone (the photo and its live screen stay in both cases)
-        l.pack_start(Gtk.Label(label="Journal"), False, False, 6)
+        l.pack_start(titre("Journal", "le journal du telephone affiche a gauche"), False, False, 0)
         self.mo_journal = Gtk.ComboBoxText()
         self.mo_journal.append("osmocon", "osmocon (le firmware)")
         self.mo_journal.append("l23", "couche 2/3 (mobile.log)")
@@ -3109,19 +3184,12 @@ class Fenetre(Gtk.Window):
                                          "(c54x_exe). Le telephone reste affiche dans tous les cas")
         self._mo_journal_vu = [("osmocon", "osmocon (le firmware)"), ("l23", "couche 2/3 (mobile.log)")]
         self._mo_journal_h = self.mo_journal.connect("changed", lambda *_: self._mo_journal_choisi())
-        l.pack_start(self.mo_journal, False, False, 0)
-
-        deux = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
-        b.pack_start(deux, True, True, 0)
-        self.mo_cadre = Gtk.ScrolledWindow()
-        self.mo_cadre.set_size_request(380, 300)
-        deux.pack1(self.mo_cadre, False, False)
-        droite = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        self.mo_log_titre = Gtk.Label(xalign=0)
-        droite.pack_start(self.mo_log_titre, False, False, 0)
+        l.pack_start(self.mo_journal, False, False, 6)
+        self.mo_log_titre = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.MIDDLE)
+        self.mo_log_titre.get_style_context().add_class("osmo-page-resume")
+        l.pack_start(self.mo_log_titre, True, True, 0)
         self.mo_log, sw = self._texte(200, sombre=True)
         droite.pack_start(sw, True, True, 0)
-        deux.pack2(droite, True, True)
         self.mo_log_vu = None
         self._mo_x_remplir()
 
@@ -3270,7 +3338,6 @@ class Fenetre(Gtk.Window):
         self.mo_b_x_lancer.set_sensitive(ici and bool(c and c[2]))
         self.mo_b_x_arreter.set_sensitive(ici)
         # the program swap is for a layer1: « ms-magnetite » is not a program one can put over it
-        self.mo_b_x_changer.set_sensitive(not self.mo_occupe and (self.mo_app.get_active_id() or "") != "ms-magnetite")
         self.mg_b_installer2.set_sensitive(not self.mo_occupe)
 
     def _mo_cible(self):
@@ -3301,7 +3368,7 @@ class Fenetre(Gtk.Window):
         self.mo_cadre.show_all()
         if not prise.get_realized():
             prise.realize()
-        argv = ["/usr/bin/python3", C123_GTK, "--plug", str(prise.get_id()), "--hauteur", "520"]
+        argv = ["/usr/bin/python3", C123_GTK, "--plug", str(prise.get_id()), "--hauteur", "500"]
         env = dict(os.environ)
         if q == "mg":
             argv += ["--modele", "c139"]
@@ -3380,7 +3447,7 @@ class Fenetre(Gtk.Window):
                 self.mo_log_chemin = d + "/rvinterf.log"
                 genre = "couche 2/3 dans le firmware Magnetite (traces rvinterf)"
                 self.mo_log_absent = ("Magnetite : la couche 2/3 est dans le firmware, ses traces sont decodees par rvinterf,\n"
-                                      "qui n est pas installe ici (/opt/GSM/fc-host-tools ; « Demarrage Magnetite » le compile).\n"
+                                      "qui n est pas installe ici (/opt/GSM/fc-host-tools ; « Demarrer le banc pour Magnetite » le compile).\n"
                                       "Le journal du firmware : « osmocon (le firmware) ».\n")
             elif m and m[0] == "seul":
                 self.mo_log_absent = ("Firmware seul (%s %s) : pas de couche 2/3 sur cette instance.\n"
@@ -3725,7 +3792,7 @@ class Fenetre(Gtk.Window):
         co.set_expand(True)
         co.set_resizable(True)
         vue.append_column(co)
-        re_ = Gtk.CellRendererText(family="Ubuntu Mono", foreground="#0550ae")
+        re_ = Gtk.CellRendererText(family="Ubuntu Mono", foreground="#6cb0ff")
         re_.connect("edited", self._kc_edite)
         cv = Gtk.TreeViewColumn("valeur", re_, text=1, editable=5, cell_background=8)
         cv.set_resizable(True)
@@ -3852,8 +3919,8 @@ class Fenetre(Gtk.Window):
         e = GLib.markup_escape_text
         if not m:
             return e(texte)
-        return ('<b>%s</b>   <span foreground="#57606a">defaut</span> '
-                '<tt><span background="#eef1f5" foreground="#24292f"> %s </span></tt>   '
+        return ('<b>%s</b>   <span foreground="#8b94a5">defaut</span> '
+                '<tt><span background="#2b303b" foreground="#e6e9ef"> %s </span></tt>   '
                 '<span size="small" foreground="#8c959f">%s</span>' % (e(m.group(1)), e(m.group(2)), e(m.group(3))))
 
     def _kc_ligne(self, parent, node, kl):
@@ -3862,10 +3929,10 @@ class Fenetre(Gtk.Window):
         self.kc_noeuds.append(node)
         p = self._kc_prompt(node.prompt[0])
         if it == kl.MENU:
-            row = ['<span size="large"><b>%s</b></span>' % p, "", False, False, False, False, idx, "", "#dde5ee"]
+            row = ['<span size="large"><b>%s</b></span>' % p, "", False, False, False, False, idx, "", "#2b303b"]
         elif it == kl.COMMENT:
-            row = ['<span foreground="#57606a" size="small"><b>%s</b></span>' % GLib.markup_escape_text(
-                node.prompt[0].upper()), "", False, False, False, False, idx, "", "#f3f5f8"]
+            row = ['<span foreground="#8b94a5" size="small"><b>%s</b></span>' % GLib.markup_escape_text(
+                node.prompt[0].upper()), "", False, False, False, False, idx, "", "#20242c"]
         elif isinstance(it, kl.Choice):
             sel = it.selection
             # the value of a choice: the TEXT of the option taken, not its symbol
@@ -4286,7 +4353,7 @@ class Fenetre(Gtk.Window):
         src = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
         c["sortie"].get_buffer().set_text("")
         c["sortie"].show()
-        c["statut"].set_markup('<span foreground="#9a6700">● en cours</span>')
+        c["statut"].set_markup('<span foreground="%s">● en cours</span>' % style.JAUNE)
         c["num"].set_text("[*]")
         self._nb_classe(k, "nb-encours")
         self.nb_etat.set_text("cellule %d / %d" % (k + 1, len(self.nb_cellules)))
@@ -4331,7 +4398,7 @@ class Fenetre(Gtk.Window):
     def _nb_fin(self, k, rc):
         if k < len(self.nb_cellules):
             self.nb_cellules[k]["statut"].set_markup('<span foreground="%s">● %s</span>' % (
-                ("#1a7f37", "ok") if rc == 0 else ("#cf222e", "code %d" % rc)))
+                (style.VERT, "ok") if rc == 0 else (style.ROUGE, "code %d" % rc)))
             self.nb_compteur += 1
             self.nb_cellules[k]["num"].set_text("[%d]" % self.nb_compteur)
             self._nb_classe(k, "nb-ok" if rc == 0 else "nb-ko")
@@ -4404,11 +4471,11 @@ class Fenetre(Gtk.Window):
                                      top_margin=10, cursor_visible=False)
         md_tags(self.wiki_vue.get_buffer())
         css = Gtk.CssProvider()
-        css.load_from_data(b""".md-table { border: 1px solid #c9d1d9; margin: 6px 0 10px 0; }
-.md-tete { background-color: #e6ebf1; border: 1px solid #c9d1d9; }
-.md-pair { background-color: #f6f8fa; border: 1px solid #d8dee4; }
-.md-impair { background-color: #ffffff; border: 1px solid #d8dee4; }
-.md-tete label, .md-pair label, .md-impair label { color: #1f2328; }""")
+        css.load_from_data(b""".md-table { border: 1px solid #343a46; margin: 6px 0 10px 0; }
+.md-tete { background-color: #2b303b; border: 1px solid #343a46; }
+.md-pair { background-color: #20242c; border: 1px solid #343a46; }
+.md-impair { background-color: #1a1d23; border: 1px solid #343a46; }
+.md-tete label, .md-pair label, .md-impair label { color: #d7dce5; }""")
         from gi.repository import Gdk
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css,
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
@@ -4862,7 +4929,7 @@ class Fenetre(Gtk.Window):
         self.tel_demarrage.hide()
         self.tel_heure.set_text("noeud %s - releve a %s" % (e.get("noeud") or "?", time.strftime("%H:%M:%S")))
         lignes = [[c["num"], c["pseudo"],
-                   '<span foreground="%s">●</span>' % ("#3fb950" if c["en_ligne"] else "#6e7681"),
+                   '<span foreground="%s">●</span>' % (style.VERT if c["en_ligne"] else style.GRIS),
                    c["sortie"]] for c in e.get("comptes", [])]
         if lignes != [list(r) for r in self.tel_store]:      # unchanged: the selection stays
             self.tel_store.clear()
@@ -5036,13 +5103,25 @@ class Fenetre(Gtk.Window):
 
     def _choix_sens(self):
         b = Gtk.Box(spacing=0)
-        r1 = Gtk.RadioButton.new_with_label(None, "descendant")
-        r2 = Gtk.RadioButton.new_with_label_from_widget(r1, "montant")
+        b.get_style_context().add_class("linked")
+        r1 = Gtk.RadioButton.new_with_label(None, "Descendant")
+        r2 = Gtk.RadioButton.new_with_label_from_widget(r1, "Montant")
+        r1.set_tooltip_text("ce que la BTS emet vers le mobile (DL)")
+        r2.set_tooltip_text("ce que le mobile emet vers la BTS (UL)")
+        for r in (r1, r2):
+            r.set_mode(False)               # drawn as two linked buttons, one pressed
+            b.pack_start(r, False, False, 0)
         r1.connect("toggled", lambda r: r.get_active() and self._sens("DL"))
         r2.connect("toggled", lambda r: r.get_active() and self._sens("UL"))
-        b.pack_start(r1, False, False, 0)
-        b.pack_start(r2, False, False, 0)
         return b
+
+    def _reglages_dire(self):
+        """The settings button says what the next start will take."""
+        a5 = self.c_a5.get_active()
+        self.l_reglages.set_text("%s · %s · %s" % (
+            {"magnetite": "Magnetite"}.get(self.c_ms.get_active_id(), "osmocom"),
+            {"gapk": "gapk"}.get(self.c_voc.get_active_id(), "ROM"),
+            self.A5_NOMS[a5].replace(" (en clair)", "") if a5 >= 0 else "A5/?"))
 
     def _sens(self, s):
         self.sens = s
@@ -5088,7 +5167,8 @@ class Fenetre(Gtk.Window):
     # (osmo-bsc config + VTY), started here when nobody runs it.
     def _ts_bande(self):
         b = Gtk.Box(spacing=4)
-        b.set_border_width(3)
+        b.get_style_context().add_class("osmo-pied")
+        b.set_tooltip_text("les 8 timeslots de la cellule : son canal, allume quand il porte quelque chose")
         self.ts_cases = []
         for n in range(8):
             l = Gtk.Label()
@@ -5125,11 +5205,12 @@ class Fenetre(Gtk.Window):
         for n, l in enumerate(self.ts_cases):
             t = ts.get(n)
             if t is None:
-                l.set_markup('<span background="#1b2233" foreground="#5a6478" font_family="monospace"> TS%d  -  </span>' % n)
+                l.set_markup('<span background="%s" foreground="%s" font_family="monospace"> TS%d  -  </span>' % (
+                    style.FOND_CASE, style.ENCRE_ETEINTE, n))
                 continue
             typ = str(t.get("type", "?"))
             allume = bool(t.get("active")) and (bool(t.get("voice")) or not typ.startswith("TCH"))
-            fond, encre = ("#ff8c1a" if self.ts_phase else "#b35a00", "#000000") if allume else ("#1b2233", "#9aa7b8")
+            fond, encre = ("#ff8c1a" if self.ts_phase else "#b35a00", "#000000") if allume else (style.FOND_CASE, style.ENCRE_DOUCE)
             l.set_markup('<span background="%s" foreground="%s" font_family="monospace"> TS%d %s </span>' % (
                 fond, encre, n, GLib.markup_escape_text(typ)))
         if ts:
@@ -5173,15 +5254,11 @@ class Fenetre(Gtk.Window):
         self.etat_l.set_margin_start(12)
         self.etat_l.set_margin_top(8)
         self.etat_l.set_margin_bottom(8)
-        # [2026-12-03] the colours of this page are conky's, made for a DARK background:
-        # on the light theme they were unreadable. The page carries its own dark sheet.
+        # the colours of this page are conky's, made for a DARK background: the page is an
+        # instrument surface, as the logs and the plots (osmo_gtk_style.py)
         fond = Gtk.EventBox()
-        fond.set_name("etat-fond")
+        fond.get_style_context().add_class("osmo-instrument")
         fond.add(self.etat_l)
-        css = Gtk.CssProvider()
-        css.load_from_data(b"#etat-fond { background-color: #0f1720; } #etat-fond label { color: #dfe6ee; }"
-                           b" #etat-fond label selection { background-color: #2f5d8a; color: #ffffff; }")
-        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         sw.add(fond)
         return sw
 
@@ -5579,17 +5656,17 @@ class Fenetre(Gtk.Window):
 def main():
     ap = argparse.ArgumentParser(description="constellation : le banc (demarrage, air I/Q, coeur, mobile L23, installation)")
     ap.add_argument("--demo", action="store_true", help="rafales aleatoires, sans la chaine")
-    ap.add_argument("--onglet", help="onglet ouvert : Air, Core, L23, Journaux, Kconfig, Tests, Trames, FFT, Puces, Mobile, Reseau, Telephones, Trunk SIP, Notebooks, Wiki, Infos, Installation, Etat, Console web, Network Monitor")
+    ap.add_argument("--onglet", help="page ouverte, par son identifiant (Air, Core, L23, Journaux, Kconfig, Tests, Trames, FFT, Puces, Mobile, Reseau, "
+                    "Telephones, Trunk SIP, Notebooks, Wiki, Infos, Installation, Etat, Network Monitor) ou par le nom affiche")
     a = ap.parse_args()
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     GLib.set_prgname("osmo-ms-pont.py")
     f = Fenetre(a.demo)
     if a.onglet:
-        for i in range(f.onglets.get_n_pages()):
-            # "Firmware" is the Mobile tab now (the two were merged)
-            if f.onglets.get_tab_label_text(f.onglets.get_nth_page(i)).lower() == a.onglet.lower().replace("firmware", "mobile"):
-                f.onglets.get_nth_page(i).show()        # a hidden page cannot become the current one
-                f.onglets.set_current_page(i)
+        # the identifier of the page or the name it shows; "Firmware" is the page Mobile (merged)
+        i = f.onglets.trouver(a.onglet.lower().replace("firmware", "mobile"))
+        if i >= 0:
+            f.onglets.set_current_page(i)
     Gtk.main()
 
 

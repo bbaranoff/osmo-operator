@@ -6,7 +6,7 @@
 # "encryption a5 ..." line of osmo-msc.cfg and osmo-bsc.cfg (read at the next start without --regen)
 # and, when the MSC and the BSC are running, applies it at once through their VTY - no restart.
 #
-# Used by the console (tools/osmo-ms-pont.py, list "Chiffrement" next to "Demarrage complet").
+# Used by the console (tools/osmo-ms-pont.py, list "Chiffrement" of the settings button, next to "Demarrer le banc").
 # A5/0 is what the TI firmware (Magnetite) needs for a call: see doc/magnetite.md.
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"

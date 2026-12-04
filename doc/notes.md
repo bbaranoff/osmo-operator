@@ -106,8 +106,12 @@ Un confort, pas une barrière, tant que GRUB n'est pas verrouillé.
 ### 1.6 osmo-gtk
 
 ```
- barre du haut : [Demarrage complet] [Arreter = TOUT] [Chaine seule] [Arreter la chaine]
- onglets : Air · Core · L23 · Journaux · Kconfig · Tests · Firmware · Mobile · Reseau · Telephones · ...
+ barre du banc : [Demarrer le banc] [Arreter = TOUT] [reglages du prochain demarrage : telephone · vocodeur · A5 ;
+                 autres demarrages : pour Magnetite, chaine seule, arreter la chaine seule] · etat de la chaine · root
+ pages (colonne de gauche) : Radio (Air, Spectres, Trames) · Reseau (Coeur de reseau, WAN et LoRa, Trunk SIP) ·
+   Mobiles emules (Telephones emules, Couche 2/3, Puces) · Vrais telephones (Invitations et comptes, Network Monitor) ·
+   Banc (Vue d ensemble, Machine et services, Journaux) · Construire (Configuration, Installation, Tests) · Documentation
+   --onglet garde les identifiants : Air, Core, L23, Mobile, Reseau, Telephones, Etat, Infos, Kconfig...
    Firmware : modele + firmware (lus dans /opt/GSM/firmware/board), instance 4 ; Magnetite (installer si absent)
    Mobile   : « Ajouter un telephone » ; a gauche le C123 / C139 avec son ecran, a droite osmocon
    Reseau   : encart WAN (adresse, port, cles, invitation), encart LoRa (noeud, port serie)

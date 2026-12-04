@@ -4,7 +4,7 @@
 #
 # The TI firmware (FreeCalypso Magnetite, C139) only gets a call with its voice when every
 # condition below holds; this script checks them, sets the ones it can, and only then starts
-# the bench (launch.sh --service). Button « Demarrage Magnetite » of osmo-gtk.
+# the bench (launch.sh --service). Button « Demarrer le banc pour Magnetite » of osmo-gtk (settings button of the top bar).
 #
 #   1. the flash image         $MAGNETITE_FLASH (/opt/GSM/firmware/magnetite/c139-flash.img)   required
 #   2. libgsm.so.1             the bridge codes the voice with it (pont/voix_hote.py)           required
