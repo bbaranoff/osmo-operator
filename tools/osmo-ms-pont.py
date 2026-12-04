@@ -2704,13 +2704,22 @@ class Fenetre(Gtk.Window):
 
     def _fw_fichier_choisi(self):
         c = self._fw_choisi()
-        # the layer 2/3 only goes over a layer1 (the others speak no L1CTL): « aucun » for them
-        l1 = bool(c) and self._fw_app(c) == "layer1"
-        if not l1:
-            self.mo_app.set_active_id("aucun")
-        elif not self.mo_app.get_sensitive():
-            self.mo_app.set_active_id("mobile")
-        self.mo_app.set_sensitive(l1)
+        # THE PROGRAM LIST FOLLOWS THE KIND OF FIRMWARE (rebuilt when the kind changes, the choice
+        # kept within a kind): a layer1 takes a layer-2/3 program; Magnetite is « ms-magnetite »
+        # (where the others say « mobile »: its stack is in the firmware, start.sh --ms-only X
+        # --ms-magnetite); the others speak no L1CTL: « aucun ».
+        genre = self._mo_genre()
+        if genre != getattr(self, "_mo_app_genre", None):
+            self._mo_app_genre = genre
+            self.mo_app.remove_all()
+            for i, t in {"layer1": self.MO_PROGRAMMES,
+                         "magnetite": (("ms-magnetite", "ms-magnetite (le telephone complet, pile dans le firmware)"),),
+                         }.get(genre, (("aucun", "aucun (le firmware seul)"),)):
+                self.mo_app.append(i, t)
+            self.mo_app.set_active(0)
+            if genre == "magnetite" and "2" in [i for i, _t in (self._mo_x_vu or [])]:
+                self.mo_x.set_active_id("2")    # where start.sh --ms-magnetite puts it
+        self.mo_app.set_sensitive(genre == "layer1")
         self._mo_pret = False
         if c is None:
             self.fw_note.set_text("")
@@ -2748,7 +2757,8 @@ class Fenetre(Gtk.Window):
         if getattr(self, "_mo_pret", False):
             voc = {"rom": "ROM du DSP", "gapk": "gapk (hote)"}.get(self.mo_voc.get_active_id() or "rom")
             if genre == "magnetite":
-                quoi = "Magnetite seul (pile et interface dans le firmware), vocodeur %s" % voc
+                quoi = "Magnetite (start.sh --ms-only %s --ms-magnetite %s), vocodeur %s" % (
+                    self.mo_x.get_active_id() or "2", "--gapk" if self.mo_voc.get_active_id() == "gapk" else "--vocoder-rom", voc)
             elif genre == "layer1" and app == "mobile":
                 quoi = "le layer1 puis mobile dessus, vocodeur %s" % voc
             elif genre == "layer1" and app != "aucun":
@@ -2854,11 +2864,14 @@ class Fenetre(Gtk.Window):
         if c is None or not c[2] or not x.isdigit() or x == "1":
             return
         app = self.mo_app.get_active_id() or "mobile"
-        if app == "aucun" or self._fw_app(c) != "layer1":
-            env = {"OSMO_FW_INSTANCE": x}
-            if self._fw_app(c) == "magnetite":
-                env["OSMO_FW_VOCODEUR"] = self.mo_voc.get_active_id() or "gapk"
-            self._mo_commande(["start", c[0], c[1]], script=FW_SEUL, env=env, voulu=x)
+        if self._fw_app(c) == "magnetite":
+            # as the bench does it: start.sh --ms-only X --ms-magnetite --gapk | --vocoder-rom
+            self._mo_commande(["--ms-only", x, "--ms-magnetite",
+                               "--gapk" if (self.mo_voc.get_active_id() or "gapk") == "gapk" else "--vocoder-rom"],
+                              script=os.path.join(REPO, "start.sh"),
+                              env={"MAGNETITE_FLASH": os.path.join(GSM_ROOT, "firmware", "magnetite", c[1])}, voulu=x)
+        elif app == "aucun" or self._fw_app(c) != "layer1":
+            self._mo_commande(["start", c[0], c[1]], script=FW_SEUL, env={"OSMO_FW_INSTANCE": x}, voulu=x)
         else:
             self._mo_commande(["lancer", x, app, "qemu", self.mo_voc.get_active_id() or "rom", "%s/%s" % (c[0], c[1])])
 
@@ -2906,6 +2919,10 @@ class Fenetre(Gtk.Window):
     # tools/osmo-c123-gtk.py --plug, embedded here (Gtk.Socket), in the skin of its board; next to
     # it the output of the running command, then the osmocon log of that instance (the serial
     # console put back into text for a lone firmware, the rvinterf traces for Magnetite).
+    MO_PROGRAMMES = (("mobile", "mobile (un telephone complet)"), ("ccch_scan", "ccch_scan (ecoute du CCCH)"),
+                     ("bcch_scan", "bcch_scan (lecture du BCCH)"), ("cell_log", "cell_log (journal des cellules)"),
+                     ("aucun", "aucun (le firmware seul)"))
+
     def _onglet_mobile(self):
         b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         b.set_border_width(6)
@@ -2970,11 +2987,10 @@ class Fenetre(Gtk.Window):
         l.pack_start(self.mo_x, False, False, 0)
         l.pack_start(Gtk.Label(label="Programme"), False, False, 6)
         self.mo_app = Gtk.ComboBoxText()
-        for i, t in (("mobile", "mobile (un telephone complet)"), ("ccch_scan", "ccch_scan (ecoute du CCCH)"),
-                     ("bcch_scan", "bcch_scan (lecture du BCCH)"), ("cell_log", "cell_log (journal des cellules)"),
-                     ("aucun", "aucun (le firmware seul)")):
+        for i, t in self.MO_PROGRAMMES:
             self.mo_app.append(i, t)
         self.mo_app.set_active_id("mobile")
+        self._mo_app_genre = "layer1"
         self.mo_app.set_tooltip_text("la couche 2/3 posee sur un firmware layer1 (start.sh --ms-only X --<programme>) ; rssi, "
                                      "hello_world, menu, loader et Magnetite n en ont pas : « aucun », liste grisee. Elle se "
                                      "change aussi de l onglet L23, en choisissant cette instance")
@@ -3197,7 +3213,8 @@ class Fenetre(Gtk.Window):
         ici = not self.mo_occupe and x.isdigit() and x != "1"      # 1 is the bench's own
         self.mo_b_x_lancer.set_sensitive(ici and bool(c and c[2]))
         self.mo_b_x_arreter.set_sensitive(ici)
-        self.mo_b_x_changer.set_sensitive(not self.mo_occupe)
+        # the program swap is for a layer1: « ms-magnetite » is not a program one can put over it
+        self.mo_b_x_changer.set_sensitive(not self.mo_occupe and (self.mo_app.get_active_id() or "") != "ms-magnetite")
         self.mg_b_installer2.set_sensitive(not self.mo_occupe)
 
     def _mo_cible(self):

@@ -61,7 +61,7 @@ cd "$HERE"
 #                  options first, the rest of the command line after them.
 # Found anywhere on the line (osmo-banc.service: start.sh --no-attach
 # $OSMO_BANC_ARGS); moved to the front, the other arguments kept in order.
-# --ms-only X [--mobile | --ccch_scan | --bcch_scan | --cell_log]
+# --ms-only X [--mobile | --ccch_scan | --bcch_scan | --cell_log | --ms-magnetite]
 #             [--qemu | --faketrx | --virtphy] [--stop]
 # the layer 1 under that MS: the emulated Calypso (default), a slot of the
 # side-car fake_trx, or virtphy on the virtual cell.
@@ -69,11 +69,18 @@ cd "$HERE"
 # socket /tmp/osmocom_l2_X, on the BTS and the ARFCN of the bench already
 # running; --mobile (default) or a listener takes that socket. Nothing of the
 # bench is restarted, and --stop only stops that MS (tools/osmo-ms-ajouter.sh).
-_mso=""; _msapp=mobile; _msstop=0; _prev=""; _msl1=qemu
+# [2026-12-04] --ms-only X --ms-magnetite [--gapk | --vocoder-rom]: MS X is the TI firmware
+# (FreeCalypso Magnetite, stack and interface in the firmware: no layer 2/3 program), on the
+# bench already running - tools/osmo-firmware-seul.sh start magnetite, instance X. --gapk (the
+# default here): the host codes the voice, the DSP only does the channel; --vocoder-rom: the
+# DSP ROM. MAGNETITE_FLASH=<image> for another image of $GSM_ROOT/firmware/magnetite.
+_mso=""; _msapp=mobile; _msstop=0; _prev=""; _msl1=qemu; _msvoc=gapk
 for _a in "$@"; do
     case "$_a" in
         --ms-only=*) _mso="${_a#*=}" ;;
-        --mobile|--ccch_scan|--bcch_scan|--cell_log) _msapp="${_a#--}" ;;
+        --mobile|--ccch_scan|--bcch_scan|--cell_log|--ms-magnetite) _msapp="${_a#--}" ;;
+        --gapk|--vocodeur-hote) _msvoc=gapk ;;
+        --vocoder-rom|--vocodeur-rom) _msvoc=rom ;;
         --qemu|--faketrx|--virtphy) _msl1="${_a#--}" ;;
         --stop) _msstop=1 ;;
     esac
@@ -84,10 +91,21 @@ if [ "$_prev" = --ms-only ] && [ -z "$_mso" ]; then
     echo "[start.sh] --ms-only X : X de 2 a 5 (ex. : start.sh --ms-only 3 --ccch_scan)" >&2; exit 2
 fi
 if [ -n "$_mso" ]; then
-    if [ "$_msstop" = 1 ]; then exec bash "$HERE/tools/osmo-ms-ajouter.sh" arreter "$_mso"; fi
+    if [ "$_msstop" = 1 ]; then
+        # a lone firmware (Magnetite, rssi...) is stopped by the script that started it
+        if [ -e "/tmp/c54x-pont$_mso/firmware-seul" ]; then
+            exec env OSMO_FW_INSTANCE="$_mso" bash "$HERE/tools/osmo-firmware-seul.sh" stop
+        fi
+        exec bash "$HERE/tools/osmo-ms-ajouter.sh" arreter "$_mso"
+    fi
+    if [ "$_msapp" = ms-magnetite ]; then
+        _img="$(basename "${MAGNETITE_FLASH:-c139-flash.img}")"
+        echo "[start.sh] --ms-only $_mso --ms-magnetite : Magnetite ($_img) en instance $_mso, vocodeur $_msvoc"
+        exec env OSMO_FW_INSTANCE="$_mso" OSMO_FW_VOCODEUR="$_msvoc" bash "$HERE/tools/osmo-firmware-seul.sh" start magnetite "$_img"
+    fi
     exec bash "$HERE/tools/osmo-ms-ajouter.sh" lancer "$_mso" "$_msapp" "$_msl1"
 fi
-unset _mso _msapp _msstop _prev _msl1
+unset _mso _msapp _msstop _prev _msl1 _msvoc
 _pre=(); _cfgarg=""
 for _a in "$@"; do
     case "$_a" in --configure|--config|--config=*) [ -z "$_cfgarg" ] && _cfgarg="$_a" || _pre+=("$_a") ;; *) _pre+=("$_a") ;; esac

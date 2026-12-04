@@ -4,9 +4,9 @@
 # The schematic of a Calypso phone (Motorola C123: antenna switch, PA, TRF6151 "Rita",
 # TWL3025 "Iota", Calypso = ARM7TDMI + DSP C54x + their peripherals, flash, screen, keypad,
 # SIM), drawn from the documentation and from what qosmo / c54x_exe model. Each chip shows
-# its registers; when a register of the RUNNING bench changes, electrons leave the chip
-# that produced the value, follow the wires and enter the register, which takes its new
-# value when they arrive.
+# its registers. A train of pulses on a wire is a REAL access of the firmware, read in the
+# bus journal of QEMU (/dev/shm/calypso_bus); without the journal no train is drawn. The
+# register values are polled: they are shown in their own colour (POLLING), never as a train.
 #
 # What is read (nothing is written, nothing with a side effect):
 #   /dev/shm/calypso_api_ram     the API RAM shared by the ARM and the DSP (pages W, R, NDB)
@@ -36,17 +36,8 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
 LARGEUR, HAUTEUR = 1900, 940
+POLLING = (0.78, 0.62, 1.0)   # colour of what comes from polling the registers (never a train)
 PAS_BIT, AMP_BIT = 7.0, 7.0   # a bit on a wire: its length and the height of the high level, in pixels
-
-
-def bits_de(x):
-    """The bits of a register value as they travel, most significant first (8 to 32 of them)."""
-    try:
-        v = int(x)
-    except (TypeError, ValueError):
-        v = hash(str(x))
-    n = min(32, max(8, 8 * ((max(1, (v & 0xFFFFFFFF).bit_length()) + 7) // 8)))
-    return [(v >> k) & 1 for k in range(n - 1, -1, -1)]
 
 
 def sur_chemin(pts, s):
@@ -779,7 +770,6 @@ class Schema(Gtk.DrawingArea):
         self.sources, self.choisi = sources, choisi
         self.vitesse, self.pause = 1.0, False
         self.montre, self.eclat, self.attendu = {}, {}, {}     # key -> shown value / flash / value on its way
-        self.electrons = []                     # [key, head distance, total, points, colour, bits, arrived]
         self.activite = {}                                      # wire -> glow
         self.pos = {}                                           # key -> (x, y, w) of its row
         self.selection = None
@@ -800,21 +790,6 @@ class Schema(Gtk.DrawingArea):
         self.t = time.time()
         GLib.timeout_add(33, self._tic)
 
-    # ── the path of the electrons of a register ─────────────────────────────
-    def _chemin(self, cle, fils):
-        pts = []
-        for f, sens in fils:
-            p = FILS[f][0] if sens > 0 else FILS[f][0][::-1]
-            pts += p
-        x, y, w = self.pos[cle]
-        ax = pts[-1][0]
-        cote = x if abs(ax - x) < abs(ax - (x + w)) else x + w
-        if pts[-1][1] != y + 8:
-            pts.append((pts[-1][0], y + 8))     # square corners only: a slanted hop draws the bits as stairs
-        pts.append((cote, y + 8))               # into the register, by the nearest side
-        pts.append((x + w / 2, y + 8))
-        return pts
-
     def _tic(self):
         if not self.get_mapped():
             self.t = time.time()
@@ -828,22 +803,11 @@ class Schema(Gtk.DrawingArea):
             x = v.get(cle)
             if x is None or x == self.attendu.get(cle, self.montre.get(cle)):
                 continue
-            if not fils or cle not in self.montre or self.bus.present:  # no wire, first value, or real messages
-                self.montre[cle] = x
-                self.eclat[cle] = 1.0 if cle in self.attendu or fils else 0.6
-                self.attendu[cle] = x
-                continue
-            en_vol = any(e[0] == cle for e in self.electrons)
-            self.attendu[cle] = x
-            if not en_vol:
-                pts = self._chemin(cle, fils)
-                total = sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
-                col = FILS[fils[-1][0]][2]
-                # [2026-12-03] ONE TRAIN OF PULSES PER VALUE, not dots: the bits of the value that
-                # travels, most significant first, as the square wave a probe would show on the wire
-                self.electrons.append([cle, 0.0, total, pts, col, bits_de(x), False])
-                for f, _s in fils:
-                    self.activite[f] = 1.0
+            # [2026-12-04] A POLLED VALUE IS ONLY A VALUE: the register takes it (in the polling
+            # colour, see POLLING), and nothing travels on the wires. A train is a real access of
+            # the bus journal or it is not drawn - no fallback, no simulated train.
+            self.montre[cle] = self.attendu[cle] = x
+            self.eclat[cle] = 1.0
         # THE REAL MESSAGES (bus ring): on each path, the newest access not yet shown leaves when
         # the path is free - the ARM makes 30 000 accesses a second, the eye follows a few
         if self.bus.present and not self.gel:
@@ -863,18 +827,6 @@ class Schema(Gtk.DrawingArea):
         self.vols = suite
         for k in list(self.eclat_puce):
             self.eclat_puce[k] = max(0.0, self.eclat_puce[k] - dt * 2.5)
-        reste = []
-        for e in self.electrons:
-            e[1] += VITESSE * self.vitesse * dt
-            if e[1] >= e[2] and not e[6]:
-                cle = e[0]
-                e[6] = True
-                if self.montre.get(cle) != self.attendu.get(cle):
-                    self.montre[cle] = self.attendu[cle]        # the first bit is in: the register takes its value
-                self.eclat[cle] = 1.0
-            if e[1] - len(e[5]) * PAS_BIT < e[2]:               # until the last bit has entered
-                reste.append(e)
-        self.electrons = reste
         for d in (self.eclat, self.activite):
             for k in list(d):
                 d[k] = max(0.0, d[k] - dt * 1.6)
@@ -1023,9 +975,9 @@ class Schema(Gtk.DrawingArea):
             e = self.eclat.get(cle, 0.0)
             v = self.montre.get(cle)
             cr.rectangle(x, y, w, 17)
-            cr.set_source_rgb(0.03 + 0.5 * e, 0.04 + 0.45 * e, 0.05 + 0.1 * e)
+            cr.set_source_rgb(0.03 + 0.3 * e, 0.04 + 0.2 * e, 0.05 + 0.4 * e)
             cr.fill_preserve()
-            cr.set_source_rgb(0.25 + 0.7 * e, 0.3 + 0.6 * e, 0.34)
+            cr.set_source_rgb(0.25 + 0.5 * e, 0.3 + 0.3 * e, 0.34 + 0.6 * e)
             cr.set_line_width(1)
             cr.stroke()
             cr.set_font_size(10)
@@ -1044,7 +996,7 @@ class Schema(Gtk.DrawingArea):
             cr.select_font_face("monospace")
             t = _texte(v, fmt)
             ext = cr.text_extents(t)
-            cr.set_source_rgb(1.0, 0.95, 0.6) if e > 0.05 else cr.set_source_rgb(0.9, 0.93, 0.96)
+            cr.set_source_rgb(1.0, 1.0, 1.0) if e > 0.05 else cr.set_source_rgb(*POLLING)   # every register value is polled
             cr.move_to(x + w - ext.width - 5, y + 12)
             cr.show_text(t)
             cr.select_font_face("sans")
@@ -1053,7 +1005,7 @@ class Schema(Gtk.DrawingArea):
                 for b in range(n):
                     cr.rectangle(x + w - 5 - 4 * (b + 1), y + 14, 3, 2)
                     if (v >> b) & 1:
-                        cr.set_source_rgb(1.0, 0.85, 0.3)
+                        cr.set_source_rgb(*POLLING)
                     else:
                         cr.set_source_rgb(0.18, 0.2, 0.24)
                     cr.fill()
@@ -1087,33 +1039,6 @@ class Schema(Gtk.DrawingArea):
             cr.set_source_rgb(*((1, 1, 1) if choisi else (0.85, 0.88, 0.8)))
             cr.move_to(tx, ty)
             cr.show_text(txt)
-        # the values on their way: square waves along the wires
-        for _cle, d, total, pts, col, bits, _arrive in self.electrons:
-            haut, bas = [], []
-            for k, bit in enumerate(bits):
-                s1, s0 = d - k * PAS_BIT, d - (k + 1) * PAS_BIT       # this bit, head first
-                if s0 >= total or s1 <= 0:
-                    continue
-                s0, s1 = max(0.0, s0), min(total, s1)
-                n = max(1, int((s1 - s0) / 3))
-                for q in range(n, -1, -1):                              # from the head to the tail
-                    x, y, nx, ny = sur_chemin(pts, s0 + (s1 - s0) * q / n)
-                    bas.append((x, y))
-                    haut.append((x + nx * AMP_BIT * bit, y + ny * AMP_BIT * bit))
-            if not haut:
-                continue
-            cr.set_line_width(5.0)
-            cr.set_source_rgba(col[0], col[1], col[2], 0.22)            # halo
-            cr.move_to(*haut[0])
-            for pt in haut[1:]:
-                cr.line_to(*pt)
-            cr.stroke()
-            cr.set_line_width(1.8)
-            cr.set_source_rgb(1.0, 0.97, 0.75)
-            cr.move_to(*haut[0])
-            for pt in haut[1:]:
-                cr.line_to(*pt)
-            cr.stroke()
         return False
 
 
@@ -1280,9 +1205,13 @@ class Page(Gtk.Box):
         self.l_aide.set_margin_end(10)
         self.l_aide.set_margin_top(6)
         self.l_aide.set_margin_bottom(8)
-        self.l_aide.set_text("Chaque train de creneaux est un acces reel du firmware a une puce (journal du bus de QEMU) : "
-                             "cliquer un train ou une ligne de la liste pour voir l instruction ARM qui l a fait et ses "
-                             "signaux. Cliquer une puce : ce qu elle fait et toutes ses adresses.")
+        self.l_aide.set_markup(
+            "<b>Legende</b> - <span foreground='#FFF7BF'>━ train jaune</span> : ecriture reelle du firmware vers une puce, "
+            "ou ce qu elle met sur une ligne serie (TSP, UART, SIM, I2C) ; <span foreground='#99F2FF'>━ train bleu</span> : "
+            "lecture reelle. Les trains viennent du journal du bus de QEMU et de lui seul : sans journal, aucun train "
+            "(ni repli, ni simulation). <span foreground='#C79EFF'>■ violet</span> : valeur des registres, derivee du "
+            "polling (API RAM, /dev/shm, moniteur QEMU) - un etat relu, pas un acces vu sur le bus. "
+            "Cliquer un train ou une ligne de la liste : l instruction ARM et ses signaux. Cliquer une puce : ses adresses.")
         b.pack_start(self.l_aide, False, False, 0)
         b.pack_start(self.chrono, False, False, 0)
         self.chrono.set_no_show_all(True)
