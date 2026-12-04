@@ -1,4 +1,4 @@
-# iso_modules/80-chroot.d/50-venv.sh - venv /root/.env (tomli, numpy 1.x).
+# iso_modules/80-chroot.d/50-venv.sh - venv /root/.env (tomli, pytest, numpy 1.x).
 # Execute DANS le chroot par iso_modules/80-chroot.sh : tous les fragments
 # sont sources dans l ordre par UN SEUL bash (variables partagees : APT_OPTS,
 # _S, NODE_VIA_APT, MONGO_VIA_APT...). Pas executable seul.
@@ -21,6 +21,14 @@ if /root/.env/bin/python3 -c "import tomli" 2>/dev/null; then
     echo "  /root/.env : venv pret, tomli importable"
 else
     echo "WARN: /root/.env sans tomli utilisable"
+fi
+# pytest in the venv too (banc-max.sh: barreaux pytest-*, /opt/GSM/tests/pytest). The system
+# python3-pytest (30-paquets.sh) stays as a fallback; the venv one sees gnuradio, numpy, tomli.
+composant venv-pytest net_retry /root/.env/bin/python3 -m pip install -q --no-cache-dir --disable-pip-version-check pytest
+if /root/.env/bin/python3 -m pytest --version >/dev/null 2>&1; then
+    echo "  /root/.env : pytest importable"
+else
+    echo "WARN: /root/.env sans pytest (banc-max retombera sur python3-pytest du systeme)"
 fi
 # numpy STAYS at 1.x in the venv: GNU Radio 3.10 and gr-gsm are built against
 # it (scripts/build_gnuradio.sh pins "numpy<2"). Any later unpinned pip install
