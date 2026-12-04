@@ -14,11 +14,14 @@ shortened WITHOUT LOSS:
     only loss, deliberate).
 
 Usage:
-    ./tout-en-un.py [directory...]   default: /opt/GSM/osmo-operator and the
-                                     most recent /root/osmo-operator-*
+    ./tout-en-un.py [--depot NAME] [directory...]
+                     default: $GSM_ROOT/NAME (/opt/GSM/osmo-operator) and the
+                     most recent ~/NAME-*
+    ./tout-en-un.py --depot c54x_exe       (qosmo, grgsm_exe...: the one script)
 Environment:
     SORTIE=/path.qmd    output base: writes /path-code.qmd and /path-docs.qmd
-                        (default /root/osmo-operator-<date>-{code,docs}.<FORMAT>)
+                        (default ~/<DEPOT>-<date>-{code,docs}.<FORMAT>)
+    DEPOT=osmo-operator the repository (= --depot); GSM_ROOT=/opt/GSM
     FORMAT=qmd|md       Quarto (default) or plain Markdown
     EXT="sh py c"       restrict to these extensions (default: every text file)
     SEUIL=3             minimum size of a compacted group
@@ -40,11 +43,18 @@ import time
 EXT = os.environ.get("EXT", "").split()             # empty: every text file
 SEUIL = int(os.environ.get("SEUIL", "3"))
 FORMAT = os.environ.get("FORMAT", "qmd")           # qmd (Quarto) or md
-SORTIE = os.environ.get("SORTIE") or "/root/osmo-operator-%s.%s" % (time.strftime("%Y%m%d-%H%M%S"), FORMAT)
+# [2026-12-04] ONE script for every repository (it used to be copied, and diverge, in
+# c54x_exe, qosmo, grgsm_exe): DEPOT names the repository, GSM_ROOT where the clones are.
+# --depot NAME on the command line does the same as DEPOT=NAME.
+if len(sys.argv) > 2 and sys.argv[1] == "--depot":
+    os.environ["DEPOT"] = sys.argv[2]; del sys.argv[1:3]
+DEPOT = os.environ.get("DEPOT", "osmo-operator")
+GSM_ROOT = os.environ.get("GSM_ROOT") or "/opt/GSM"
+SORTIE = os.environ.get("SORTIE") or os.path.expanduser("~/%s-%s.%s" % (DEPOT, time.strftime("%Y%m%d-%H%M%S"), FORMAT))
 AUTEUR = os.environ.get("AUTEUR", "Banc GSM émulé — banc-max")
 IGNORES = {".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", "node_modules", ".venv", "venv",
            "rom", "roms",                              # ROM dumps (Calypso DSP): not ours, not in the bundle
-           "osmo-operator-qmd"}                        # repository bundle made by another tool: everything twice
+           DEPOT + "-qmd"}                             # repository bundle made by another tool: everything twice
 BINAIRES = set("png jpg jpeg gif bmp ico webp pdf zip gz tgz bz2 xz 7z tar bin elf o a so pyc pyo pyd "
                "wav mp3 ogg mp4 sqlite db img iso woff woff2 ttf otf".split())
 DSP_DUMP = re.compile(r"(^calypso_dsp.*\.txt|^dsp-rom-.*\.txt|\.dis)$")   # DSP ROM dumps (not ours, megabytes of hex)
@@ -142,9 +152,9 @@ def texte_legitime(chemin, nom):
 
 
 def dossiers_par_defaut():
-    runs = sorted(glob.glob("/root/osmo-operator-*"), key=os.path.getmtime)
+    runs = sorted(glob.glob(os.path.expanduser("~/%s-*" % DEPOT)), key=os.path.getmtime)
     runs = [r for r in runs if os.path.isdir(r)]
-    return ["/opt/GSM/osmo-operator"] + ([runs[-1]] if runs else [])
+    return [os.path.join(GSM_ROOT, DEPOT)] + ([runs[-1]] if runs else [])
 
 
 
@@ -154,7 +164,33 @@ def rendu_quarto(racine, d):
     return d.endswith("_files") and os.path.exists(os.path.join(racine, d[:-len("_files")] + ".html"))
 
 
+def suivis_git(dossier):
+    """[2026-12-04] In a git clone: the tracked files plus the untracked ones that are not
+    ignored, so each repository's .gitignore decides (build trees, binutils sources...).
+    None outside git (run directories): then everything is walked."""
+    try:
+        if subprocess.run(["git", "-C", dossier, "rev-parse", "--show-prefix"], capture_output=True,
+                          text=True, timeout=30).returncode != 0:
+            return None
+        out = subprocess.run(["git", "-C", dossier, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                             capture_output=True, timeout=120).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return sorted(os.path.join(dossier, f) for f in out.decode("utf-8", "replace").split("\0") if f)
+
+
 def fichiers(dossier):
+    liste = suivis_git(dossier)
+    if liste is not None:
+        for chemin in liste:
+            rel = os.path.relpath(chemin, dossier).split(os.sep)
+            if any(d in IGNORES for d in rel[:-1]) or os.path.islink(chemin) or not os.path.isfile(chemin):
+                continue
+            if EXT and extension(rel[-1]) not in EXT:
+                continue
+            if texte_legitime(chemin, rel[-1]):
+                yield chemin
+        return
     for racine, dirs, noms in os.walk(dossier):
         dirs[:] = sorted(d for d in dirs if d not in IGNORES and not rendu_quarto(racine, d))
         for n in sorted(noms):
