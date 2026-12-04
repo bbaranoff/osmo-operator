@@ -429,8 +429,8 @@ echo "[*] tetes suivies : qosmo ${QOSMO_REF:-?} · c54x_exe ${C54X_REF:-?} · gr
 # cache (osmocom-bb, osmo-gapk, srsran, open5gs, pmbootstrap...). With them
 # --fast compiles nothing. Empty (release without that list): the fixed
 # FAST_DEBS list below, as before. publish-fast-debs.yml writes the three pins.
-FAST_SUMS="4ac111e4416c6bdc3d25adf9d85150244d38165e02b61ab738eeabc25ce32b80"
-FAST_TAG="debs-17042026"
+FAST_SUMS="f4cb18b82e5d4f4ee36dbe879b5ecddcaa2b566681968a846de2cf95846a49e9"
+FAST_TAG="debs-19042026"
 FAST_URL="https://github.com/bbaranoff/osmo-operator/releases/download/${FAST_TAG}"
 FAST_DEBS=(
     # local name (in the cache)                          sha256
