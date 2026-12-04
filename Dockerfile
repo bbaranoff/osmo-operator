@@ -838,6 +838,14 @@ RUN --mount=type=bind,source=.cache/freecalypso,target=/opt/GSM/.cache/freecalyp
     elif [ -s "$norom" ] && [ "${OSMO_DEB_REFRESH:-0}" != 1 ]; then \
       dpkg-deb -x "$norom" / \
       && cd /opt/GSM/c54x_exe \
+      # [2026-12-04] Registers.bin is NOT ROM (a register snapshot, versioned in the public
+      # c54x_exe repository), but publish-fast-debs.yml strips every calypso_dsp* from the norom
+      # package: fetch-rom.sh then had nothing to copy and the first real --fast build stopped on
+      # « /opt/GSM/calypso_dsp.Registers.bin n existe pas ». Taken from the repository, pinned.
+      && { [ -s rom/calypso_dsp.Registers.bin ] || { \
+             curl -fsSL --retry 3 -o rom/calypso_dsp.Registers.bin \
+               https://raw.githubusercontent.com/bbaranoff/c54x_exe/dcaf41a4a3ebcd5b08dfcd3b4e4adaf98865b2c8/rom/calypso_dsp.Registers.bin \
+             && echo "bee6b11dfe512d6ab68656aafc2ab49df977bf445ea82d7e18d2a16db336690c  rom/calypso_dsp.Registers.bin" | sha256sum -c --quiet -; }; } \
       && freecalypso-fetch --cache /opt/GSM/.cache/freecalypso dsp-rom-3606-dump.txt \
       && FREECALYPSO_URL=file:///opt/GSM/.cache/freecalypso bash rom/fetch-rom.sh --dest /opt/GSM --dest /opt/GSM/c54x_exe/rom \
       && cp /opt/GSM/.cache/freecalypso/dsp-rom-3606-dump.txt /opt/GSM/calypso_dsp.txt \
