@@ -28,8 +28,9 @@ ORIGINAL=https://www.freecalypso.org/pub/GSM/Calypso/dsp-rom-3606-dump.txt
 # SHA-256 releve sur l'original le 2026-10-29 (721860 octets).
 REF_SHA256=e35798f50fd0a29aa61cd53e417c010d7f172582c7bc055211daab8af1e05470
 MIRRORS=(
-    # gist epingle sur sa revision : le contenu de cette URL ne peut plus changer
-    https://gist.githubusercontent.com/bbaranoff/ba2746dd4fe6117475d95f791bf7df35/raw/16a4e486776315ecdf6c8972c58e877fa19785c5/calypso_dsp.txt
+    # [2026-12-04] FreeCalypso's public dump, nowhere else: we do not redistribute the TI ROM
+    # (REF_SHA256 checks it; a dump of your own phone: tools/dsp-dump-test.sh in c54x_exe)
+    https://www.freecalypso.org/pub/GSM/Calypso/dsp-rom-3606-dump.txt
 )
 LOCAUX=(); GARDER=""
 while [ $# -gt 0 ]; do
