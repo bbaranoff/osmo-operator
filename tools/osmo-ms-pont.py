@@ -1945,7 +1945,7 @@ class Fenetre(Gtk.Window):
         except Exception:
             cur = "a5 1"
         self.c_a5.set_active(self.c_a5_valeurs.index(cur) if cur in self.c_a5_valeurs else 1)
-        self.c_a5.connect("changed", lambda c: c.get_active() >= 0 and self.lancer(
+        self._c_a5_h = self.c_a5.connect("changed", lambda c: c.get_active() >= 0 and self.lancer(
             [], brut=["bash", A5_SH] + self.c_a5_valeurs[c.get_active()].split()))
         haut.pack_start(self.c_a5, False, False, 0)
         # [2026-12-04] THE VOCODER OF THE BENCH, CHOSEN BEFORE THE START. tools/osmo-banc-args.sh keeps
@@ -1958,10 +1958,52 @@ class Fenetre(Gtk.Window):
         self.c_voc.set_tooltip_text("qui code la voix du banc : la ROM du DSP emule (defaut) ou gapk sur l hote (start.sh --gapk : "
                                     "le DSP ne fait que le canal ; c est ce qu il faut pour la voix d un Magnetite). Garde dans "
                                     "/etc/default/osmo-banc, pris au PROCHAIN « Demarrage complet »")
-        voc = dict(x.split("=", 1) for x in _cmd(["bash", BANC_ARGS, "lire"], timeout=5).split() if "=" in x).get("voc", "rom")
+        lu = dict(x.split("=", 1) for x in _cmd(["bash", BANC_ARGS, "lire"], timeout=5).split() if "=" in x)
+        voc = lu.get("voc", "rom")
         self.c_voc.set_active_id(voc if voc in ("rom", "gapk") else "rom")
-        self.c_voc.connect("changed", lambda c: c.get_active_id() and self.lancer(
+        self._c_voc_h = self.c_voc.connect("changed", lambda c: c.get_active_id() and self.lancer(
             [], brut=["bash", BANC_ARGS, "vocodeur", c.get_active_id()]))
+        # THE PHONE OF THE BENCH, same file: the osmocom mobile, or the TI firmware (Magnetite) on the
+        # bridge - start.sh --bts-classique --ms-magnetite --gapk, the start that gives it its voice
+        # (the bridge codes it, so the vocoder goes to gapk with it).
+        self.c_ms = Gtk.ComboBoxText()
+        self.c_ms.append("osmocom", "Telephone osmocom")
+        self.c_ms.append("magnetite", "Telephone Magnetite (voix)")
+        self.c_ms.set_tooltip_text("le telephone du banc au PROCHAIN « Demarrage complet » : le mobile osmocom (defaut), ou le "
+                                   "firmware TI Magnetite sur le pont avec sa voix codee par l hote "
+                                   "(start.sh --bts-classique --ms-magnetite --gapk). Garde dans /etc/default/osmo-banc")
+        self.c_ms.set_active_id(lu.get("ms") if lu.get("ms") in ("osmocom", "magnetite") else "osmocom")
+
+        def telephone_choisi(c):
+            if not c.get_active_id():
+                return
+            if c.get_active_id() == "magnetite":           # written by the same command: show it, do not run it twice
+                self.c_voc.handler_block(self._c_voc_h)
+                self.c_voc.set_active_id("gapk")
+                self.c_voc.handler_unblock(self._c_voc_h)
+            self.lancer([], brut=["bash", BANC_ARGS, "telephone", c.get_active_id()])
+        self._c_ms_h = self.c_ms.connect("changed", telephone_choisi)
+        # [2026-12-04] THE START FOR THE MAGNETITE AND ITS VOICE, in one button: the script checks the
+        # conditions (flash image, libgsm), sets the ones it can (Magnetite on the bridge + gapk,
+        # A5/0), stops what runs and starts the bench. The lists follow, without running twice.
+        self.b_go_mg = Gtk.Button(label="Demarrage Magnetite")
+        self.b_go_mg.set_tooltip_text("tools/osmo-demarrage-magnetite.sh : verifie l image flash et libgsm, met le telephone du banc "
+                                      "sur Magnetite (pont, instance 1) avec le vocodeur gapk et le chiffrement A5/0, arrete ce qui "
+                                      "tourne puis demarre le banc - l appel et la voix du Magnetite")
+
+        def demarrage_magnetite(*_):
+            for c, h, v in ((self.c_ms, self._c_ms_h, "magnetite"), (self.c_voc, self._c_voc_h, "gapk")):
+                c.handler_block(h)
+                c.set_active_id(v)
+                c.handler_unblock(h)
+            if "a5 0" in self.c_a5_valeurs:
+                self.c_a5.handler_block(self._c_a5_h)
+                self.c_a5.set_active(self.c_a5_valeurs.index("a5 0"))
+                self.c_a5.handler_unblock(self._c_a5_h)
+            self.lancer([], brut=["bash", os.path.join(REPO, "tools", "osmo-demarrage-magnetite.sh")])
+        self.b_go_mg.connect("clicked", demarrage_magnetite)
+        haut.pack_start(self.b_go_mg, False, False, 0)
+        haut.pack_start(self.c_ms, False, False, 0)
         haut.pack_start(self.c_voc, False, False, 0)
         haut.pack_start(self.b_stop, False, False, 0)
         haut.pack_start(self.b_chaine, False, False, 0)
@@ -1973,7 +2015,7 @@ class Fenetre(Gtk.Window):
             haut.pack_start(l, False, False, 6)
             self.etats[n] = l
         if demo:
-            for b in (self.b_go, self.b_stop, self.b_chaine, self.b_stop_chaine):
+            for b in (self.b_go, self.b_go_mg, self.b_stop, self.b_chaine, self.b_stop_chaine):
                 b.set_sensitive(False)
         self.racine = Racine()
         self.b_root = Gtk.Button(label="Mot de passe root")
