@@ -1,11 +1,11 @@
-# osmo-tutorial.desktop - launcher: five-minute quick-start tutorial of the
+# osmo-tutorial.desktop - launcher: the tutorial of the
 # bench. Runs /usr/local/bin/osmo-tutorial.
 [Desktop Entry]
 Type=Application
-Name=Tutoriel - demarrage rapide
-Name[fr]=Tutoriel - demarrage rapide
-Comment=Prise en main du banc en cinq minutes
-Comment[fr]=Prise en main du banc en cinq minutes
+Name=Tutoriel
+Name[fr]=Tutoriel
+Comment=Prise en main du banc : demarrer, appeler, regarder, aller plus loin
+Comment[fr]=Prise en main du banc : demarrer, appeler, regarder, aller plus loin
 Exec=/usr/local/bin/osmo-tutorial
 Icon=/usr/share/osmo-operator/icons/osmo-tutorial.svg
 Terminal=false

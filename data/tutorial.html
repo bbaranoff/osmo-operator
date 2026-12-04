@@ -1,11 +1,11 @@
 <!doctype html>
-<!-- tutorial.html - quick-start page (French) served by the dashboard at
-     /tutorial.html and installed to /usr/share/osmo-operator/tutorial.html. -->
+<!-- tutorial.html - the tutorial (French) served by the dashboard at /tutorial.html and installed
+     to /usr/share/osmo-operator/tutorial.html. Rewritten for 0.2-2-rc0 (2026-12-04). -->
 <html lang="fr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>osmo-operator — Démarrage rapide</title>
+<title>osmo-operator — Tutoriel</title>
 <style>
   :root{
     --fond:#f7f6f4; --carte:#ffffff; --texte:#1c1b19; --doux:#5f5c57;
@@ -46,63 +46,183 @@
   .note{background:var(--carte);border-left:3px solid var(--rouge);
         padding:12px 16px;border-radius:0 6px 6px 0;margin:0 0 12px}
   .note b{color:var(--rouge)}
+  h3{font-size:15px;margin:20px 0 6px}
+  pre{background:var(--code);padding:10px 12px;border-radius:6px;overflow-x:auto;
+      font:13.5px/1.5 ui-monospace,"SF Mono",Menlo,Consolas,monospace;margin:0 0 12px}
+  .phases{counter-reset:ph;list-style:none;padding:0}
+  .phases li{counter-increment:ph;background:var(--carte);border:1px solid var(--trait);
+             border-radius:6px;padding:8px 12px 8px 44px;position:relative;margin:6px 0}
+  .phases li::before{content:counter(ph);position:absolute;left:12px;top:8px;width:22px;height:22px;
+             border-radius:50%;background:var(--bleu);color:#fff;font-size:13px;text-align:center;line-height:22px}
+  nav.sommaire{background:var(--carte);border:1px solid var(--trait);border-radius:8px;padding:10px 16px;margin:0 0 24px}
+  nav.sommaire a{color:var(--bleu);text-decoration:none}
+  a{color:var(--bleu)}
 </style>
 </head>
 <body>
 <div class="page">
 
-<h1>osmo-operator — démarrage rapide</h1>
-<p class="sous">Réseau GSM/EGPRS complet sur une machine : BTS, cœur de réseau, Asterisk et softphones.</p>
+<h1>Tutoriel</h1>
+<p class="sous">osmo-operator 0.2-2-rc0 — un opérateur GSM complet sur une seule machine, sans SDR ni téléphone :
+la radio est émulée de bout en bout, jusqu'à la bande de base.</p>
 
-<h2>1. Lancer</h2>
-<p>Double-cliquez le <b>téléphone rouge</b> sur le bureau. Quatre fenêtres s'ouvrent, une par quart d'écran :</p>
+<nav class="sommaire">
+<b>Sommaire</b> —
+<a href="#banc">1. Le banc</a> · <a href="#demarrer">2. Démarrer</a> · <a href="#phases">3. Les cinq phases</a> ·
+<a href="#appel">4. Appeler</a> · <a href="#sms">5. SMS</a> · <a href="#regarder">6. Regarder</a> ·
+<a href="#montages">7. Les montages</a> · <a href="#reglages">8. Réglages</a> · <a href="#notebooks">9. Aller plus loin</a> ·
+<a href="#coince">10. Si ça coince</a> · <a href="#arreter">11. Arrêter</a>
+</nav>
+
+<h2 id="banc">1. Ce qu'il y a dans la machine</h2>
+<p>Le téléphone du banc est un <b>Motorola C1xx (Calypso)</b> émulé en entier, et le réseau est la pile Osmocom :</p>
 <div class="grille">
-  <div class="case"><b>Terminal</b><span>le banc démarre (<code>start-native.sh</code>)</span></div>
-  <div class="case"><b>Firefox</b><span>console web sur <code>127.0.0.1:8080</code></span></div>
-  <div class="case"><b>Wireshark</b><span>GSMTAP, <code>udp/4729</code></span></div>
-  <div class="case"><b>Linphone</b><span>postes 100 et 200, déjà enregistrés</span></div>
+  <div class="case"><b>qosmo</b><span>QEMU <code>-M calypso</code> : l'ARM du téléphone et son firmware (layer1 osmocom-bb, trx, rssi ou Magnetite TI)</span></div>
+  <div class="case"><b>c54x_exe</b><span>le DSP C54x qui exécute la vraie ROM masque de TI, hors de QEMU</span></div>
+  <div class="case"><b>norf</b><span>ce qui remplace la radio : le pont vers la BTS, l'air entre deux Calypso, le port voix</span></div>
+  <div class="case"><b>osmo-operator</b><span>l'opérateur : STP, HLR, MGW, MSC, BSC, SGSN, GGSN, PCU, BTS, Asterisk, SMSC</span></div>
 </div>
-<p>Comptez une à deux minutes avant que la radio soit stable.</p>
+<p>Chaque dépôt lance sa part : <code>qosmocon</code> (qosmo) démarre QEMU et charge le firmware, <code>dspcon</code>
+(c54x_exe) démarre le DSP, <code>operateur/run.sh</code> (osmo-operator) démarre le réseau. <code>start.sh</code> les enchaîne.</p>
+<p>Comptes de l'ISO live : <code>osmo</code> / mot de passe <code>osmo</code>. Rien de télécom ne démarre au boot :
+démarrer le réseau est un geste volontaire.</p>
 
-<h2>2. Passer un appel</h2>
-<p>Dans Linphone, composez un numéro et décrochez :</p>
+<h2 id="demarrer">2. Démarrer le banc</h2>
+<p>Trois chemins, le même banc :</p>
+<ul>
+  <li><b>Le téléphone rouge</b> du dock : il demande le mot de passe (pkexec), lance <code>start.sh</code> dans un terminal
+      et ouvre le tableau de bord <code>http://127.0.0.1:8080</code> dès qu'il répond.</li>
+  <li><b>osmo-gtk</b> (l'icône Constellation) : bouton <b>Démarrer le banc</b> en haut. Le menu à côté règle le prochain
+      démarrage (téléphone, vocodeur, chiffrement, logs asm).</li>
+  <li><b>Un terminal</b> :</li>
+</ul>
+<pre>cd /opt/GSM/osmo-operator
+sudo ./start.sh                 # le défaut : BTS classique, mobile osmocom-bb sur la ROM du DSP
+sudo ./start.sh --dry-run       # le plan, sans rien lancer
+sudo ./start.sh --configure     # le menu (Kconfig) : chaque option du démarrage, puis démarre</pre>
+<p>Comptez une à deux minutes : le DSP émulé travaille en pas à pas avec QEMU (une trame TDMA à la fois).</p>
+
+<h2 id="phases">3. Les cinq phases de <code>start.sh</code></h2>
+<p>Le terminal les annonce l'une après l'autre (<code>══════ N/5 …</code>) :</p>
+<ol class="phases">
+  <li><b>Configuration</b> — options, environnement, plan radio, configs des mobiles. Une config en place n'est
+      réécrite qu'avec <code>--configure</code> ou <code>--regen</code>.</li>
+  <li><b>Opérateur</b> — <code>operateur/run.sh</code> : STP, HLR, MGW, MSC, BSC, GGSN, SGSN, PCU, Asterisk, SMSC, la BTS.
+      Chaque module pose sa propre configuration, puis démarre.</li>
+  <li><b>DSP</b> — <code>c54x_exe/run.sh --dsp</code> : <code>dspcon</code>, le C54x sur la ROM masque.</li>
+  <li><b>Qosmo</b> — <code>c54x_exe/run.sh --qosmo</code> : <code>qosmocon</code> lance QEMU, qui rejoint le DSP, charge le
+      firmware par romload, puis le <code>mobile</code> (couches 2/3).</li>
+  <li><b>norf</b> — <code>c54x_exe/run.sh --norf</code> : le pont entre osmo-bts-trx et le DSP, et le port voix. Il vient en
+      dernier : il cale son horloge sur celle du DSP.</li>
+</ol>
+<p>Le plan radio : <b>BTS 0 sur l'ARFCN 1</b>, <b>BTS 1 sur l'ARFCN 2</b> (GSM900, le side-car, avec <code>--sidecar</code>).
+Le mobile campe sur la BTS 0 ; <code>--ms-bts 1</code> le met sur la BTS 1.</p>
+
+<h2 id="appel">4. Passer un appel</h2>
+<p>Le mobile émulé se pilote par son <b>VTY</b>, port <b>4247</b> : depuis osmo-gtk (page <i>Couche 2/3</i>), depuis le
+tableau de bord (barre du haut : <code>OP1</code>, puis le mobile, puis <b>Go</b>), ou :</p>
+<pre>telnet 127.0.0.1 4247
+show ms                 # « C3 camped normally » : le mobile a trouvé la cellule
+call 1 600              # 600 = test d'écho d'Asterisk
+call 1 hangup</pre>
 <table>
   <tr><th>Numéro</th><th>Destination</th></tr>
-  <tr><td>100</td><td>Linphone A</td></tr>
-  <tr><td>200</td><td>Linphone B</td></tr>
   <tr><td>600</td><td>test d'écho — votre voix vous revient</td></tr>
   <tr><td>500 / 700</td><td>annonces enregistrées</td></tr>
-  <tr><td>1001<i>XX</i></td><td>un mobile GSM du réseau local</td></tr>
+  <tr><td>100 / 200</td><td>les postes Linphone</td></tr>
+  <tr><td>&lt;nœud&gt;00&lt;op&gt;&lt;rang&gt;</td><td>un mobile du réseau, par exemple 100101 (nœud 1, opérateur 1, mobile 1)</td></tr>
 </table>
-<p><b>Depuis un mobile GSM</b>, tout passe par le <b>VTY de la console web</b>, pas par un clavier : dans la barre en haut, choisissez l'opérateur (<code>OP1</code>), puis le mobile (<code>BB MS1&nbsp;☎&nbsp;…</code>), et cliquez <b>Go</b>. Vous obtenez son terminal, d'où l'appel se compose :</p>
-<table>
-  <tr><th>Commande VTY</th><th>Effet</th></tr>
-  <tr><td>call 1 100</td><td>le mobile appelle Linphone A</td></tr>
-  <tr><td>call 1 hangup</td><td>raccrocher</td></tr>
-  <tr><td>call 1 answer</td><td>décrocher un appel entrant</td></tr>
-</table>
-<p>Le <code>1</code> est le nom du mobile, celui de <code>mobile.cfg</code>. En cas de doute, <code>list</code> dans le VTY affiche les commandes réellement disponibles.</p>
-<p><b>Commencez par le 600.</b> S'il vous répond, la chaîne SIP et l'audio sont bonnes — inutile de chercher plus loin côté téléphone.</p>
+<p><b>Commencez par le 600.</b> S'il répond, la signalisation, le pont, le DSP et Asterisk sont bons. Le <code>1</code> de
+<code>call 1</code> est le nom du mobile dans sa config ; <code>list</code> au VTY donne les commandes disponibles.</p>
 
-<h2>3. Vérifier</h2>
+<h2 id="sms">5. Envoyer un SMS</h2>
+<pre>telnet 127.0.0.1 4247
+sms 1 100101 bonjour depuis le banc     # du mobile vers un MSISDN
+
+telnet 127.0.0.1 4254                   # le VTY du MSC
+enable
+subscriber msisdn 100101 sms sender msisdn 600 send Bienvenue</pre>
+<p>Le SMS sort par GSUP vers le HLR puis le SMSC (<code>proto-smsc-daemon</code>). Sur le tableau de bord, la page
+<i>Abonnés</i> montre les MSISDN et l'état de chaque mobile.</p>
+
+<h2 id="regarder">6. Regarder ce qui se passe</h2>
+<div class="grille">
+  <div class="case"><b>osmo-gtk</b><span>constellation, diagramme de l'œil, I/Q des bursts, grille TDMA ; pages Cœur, Couche 2/3, Trames, Journaux, Notebooks, Wiki</span></div>
+  <div class="case"><b>Wireshark</b><span>GSMTAP sur <code>udp/4729</code> : SI, paging, RR, MM, CC, SMS</span></div>
+  <div class="case"><b>Tableau de bord</b><span><code>127.0.0.1:8080</code> ; les réglages de toute la pile sur <code>127.0.0.1:8090</code></span></div>
+  <div class="case"><b>tmux</b><span><code>sudo tmux attach -t calypso</code> : un panneau par démon</span></div>
+</div>
+<h3>Les journaux de la chaîne Calypso</h3>
+<pre>/opt/GSM/c54x_exe/run.sh --status       # qui tourne : dsp, qemu, osmocon, mobile, pont
+/opt/GSM/c54x_exe/run.sh --logs         # tous les journaux, en couleurs
+ls /tmp/c54x-pont/                      # dsp.log qemu.log osmocon.log mobile.log pont.log</pre>
+<h3>Sous le capot</h3>
 <ul>
-  <li>Les postes sont enregistrés : <code>asterisk -rx "pjsip show endpoints"</code> → <code>Avail</code></li>
-  <li>Le mobile est attaché : la console web, page <i>Abonnés</i></li>
-  <li>La radio parle : Wireshark défile en continu sur <code>udp/4729</code></li>
+  <li><b>gdb sur le firmware</b> : <code>telnet 127.0.0.1 44444</code> — l'ARM continue de tourner ; <code>Ctrl-C</code> l'arrête,
+      <code>continue &amp;</code> le relance.</li>
+  <li><b>La trace asm de l'ARM</b> : <code>start.sh --assembly-logs</code>, ou la case <i>Logs asm de l'ARM</i> d'osmo-gtk.
+      Résultat dans <code>/var/tmp/c54x-pont/qemu-asm.log</code>.</li>
+  <li><b>Les VTY du réseau</b> : MSC 4254, BSC 4242, BTS 4241, HLR 4258, STP 4239, MGW 4243.</li>
 </ul>
 
-<h2>4. Si ça coince</h2>
+<h2 id="montages">7. Les montages du banc</h2>
+<table>
+  <tr><th>Option</th><th>Ce qui tourne</th></tr>
+  <tr><td>(défaut)</td><td>BTS classique : osmo-bts-trx ↔ pont ↔ DSP ; mobile osmocom-bb (layer1 + mobile)</td></tr>
+  <tr><td>--ms-magnetite</td><td>un Motorola C139 sous FreeCalypso Magnetite (firmware TI d'origine), son écran et son clavier</td></tr>
+  <tr><td>--bts --ms</td><td>le Calypso devient la radio de la BTS ; un second Calypso campe dessus par l'air</td></tr>
+  <tr><td>--sidecar</td><td>BTS 1 (ARFCN 2) en fake_trx, un second abonné et le modem GPRS</td></tr>
+  <tr><td>--grgsm</td><td>la couche 1 gr-gsm dans QEMU au lieu du DSP</td></tr>
+  <tr><td>banc-rssi</td><td>l'appli rssi d'osmocom-bb sur un quatrième Calypso (fenêtre <code>c123-3</code>)</td></tr>
+  <tr><td>--ms-only N</td><td>un mobile de plus, à chaud, en instance N (2 à 5) ; avec <code>--ms-magnetite</code> : un C139</td></tr>
+</table>
+<p><b>Magnetite en un clic</b> : bouton <i>Démarrage Magnetite</i> d'osmo-gtk. Il vérifie l'image flash, met le
+chiffrement en A5/0 (obligatoire pour les appels du C139), la voix en gapk, et démarre. L'écran :
+<code>c123</code>, ou la page <i>Téléphones émulés</i>.</p>
+
+<h2 id="reglages">8. Les réglages qui comptent</h2>
+<table>
+  <tr><th>Réglage</th><th>Où</th></tr>
+  <tr><td>chiffrement</td><td><code>ENCRYPTION="a5 1" sudo ./start.sh --regen</code>, ou le menu d'osmo-gtk</td></tr>
+  <tr><td>vocodeur</td><td><code>--vocoder-rom</code> (la ROM du DSP code la voix, défaut) ou <code>--gapk</code> (l'hôte)</td></tr>
+  <tr><td>cellule du mobile</td><td><code>--ms-bts 0|1</code> ; l'ARFCN de chaque BTS : <code>globals.conf</code> (<code>ARFCN</code>, <code>ARFCN_BTS1</code>)</td></tr>
+  <tr><td>configs</td><td><code>/etc/osmocom</code>, <code>/etc/asterisk</code> ; un fichier listé dans <code>/etc/osmocom/.proteges</code> n'est jamais réécrit</td></tr>
+  <tr><td>démarrage du service</td><td><code>/etc/default/osmo-banc</code> (<code>OSMO_BANC_ARGS</code>), écrit par osmo-gtk</td></tr>
+</table>
+
+<h2 id="notebooks">9. Aller plus loin : les notebooks</h2>
+<p>Dans osmo-gtk, page <i>Notebooks</i> (exécutables cellule par cellule), ou dans <code>/opt/GSM/osmo-operator/wiki/</code> :</p>
+<table>
+  <tr><th>Notebook</th><th>Pour</th></tr>
+  <tr><td>compiler-le-banc</td><td>recompiler qosmo, qosmocon, c54x_exe, dspcon, osmocom-bb, un firmware, la pile Osmocom, les paquets</td></tr>
+  <tr><td>installer-osmo-jusquau-dsp</td><td>tout installer sur une Ubuntu 24.04 vierge, jusqu'à un appel</td></tr>
+  <tr><td>demarrer-par-phases</td><td>les cinq phases de start.sh une à une, chacune vérifiée : configuration, opérateur, DSP, qosmo, norf</td></tr>
+  <tr><td>lancer-les-modes</td><td>chaque montage : démarrer, vérifier, arrêter</td></tr>
+  <tr><td>lancer-pas-a-pas</td><td>le banc processus par processus, à la main</td></tr>
+  <tr><td>magnetite</td><td>le C139 sous firmware TI : construire, flasher, démarrer, appeler, lire ses traces</td></tr>
+  <tr><td>exercices</td><td>des travaux pratiques avec corrigés : identités, A5/1, SMS, bruit, gdb, ROM du DSP…</td></tr>
+</table>
+
+<h2 id="coince">10. Si ça coince</h2>
 <div class="note">
-  <p><b>Linphone ne s'enregistre pas.</b> Il ne relit jamais sa configuration à chaud : il faut le <b>redémarrer</b>. Un compte modifié pendant qu'il tourne n'est pas pris en compte, et il réécrit le fichier en quittant.</p>
+  <p><b>Le mobile ne campe pas.</b> Regardez dans l'ordre : <code>run.sh --status</code> (tout tourne ?), la fin de
+  <code>/tmp/c54x-pont/osmocon.log</code> (« your code is running now » : le firmware est chargé), puis
+  <code>/dev/shm/pont.log</code> (« pont TRX : ports » : le pont parle à la BTS).</p>
 </div>
 <ul>
-  <li><b>Appel muet.</b> Le micro passe par la carte son, pas par le navigateur : <code>pactl list short modules | grep loopback</code> doit montrer deux lignes.</li>
-  <li><b>Écho.</b> Les enceintes rentrent dans le micro — mettez un casque.</li>
-  <li><b>Pas de console web.</b> <code>systemctl status osmo-egprs-web</code>, puis <code>journalctl -u osmo-egprs-web</code>.</li>
+  <li><b>La BTS tombe</b> (« PC clock skew too high ») : un gardien la relance seule au bout de 3 s.</li>
+  <li><b>Location update refusé</b> : l'IMSI et le Ki du mobile doivent être dans le HLR ; <code>start.sh --configure</code>
+      réécrit le tout de façon cohérente.</li>
+  <li><b>Appel muet</b> : <code>pactl list short sinks | grep gsm_</code> doit montrer <code>gsm_audio</code> et <code>gsm_mic</code>.</li>
+  <li><b>Appel Magnetite qui n'aboutit pas</b> : le chiffrement doit être en A5/0.</li>
+  <li><b>Linphone ne s'enregistre pas</b> : redémarrez-le, il ne relit jamais sa configuration à chaud.</li>
+  <li><b>Pas de tableau de bord</b> : <code>systemctl status osmo-egprs-web</code>.</li>
 </ul>
 
-<h2>5. Arrêter</h2>
-<p><code>sudo /opt/osmo-launch.sh stop</code>, ou <code>Ctrl+C</code> dans le terminal du banc.</p>
+<h2 id="arreter">11. Arrêter</h2>
+<pre>sudo ./start.sh --stop        # le réseau et la chaîne Calypso, sans répéter les options
+banc-rssi --stop              # l'appli rssi, gardée à part</pre>
+<p>Ou le bouton <b>Arrêter</b> d'osmo-gtk, ou <code>Ctrl+C</code> dans le terminal du banc.</p>
 
 </div>
 </body>

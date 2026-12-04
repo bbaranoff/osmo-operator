@@ -8,7 +8,7 @@ import calamares.slideshow 1.0;
 // slide-qemu-boot.png, slide-appel.png, slide-iq-appel.png, slide-grgsm.png,
 // slide-dsp-rom.png: the demos, on a dark background with a caption) between
 // text slides that summarise the image release notes
-// (osmo-operator-desktop.iso v0.2.1, .github/release-notes.md): what the
+// (osmo-operator-desktop.iso v0.2-2-rc0, .github/release-notes.md): what the
 // machine is receiving, component by component. Update at every tag.
 // The "accounts" slide describes what the installation really does
 // (see modules/shellprocess-osmo.conf): no osmocom account on the disk.
@@ -58,7 +58,7 @@ Presentation {
             horizontalAlignment: Text.AlignHCenter
             font.pixelSize: 20
             color: "#13293d"
-            text: "osmo-operator-desktop.iso  v0.2.1\n\n" +
+            text: "osmo-operator-desktop.iso  v0.2-2-rc0\n\n" +
                   "Un operateur GSM + LTE complet, sans SDR ni telephone :\n" +
                   "la radio est emulee de bout en bout, jusqu'a la bande de base.\n" +
                   "L'ARM du Calypso tourne sous QEMU (qosmo),\n" +
@@ -137,12 +137,49 @@ Presentation {
             text: "2G\n\n" +
                   "osmo-stp, bsc, msc, hlr, sgsn, ggsn, pcu, mgw ; 2 cellules en LAC 1,\n" +
                   "GPRS/EDGE, voix par osmo-sip-connector + Asterisk, SMS GSUP/SMPP.\n\n" +
-                  "Nouveau en 0.2.1\n\n" +
-                  "BTS classique par defaut : osmo-bts-trx + pont_dsp.py, layer1 + mobile sur la ROM DSP.\n" +
+                  "Les montages du banc\n\n" +
+                  "BTS classique par defaut : osmo-bts-trx + pont, layer1 + mobile sur la ROM DSP.\n" +
                   "--ms-magnetite : Motorola C139 sous FreeCalypso Magnetite (firmware TI).\n" +
                   "--bts : le Calypso devient la radio de la BTS ; --ts 1 | 2 | 2/1.\n" +
                   "banc-rssi : l'appli rssi d'osmocom-bb sur un quatrieme Calypso.\n" +
                   "Voix : --vocoder-rom (FR de la ROM, defaut) ou --gapk (hote)."
+        }
+    }
+    Slide {
+        Text {
+            anchors.centerIn: parent
+            horizontalAlignment: Text.AlignHCenter
+            font.pixelSize: 17
+            color: "#13293d"
+            text: "Nouveau en 0.2-2-rc0 : chaque depot lance sa part\n\n" +
+                  "osmo-operator : l'operateur (operateur/run.sh) - STP, HLR, MGW, MSC, BSC,\n" +
+                  "GGSN, SGSN, PCU, Asterisk, SMSC, BTS ; chaque module pose sa propre config.\n" +
+                  "qosmo : qosmocon = qemu-system-arm -M calypso + chargement du firmware,\n" +
+                  "avec les options et les sockets d'osmocon.\n" +
+                  "c54x_exe : dspcon = le DSP C54x sur sa ROM masque, cale sur qosmocon.\n" +
+                  "norf (/usr/local/bin/norf) : le pont vers la BTS, l'air entre Calypso, le port voix.\n\n" +
+                  "start.sh en 5 phases : 1 configuration, 2 operateur, 3 DSP, 4 qosmo, 5 norf.\n" +
+                  "Plan radio : BTS 0 sur l'ARFCN 1, BTS 1 sur l'ARFCN 2 (GSM900) ;\n" +
+                  "--ms-bts 0|1 choisit la cellule du mobile ; parametres des mobiles en un seul endroit."
+        }
+    }
+    Slide {
+        Text {
+            anchors.centerIn: parent
+            horizontalAlignment: Text.AlignHCenter
+            font.pixelSize: 17
+            color: "#13293d"
+            text: "Nouveau en 0.2-2-rc0 : osmo-gtk et le DSP\n\n" +
+                  "osmo-gtk refait d'un seul tenant : pages par groupes, recherche,\n" +
+                  "mode presentation page par page (osmo-gtk-presentation.py).\n" +
+                  "Reglages du prochain demarrage : telephone (osmocom | Magnetite),\n" +
+                  "vocodeur (ROM | gapk), A5, logs asm de l'ARM.\n" +
+                  "« Demarrage Magnetite » verifie ses conditions ; Magnetite a chaud :\n" +
+                  "start.sh --ms-only 2 --ms-magnetite. Trames colorees par protocole.\n\n" +
+                  "DSP : profil « DSP fidele + vocodeur ROM » pour tout demarrage,\n" +
+                  "TOA des bursts normaux corrige, journal des acces de l'ARM aux puces (busring).\n" +
+                  "ISO : une seule pile Osmocom (osmo-hlr ne meurt plus au demarrage),\n" +
+                  "paquets .deb versionnes au commit, tutoriel et notebooks refaits."
         }
     }
     Slide {
