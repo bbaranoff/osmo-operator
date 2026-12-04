@@ -17,7 +17,7 @@
 #                                             what start-native.sh --sap does by itself
 #   tools/osmo-sim.sh shell                   pySim-shell on the card (ADM1 if known)
 #
-# THE BENCH IDENTITY (same plan as qosmo/run_modules/21-abonnes-hlr.sh and
+# THE BENCH IDENTITY (same plan as osmo-operator/operateur/run_modules/21-abonnes-hlr.sh and
 # start-native.sh, section "ms_imsi / ms_ki"):
 #   IMSI   = MCC MNC <operator on 4> <MS on 6>           001 01 0001 000001
 #   Ki     = 00112233445566778899aabbccdd <MS> <operator>   ...dd 01 01

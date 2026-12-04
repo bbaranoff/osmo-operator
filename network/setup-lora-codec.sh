@@ -41,7 +41,7 @@ PJSIP_CFGS=("$HERE/configs/pjsip.conf" "${ASTERISK_CFG:-/etc/asterisk}/pjsip.con
 mobile_cfgs(){
     local d f
     for d in "${DIRS[@]}"; do echo "$d/mobile.cfg"; done
-    echo "${QEMU_TREE:-$GSM_ROOT/qosmo}/cfgs/mobile_group1.cfg"
+    echo "${OPERATEUR_TREE:-$GSM_ROOT/osmo-operator/operateur}/cfgs/mobile_group1.cfg"
     echo "$GSM_ROOT/c54x_exe/mobile_pont.cfg"
     for f in "$BB_DIR"/mobile*.cfg; do echo "$f"; done
 }

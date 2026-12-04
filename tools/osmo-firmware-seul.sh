@@ -45,6 +45,9 @@ RUN_SH="${RUN_SH:-$GSM_ROOT/c54x_exe/run.sh}"
 INST="${OSMO_FW_INSTANCE:-4}"
 RUNDIR_I="/tmp/c54x-pont$INST"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# IMSI, Ki, ARFCN of each BTS and the writing of the mobile configs: lib/ms-cfg.sh
+# shellcheck source=../lib/ms-cfg.sh
+. "$HERE/../lib/ms-cfg.sh"
 APP_BOARD=compal_e88          # the only board FIRMWARE_APP knows (run.sh _FW)
 
 dire()  { printf '[firmware seul] %s\n' "$*"; }
@@ -215,7 +218,7 @@ demarrer() {
     # as banc-rssi: the air, unless a classic BTS runs (pont_dsp.py); the ARFCN of the radio plan
     air=1; pgrep -f 'pont/pont_dsp\.py' >/dev/null && air=0
     air="${AIR:-$air}"
-    arfcn="$( . /etc/osmocom/radio-plan.env 2>/dev/null; echo "${PLAN_ARFCN:-}")"
+    arfcn="$(ms_bts_arfcn 0 2>/dev/null)"
     local commun=("AIR=$air" "CALYPSO_AIR_NIVEAUX=${CALYPSO_AIR_NIVEAUX:-1}" "CALYPSO_FAUX_AIR=${CALYPSO_FAUX_AIR:-$arfcn}")
     # [2026-12-03] THE SCREEN OF THE BOARD: each osmocom-bb board drives its own panel
     # (firmware Makefile, FB_*_OBJS); qosmo models them (calypso_uwire.c) when CALYPSO_LCD
@@ -315,7 +318,7 @@ demarrer() {
         # ONE IDENTITY PER INSTANCE (2026-12-03): until then every lone firmware took the SIM of MS#2,
         # so Magnetite in instance 2 and Magnetite in instance 4 were the same subscriber
         # (001010001000002) twice on the cell. Instance N now gets the identity of MS number N of the
-        # bench plan (tools/osmo-sim.sh, tools/osmo-ms-ajouter.sh): IMSI 00101 <op on 4> <N on 6>,
+        # bench plan (tools/osmo-sim.sh, tools/osmo-ms-ajouter.sh): IMSI MCC MNC <op on 4> <N on 6> (lib/ms-cfg.sh),
         # Ki ...dd <N> <op>, number node*100000 + op*100 + N. The file is the template of MS#2
         # (mobile_faketrx*.cfg: sms-service-center and the rest) with those two lines replaced,
         # written to /run/osmo-ms/sim-fw-N.cfg, and the subscriber is created in the HLR if it is
@@ -324,13 +327,11 @@ demarrer() {
         if [ -z "$sim" ]; then
             for c in "${OSMOCOM_HOME:-/root/.osmocom}"/bb/mobile_faketrx*.cfg; do [ -r "$c" ] && { gab="$c"; break; }; done
             if [ -n "$gab" ]; then
-                imsi_i="$(printf '00101%04d%06d' "$op" "$INST")"
-                ki_i="$(printf '00 11 22 33 44 55 66 77 88 99 aa bb cc dd %02x %02x' "$INST" "$op")"
+                imsi_i="$(MS_OP_ID="$op" ms_imsi "$INST")"
+                ki_i="$(MS_OP_ID="$op" ms_ki "$INST")"
                 sim="/run/osmo-ms/sim-fw-$INST.cfg"
                 install -d -m755 /run/osmo-ms
-                sed -e "s|^\([[:space:]]*\)imsi [0-9]*\$|\1imsi $imsi_i|" \
-                    -e "s|^\([[:space:]]*\)ki comp128 .*\$|\1ki comp128 $ki_i|" "$gab" > "$sim"
-                if grep -q "^[[:space:]]*imsi $imsi_i\$" "$sim" && grep -q "^[[:space:]]*ki comp128 $ki_i\$" "$sim"; then
+                if ms_cfg_copier "$gab" "$sim" "imsi=$imsi_i" "ki=$ki_i"; then
                     bash "$HERE/osmo-sim.sh" hlr --creer --imsi "$imsi_i" --ms "$INST" --op "$op" 2>&1 | sed 's/^/    /'
                         [ "${PIPESTATUS[0]}" = 0 ] \
                         || dire "abonne $imsi_i non cree ou clef (Ki) non mise dans le HLR : le telephone sera refuse par le reseau"

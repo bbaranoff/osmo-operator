@@ -202,27 +202,10 @@ gc_load() {
     return 0
 }
 
-# ── Random IMEI with its Luhn check digit ────────────────────────────────────
-# Plausible TAC (35892500) + six random serial digits + Luhn digit, so that
-# two benches, or two MS of the same operator, never share an IMEI and the
-# value passes the check of equipment that validates it.
-rand_imei() {
-    local body d i sum=0 dbl parity
-    body="35892500$(printf '%06d' "$(( (RANDOM << 15 | RANDOM) % 1000000 ))")"
-    # Luhn over the 14 digits: double every second digit from the right,
-    # folding two-digit results.
-    for (( i = ${#body} - 1; i >= 0; i-- )); do
-        d=${body:i:1}
-        parity=$(( (${#body} - 1 - i) % 2 ))
-        if [ "$parity" -eq 0 ]; then
-            dbl=$(( d * 2 )); [ "$dbl" -gt 9 ] && dbl=$(( dbl - 9 ))
-            sum=$(( sum + dbl ))
-        else
-            sum=$(( sum + d ))
-        fi
-    done
-    printf '%s%d' "$body" "$(( (10 - sum % 10) % 10 ))"
-}
+# ── The plan of the mobiles: IMSI, Ki, random IMEI (Luhn) ────────────────────
+# One source for every launcher: lib/ms-cfg.sh (ms_imsi, ms_ki, ms_imei).
+# shellcheck source=lib/ms-cfg.sh
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/ms-cfg.sh"
 
 # ── THE NUMBERING PLAN, IN ONE PLACE ─────────────────────────────────────────
 #
@@ -388,12 +371,12 @@ apply_config_templates() {
     # Same subscriber plan as the HLR (launch/start-docker.sh, "HLR subscribers"):
     #    IMSI = MCC MNC <operator on 4 digits> <MS index on 6>
     # This template serves MS #1.
-    local imsi="${IMSI:-${mcc}${mnc}$(printf '%04d%06d' "$op_id" 1)}"
-    local imei="${IMEI:-$(rand_imei)}"
+    local imsi="${IMSI:-$(MS_MCC="$mcc" MS_MNC="$mnc" MS_OP_ID="$op_id" ms_imsi 1)}"
+    local imei="${IMEI:-$(ms_imei)}"
     # Ki: last two bytes = MS index, then operator - the HLR order
     # (printf '...dd%02x%02x' ms_idx op_id). Without a common Ki there is no
     # Kc and the CIPHER MODE is rejected.
-    local ki="${KI:-00 11 22 33 44 55 66 77 88 99 aa bb cc dd $(printf '%02x %02x' 1 "$op_id")}"
+    local ki="${KI:-$(MS_OP_ID="$op_id" ms_ki 1)}"
     local sms_sc="${SMS_SC:-+336661234$(printf '%04d' "$op_id")}"
 
     local inter_local_ip sip_remote_ip rtp_start rtp_end sip_host_port

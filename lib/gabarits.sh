@@ -441,6 +441,57 @@ install_configs_native() {
     fi
 }
 
+# ── ONE MODULE, ITS CONFIGURATION (2026-12-04) ──────────────────────────────
+# The templates are RENDERED once (gab_rendre: apply_config_templates + the native fixups,
+# into gab_rendu), then each module of operateur/run.sh POSES its own files and only them
+# (MOD_CONFIG[slug], run.sh calls gab_poser right before the module's check):
+#   gab_poser osmo-hlr.cfg       -> /etc/osmocom/osmo-hlr.cfg
+#   gab_poser pjsip.conf         -> /etc/asterisk/pjsip.conf
+# A file in place is KEPT (start.sh --configure / --regen rewrite the whole set in phase 1),
+# unless GAB_ECRASER=1; a file named in /etc/osmocom/.proteges is never overwritten.
+# Each file posed is noted in gab_rendu/.poses (the asterisk module replays the WAN after them).
+gab_rendu() { printf '%s\n' "${GAB_RENDU:-${RUN_DIR:-/tmp/calypso}/gabarits}"; }
+
+gab_rendre() {   # gab_rendre <apply_config_templates arguments after dest>
+    local d; d="$(gab_rendu)"
+    rm -rf "$d" && mkdir -p "$d" || return 1
+    OSMO_NO_REGEN=0 apply_config_templates "$d" "$@" || return 1   # rendered always: posing keeps what is in place
+    rm -rf "$d/bb"                 # the mobiles: 06-banc-dsp-menu.sh / lib/ms-cfg.sh, not here
+    _gab_fixups_natifs "$d"
+}
+
+gab_fichiers() {   # every file rendered, by name
+    local d f; d="$(gab_rendu)"
+    for f in "$d"/osmocom/* "$d"/asterisk/*; do [ -f "$f" ] && printf '%s\n' "${f##*/}"; done
+}
+
+gab_poser() {   # gab_poser FILE... : from the rendered templates to /etc/osmocom or /etc/asterisk
+    local d f src dst prot rc=0
+    d="$(gab_rendu)"; prot="${OSMOCOM_CFG:-/etc/osmocom}/.proteges"
+    for f in "$@"; do
+        if   [ -f "$d/osmocom/$f" ];  then src="$d/osmocom/$f";  dst="${OSMOCOM_CFG:-/etc/osmocom}/$f"
+        elif [ -f "$d/asterisk/$f" ]; then src="$d/asterisk/$f"; dst="/etc/asterisk/$f"
+        elif [ -f "${OSMOCOM_CFG:-/etc/osmocom}/$f" ] || [ -f "/etc/asterisk/$f" ]; then
+            echo "gabarits : $f deja en place (pas de gabarit rendu)"; continue
+        else
+            echo "gabarits : $f ni rendu ($d) ni en place" >&2; rc=1; continue
+        fi
+        if [ -f "$prot" ] && grep -qxF "$f" <(sed 's/#.*//; s/[[:space:]]*$//' "$prot"); then
+            echo "gabarits : $f protege ($prot) : conserve"; continue
+        fi
+        if [ -f "$dst" ] && [ "${GAB_ECRASER:-0}" != 1 ]; then
+            echo "gabarits : $dst conserve"; continue
+        fi
+        mkdir -p "$(dirname "$dst")" && cp -f "$src" "$dst" || { rc=1; continue; }
+        case "$f" in *.sh) chmod +x "$dst" ;; esac
+        echo "$f" >> "$d/.poses"
+        echo "gabarits : $dst pose"
+    done
+    return $rc
+}
+
+gab_pose() { grep -qxF "$1" "$(gab_rendu)/.poses" 2>/dev/null; }   # gab_pose FILE: posed by this run
+
 detect_host_ip() {
     HOST_IP=$(ip route get 1.1.1.1 2>/dev/null \
         | awk '{for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}' | head -1) || true

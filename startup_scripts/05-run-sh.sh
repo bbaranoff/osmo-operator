@@ -8,18 +8,16 @@ mkdir -p "$RUN_DIR" "$LOG_DIR" /root/.osmocom/bb 2>/dev/null || true
 # gets a link to them.
 if [ -d /opt/log ] && [ "$LOG_DIR" != /opt/log ]; then ln -sfn "$LOG_DIR" /opt/log/banc 2>/dev/null || true; fi
 # --- 2. path / binary detection -----------------------------------------------
-say_begin "Resolution de run.sh"
-# Order: explicit RUN_SH > resolved OQC_ROOT > historical path, so that RUN_SH
-# can be overridden like everything else ("the command line always wins").
-# THE DSP BENCH ADDS TO THE PIPELINE, IT DOES NOT REPLACE IT.
-# RUN_SH stays the fork's one and brings everything up as usual (core, BTS,
-# side-car and tmux are in the fork's run_modules); only the four modules of
-# the Calypso chain that c54x_exe provides are removed from it (qemu, pty,
-# osmocon, l2 - steps 2, 3 and 4 of its run.sh). The DSP bench is started
-# right after, with its five steps.
+say_begin "Resolution des lanceurs"
+# RUN_SH (explicit, else osmo-operator/operateur/run.sh) brings up the OPERATOR: core,
+# BTS, side-car, tmux. The Calypso chain is never in its plan when start.sh runs it:
+#   DSP chain     DSP_MODULES_RETIRES (calypso, l2), then c54x_exe/run.sh --dsp, --qosmo, --norf
+#                 (14-demarrage.sh, phases 3 to 5)
+#   gr-gsm chain  calypso, l2, gsmtap skipped, then qosmo/run.sh and « --only l2,gsmtap »
+#                 (15-fin.sh, phases 4 and 5)
 # BANC_DSP=<path> to designate another one; BANC_DSP=none disables it.
 DSP_BANC=0
-DSP_MODULES_RETIRES="qemu,pty,osmocon,l2"
+DSP_MODULES_RETIRES="calypso,l2"
 # --no-sidecar (NO_SIDECAR=1, implied by --lora): no BTS#1 fake_trx, no MS#2,
 # no GPRS modem on it. On a LoRa bench the second radio set only costs CPU:
 # with it the DSP bridge logged "horloge lente (x1.6)" and MS#1 lost the cell.
@@ -48,16 +46,23 @@ if [ "$DSP_BANC" = 1 ]; then
     : "${CALYPSO_BRIDGE:=none}"
 fi
 : "${CALYPSO_BRIDGE:=pont}"
-: "${RUN_SH:=${OQC_ROOT:+$OQC_ROOT/run.sh}}"
-: "${RUN_SH:=$GSM_ROOT/${CALYPSO_FORK:-qosmo}/run.sh}"
-if [ ! -x "$RUN_SH" ]; then
-    say_end "FAIL" "$C_KO" "Resolution de run.sh" "$RUN_SH introuvable ou non executable"
-    printf '       %s→ Verifiez que %s existe et est executable%s\n' "$C_DIM" "$RUN_SH" "$C_Z"
-    printf '       %s→ run.sh vit dans /opt/GSM/qosmo (repris de l ancien qosmo-grgsm)%s\n' "$C_DIM" "$C_Z"
-    exit 1
-fi
-say_end " OK " "$C_OK" "Resolution de run.sh" "$RUN_SH"
-RUN_ROOT="$(dirname "$RUN_SH")"
+# [2026-12-04] THREE LAUNCHERS, one per repository, each for its own part:
+#   RUN_SH     osmo-operator/operateur/run.sh   the operator (core network, BTS, side-car, tmux)
+#   QOSMO_RUN  qosmo/run.sh                     qosmocon: QEMU -M calypso + firmware (gr-gsm chain)
+#   BANC_DSP   c54x_exe/run.sh                  --dsp (dspcon) --qosmo (qosmocon + mobile) --norf
+# RUN_ROOT stays the qosmo tree (its build/: qemu-system-arm, qosmocon).
+: "${RUN_SH:=$HERE/operateur/run.sh}"
+: "${QOSMO_RUN:=${OQC_ROOT:-$GSM_ROOT/${CALYPSO_FORK:-qosmo}}/run.sh}"
+export QOSMO_RUN
+for _l in "$RUN_SH" "$QOSMO_RUN"; do
+    if [ ! -x "$_l" ]; then
+        say_end "FAIL" "$C_KO" "Resolution des lanceurs" "$_l introuvable ou non executable"
+        exit 1
+    fi
+done
+unset _l
+say_end " OK " "$C_OK" "Resolution des lanceurs" "operateur $RUN_SH ; qosmo $QOSMO_RUN ; dsp $BANC_DSP"
+RUN_ROOT="$(dirname "$QOSMO_RUN")"
 
 # ── THE DSP BENCH: ITS VOCABULARY ──────────────────────────────────────────
 # c54x_exe/run.sh only takes --stop | --status | --logs | --step N, nothing

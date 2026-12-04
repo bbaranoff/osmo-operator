@@ -5,7 +5,7 @@
 # every « start the bench » button). The other words of that line, and the
 # other lines of the file, are left as they are.
 #
-#   osmo-banc-args.sh lire                   wan=N|non hub=IP lora=N|non port=DEV|auto voc=rom|gapk ms=osmocom|magnetite
+#   osmo-banc-args.sh lire                   wan=N|non hub=IP lora=N|non port=DEV|auto voc=rom|gapk ms=osmocom|magnetite asm=oui|non
 #   osmo-banc-args.sh wan N [HUB_IP]         --wan --node N --hub-ip HUB (10.99.0.1)
 #   osmo-banc-args.sh wan non
 #   osmo-banc-args.sh lora 1|2 [PORT]        --lora N [--lora-port=PORT]
@@ -17,6 +17,8 @@
 #                                            the phone of the bench: osmocom (layer1 + mobile, no option) |
 #                                            magnetite (--bts-classique --ms-magnetite --gapk: the TI
 #                                            firmware on the bridge, its voice coded by the host)
+#   osmo-banc-args.sh asm oui|non            --assembly-logs: the asm trace of the emulated ARM (QEMU -d
+#                                            in_asm + the ring of executed blocks, /var/tmp/c54x-pont)
 # Taken into account at the NEXT start of the bench (nothing is restarted here).
 # =============================================================================
 set -u
@@ -37,6 +39,7 @@ sans() {   # sans wan|lora : the words of the line without that family
             lora:--lora=*|lora:--lora-port=*) continue ;;
             voc:--gapk|voc:--vocodeur-hote|voc:--vocoder-rom|voc:--vocodeur-rom) continue ;;
             ms:--ms-magnetite|ms:--bts-classique|ms:--bts-classic) continue ;;
+            asm:--assembly-logs) continue ;;
         esac
         out+=("$w")
     done
@@ -65,7 +68,8 @@ case "${1:-}" in
         pp="$(echo "$a" | sed -n 's/.* --lora-port=\([^ ]*\).*/\1/p')"; [ -n "$pp" ] && p="$pp"
         v=rom; [[ "$a" == *" --gapk "* || "$a" == *" --vocodeur-hote "* ]] && v=gapk
         m=osmocom; [[ "$a" == *" --ms-magnetite "* ]] && m=magnetite
-        echo "wan=$w hub=$h lora=$l port=$p voc=$v ms=$m" ;;
+        s=non; [[ "$a" == *" --assembly-logs "* ]] && s=oui
+        echo "wan=$w hub=$h lora=$l port=$p voc=$v ms=$m asm=$s" ;;
     wan)
         if [ "${2:-}" = non ]; then ecrire "$(sans wan)"; exit 0; fi
         [[ "${2:-}" =~ ^[0-9]{1,3}$ ]] && [ "$2" -ge 1 ] && [ "$2" -le 254 ] || err "wan N (1..254) ou wan non"
@@ -91,5 +95,11 @@ case "${1:-}" in
             magnetite) ecrire "$(sans ms | sed 's/--gapk//g; s/--vocodeur-hote//g; s/--vocoder-rom//g; s/--vocodeur-rom//g') --bts-classique --ms-magnetite --gapk" ;;
             *)         err "telephone osmocom|magnetite" ;;
         esac ;;
-    *) sed -n '8,19p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+    asm)
+        case "${2:-}" in
+            oui) ecrire "$(sans asm) --assembly-logs" ;;
+            non) ecrire "$(sans asm)" ;;
+            *)   err "asm oui|non" ;;
+        esac ;;
+    *) sed -n '8,21p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

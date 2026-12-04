@@ -84,10 +84,10 @@ if [ "$DSP_BANC" = 1 ]; then
     if [ "$OSMO_DSP_PERF" = 1 ]; then . "$HERE/perf.sh"; fi
     RUN_ARGS+=(--skip "$DSP_MODULES_RETIRES" --no-attach)
     if [ $DRY -eq 1 ]; then
-        say_begin "Transmission a run.sh puis au banc DSP"
-        say_end " -- " "$C_DIM" "Transmission a run.sh puis au banc DSP" "dry-run"
-        printf '  1. CALYPSO_PROFILE=%s bash %s %s\n' "$CALYPSO_PROFILE" "$RUN_SH" "${RUN_ARGS[*]}"
-        printf '  2. MODE=dsp PONT=%s IQ=%s INSNS=%s LOCKSTEP=%s BANC_VOCODEUR=%s%s%s bash %s\n' \
+        say_begin "Phases 2 a 5"
+        say_end " -- " "$C_DIM" "Phases 2 a 5" "dry-run"
+        printf '  2 OPERATEUR  CALYPSO_PROFILE=%s bash %s %s\n' "$CALYPSO_PROFILE" "$RUN_SH" "${RUN_ARGS[*]}"
+        printf '  3-5 DSP, QOSMO, NORF  MODE=dsp PONT=%s IQ=%s INSNS=%s LOCKSTEP=%s BANC_VOCODEUR=%s%s%s bash %s --dsp | --qosmo | --norf\n' \
             "$PONT" "$IQ" "$INSNS" "$LOCKSTEP" "$BANC_VOCODEUR" \
             "${QEMU_ICOUNT:+ QEMU_ICOUNT=$QEMU_ICOUNT}" \
             "$([ "${ASSEMBLY_LOGS:-0}" = 1 ] && echo " ASSEMBLY_LOGS=1")" "$BANC_DSP"
@@ -105,28 +105,29 @@ if [ "$DSP_BANC" = 1 ]; then
         exit 0
     fi
     # The instance 1 mobile reads mobile_pont.cfg as is (run.sh only rewrites
-    # the stick for instances 2+): align its stick ARFCN with the plan's cell,
-    # otherwise FBSB fails in a loop in the multi-operator containers.
+    # instances 2+). Rewritten by start.sh --configure (conf_ecrasable):
+    #  - its BTS (--ms-bts), otherwise FBSB fails in a loop in the
+    #    multi-operator containers - also when --ms-bts is given;
+    #  - its SIM (imsi, ki, rplmn), taken from mobile.cfg, the card generated
+    #    per operator, so that the HLR of the operator knows the IMSI.
+    # Everything through lib/ms-cfg.sh.
     _cfg_pont="$(dirname "$BANC_DSP")/mobile_pont.cfg"
-    _arfcn_pont="${PLAN_ARFCN:-${MS_ARFCN1:-${ARFCN:-1}}}"
-    # Rewritten only by start.sh --configure (conf_ecrasable): a plain start
-    # leaves mobile_pont.cfg as it is.
-    conf_ecrasable "$_cfg_pont" || { conf_garde "$_cfg_pont" "stick et SIM du mobile du banc DSP"; _cfg_pont=/nonexistent; }
-    if [ -w "$_cfg_pont" ] && [[ "$_arfcn_pont" =~ ^[0-9]+$ ]]; then
-        sed -i "s|^\([[:space:]]*\)stick [0-9]*\$|\1stick ${_arfcn_pont}|" "$_cfg_pont"
+    _sim_src="$BB_DIR/mobile.cfg"
+    if [ -w "$_cfg_pont" ] && conf_ecrasable "$_cfg_pont"; then
+        _sim=()
+        if [ -r "$_sim_src" ]; then
+            for _k in imsi ki rplmn; do
+                _v="$(ms_cfg_lire "$_sim_src" "$_k")" && _sim+=("$_k=$_v")
+            done
+        fi
+        ms_cfg_ecrire "$_cfg_pont" "bts=$MS_BTS" "${_sim[@]}"
+    elif [ -w "$_cfg_pont" ] && [ "${MS_BTS_CHOISI:-0}" = 1 ]; then
+        conf_garde "$_cfg_pont" "SIM du mobile du banc DSP"
+        ms_cfg_ecrire "$_cfg_pont" "bts=$MS_BTS"
+    else
+        conf_garde "$_cfg_pont" "BTS et SIM du mobile du banc DSP"
     fi
-    # Same template, same gap for the SIM: imsi/ki/rplmn are taken from
-    # mobile.cfg, the card that start-docker generates per operator, so the HLR
-    # of the operator's container knows the IMSI with its auth data.
-    _sim_src="/root/.osmocom/bb/mobile.cfg"
-    if [ -w "$_cfg_pont" ] && [ -r "$_sim_src" ]; then
-        for _k in imsi "ki comp128" rplmn; do
-            _l="$(grep -m1 -E "^[[:space:]]+${_k} " "$_sim_src")" || continue
-            _l="${_l//|/\\|}"
-            sed -i "s|^[[:space:]]\+${_k} .*\$|${_l}|" "$_cfg_pont"
-        done
-    fi
-    unset _cfg_pont _arfcn_pont _sim_src _k _l
+    unset _cfg_pont _sim_src _sim _k _v
     # ── [2026-12-02] THE THREE PHASES, SAID. The full start (the red phone of
     # the dock, osmo-banc.service) is the same three steps as start_core.sh,
     # start_ran.sh and start_ms.sh, one after the other: each is announced by
@@ -188,30 +189,40 @@ if [ "$DSP_BANC" = 1 ]; then
             *)  echo "[start.sh] OSMO_PHASE inconnu : $OSMO_PHASE (core | ran | ms)" >&2; exit 2 ;;
         esac
     fi
-    phase_dire 1 "COEUR DE RESEAU" "HLR, MSC, BSC, STP, MGW, SGSN, GGSN, Asterisk (seul : start_core.sh)"
+    # ══ THE START, PHASE BY PHASE (phase 1, CONFIGURATION, was startup_scripts 01-13) ══
+    #   2 OPERATEUR  operateur/run.sh, without the Calypso chain ($DSP_MODULES_RETIRES)
+    #   3 DSP        c54x_exe/run.sh --dsp     dspcon: c54x_exe on the ROM of the DSP
+    #   4 QOSMO      c54x_exe/run.sh --qosmo   qosmocon: QEMU -M calypso joined to the DSP + romload, the mobile
+    #   5 NORF       c54x_exe/run.sh --norf    norf: the bridge to osmo-bts-trx (or the air), the voice port
+    # The bridge comes LAST: it slaves its clock to the DSP's (pont/trx.py), which must be there.
+    # MODE=dsp is exported above and overrides the profile's. --sap: the "sim sap" copy of
+    # mobile_pont.cfg, for the bench only. --ms-magnetite: FIRMWARE_FLASH replaces layer1.
+    phase_banc 2 "OPERATEUR" "STP HLR MGW MSC BSC GGSN SGSN PCU Asterisk SMSC, BTS ($RUN_SH)"
     audio_start
-    say_begin "Transmission a run.sh (sans $DSP_MODULES_RETIRES)"
+    say_begin "Operateur (sans $DSP_MODULES_RETIRES)"
     if ! env CALYPSO_PROFILE="$CALYPSO_PROFILE" bash "$RUN_SH" "${RUN_ARGS[@]}"; then
-        say_end " KO " "$C_KO" "Transmission a run.sh" "le plan du fork a echoue, banc DSP non lance"
+        say_end " KO " "$C_KO" "Operateur" "operateur/run.sh a echoue, chaine Calypso non lancee"
         exit 1
     fi
-    say_end " OK " "$C_OK" "Transmission a run.sh" "profil=$CALYPSO_PROFILE, chaine Calypso laissee au banc DSP"
-    # the BTS and what the fork launched outside systemd: their cpus and their nice (13-isolation.sh)
+    say_end " OK " "$C_OK" "Operateur" "profil=$CALYPSO_PROFILE"
+    # the BTS and what the operator launched outside systemd: their cpus and their nice (13-isolation.sh)
     banc_apres_lancement
-    say_begin "Banc DSP C54x"
-    say_end " OK " "$C_OK" "Banc DSP C54x" "$BANC_DSP  (INSNS=$INSNS LOCKSTEP=$LOCKSTEP IQ=$IQ perf=$OSMO_DSP_PERF$([ "${OSMO_TRX:-0}" = 1 ] && echo " OSMO_TRX=1 : trx.highram.elf + transceiver, $(trx_ts_desc)"))"
-    # Full hand-off: this process becomes c54x_exe/run.sh (five steps, then it
-    # returns; the logs stay in /tmp/c54x-pont). MODE=dsp is exported just
-    # above and overrides the profile's.
-    # --sap: the "sim sap" copy of mobile_pont.cfg, for the bench only.
-    # --bts --ms: instance 1 (the BTS radio) first, then, once the trx
-    # firmware has switched to BTS mode (osmo-bts-trx sent POWERON:
-    # "BTS MODE: 7 514" in osmocon.log), instance 2 (the mobile + the air),
-    # which takes over.
+    chaine_calypso() {   # chaine_calypso [env VAR=...]: phases 3, 4, 5 of one Calypso (c54x_exe/run.sh)
+        local d=(env "$@" ${MS_MAGNETITE:+FIRMWARE_FLASH="$MAGNETITE_FLASH"} ${SAP_DSP_MOBILE_CFG:+MOBILE_CFG="$SAP_DSP_MOBILE_CFG"} bash "$BANC_DSP")
+        phase_banc 3 "DSP" "dspcon : c54x_exe sur la ROM du DSP (INSNS=$INSNS LOCKSTEP=$LOCKSTEP IQ=$IQ perf=$OSMO_DSP_PERF)"
+        "${d[@]}" --dsp || return 1
+        phase_banc 4 "QOSMO" "qosmocon : QEMU -M calypso rejoint le DSP, romload, puis $([ "${OSMO_TRX:-0}" = 1 ] && echo "le transceiver ($(trx_ts_desc))" || echo "le mobile")"
+        "${d[@]}" --qosmo || return 1
+        phase_banc 5 "NORF" "norf : $([ "${OSMO_TRX:-0}" = 1 ] && echo "rien (le transceiver tient 5700-5702)" || echo "le pont vers osmo-bts-trx"), le port voix"
+        "${d[@]}" --norf || return 1
+        printf '\n  journaux : /tmp/c54x-pont   suivre : %s --logs   arreter : start.sh --stop\n' "$BANC_DSP"
+    }
+    chaine_calypso || exit 1
+    # --bts --ms: the chain above is the BTS radio (trx firmware, instance 1). Once it has switched
+    # to BTS mode (osmo-bts-trx sent POWERON: "BTS MODE: 7 514" in osmocon.log), the mobile over
+    # the air: instance 2, its whole chain (DSP, qosmo, air). Explicit OSMO_TRX=0 (instance 2 must
+    # not start a second transceiver); the stock layer1 (an explicit FIRMWARE_SRC keeps precedence).
     if [ "${OSMO_TRX:-0}" = 1 ] && [ "${MS_AIR:-0}" = 1 ]; then
-        phase_dire 2 "RADIO" "le Calypso emule qui est la radio de la BTS (seule : start_ran.sh)"
-        bash "$BANC_DSP" || exit 1
-        phase_dire 3 "MOBILE" "le telephone emule, par l air (seul : start_ms.sh ; un de plus : add_ms.sh)"
         say_begin "Mobile par l'air (instance 2)"
         _ok=0
         for _i in $(seq 1 "${OSMO_TRX_BTS_ATTENTE:-150}"); do
@@ -219,26 +230,12 @@ if [ "$DSP_BANC" = 1 ]; then
             sleep 1
         done
         if [ "$_ok" = 1 ]; then
-            say_end " OK " "$C_OK" "Mobile par l'air (instance 2)" "firmware trx en mode BTS apres ${_i}s ; INSTANCE=2 AIR=1 $BANC_DSP"
+            say_end " OK " "$C_OK" "Mobile par l'air (instance 2)" "firmware trx en mode BTS apres ${_i}s"
         else
             say_end " !! " "$C_KO" "Mobile par l'air (instance 2)" "le firmware trx n'est pas en mode BTS (osmo-bts-trx absente ?) ; on lance quand meme"
         fi
         sleep 10
-        # Explicit OSMO_TRX=0: OSMO_TRX=1 is exported (the TRX is instance 1)
-        # and instance 2 must not inherit it (it would start a second
-        # transceiver on the same UDP port). The over-the-air mobile runs the
-        # stock layer1 (the profile's FIRMWARE_ELF is dropped; an explicit
-        # FIRMWARE_SRC keeps precedence).
-        # --ms-magnetite: FIRMWARE_FLASH (exported at parsing) replaces layer1
-        # for instance 2.
-        exec env -u FIRMWARE_ELF -u FIRMWARE_BIN ${FIRMWARE_SRC:+FIRMWARE_ELF="$FIRMWARE_ELF"} \
-            ${MS_MAGNETITE:+FIRMWARE_FLASH="$MAGNETITE_FLASH"} \
-            INSTANCE=2 AIR=1 OSMO_TRX=0 ${SAP_DSP_MOBILE_CFG:+MOBILE_CFG="$SAP_DSP_MOBILE_CFG"} bash "$BANC_DSP"
+        chaine_calypso -u FIRMWARE_ELF -u FIRMWARE_BIN ${FIRMWARE_SRC:+FIRMWARE_ELF="$FIRMWARE_ELF"} INSTANCE=2 AIR=1 OSMO_TRX=0 || exit 1
     fi
-    if [ "${OSMO_TRX:-0}" = 1 ]; then
-        phase_dire 2 "RADIO" "le Calypso emule qui est la radio de la BTS (seule : start_ran.sh) - pas de mobile demande (--ms)"
-    else
-        phase_dire "2 et 3" "RADIO ET MOBILE" "BTS classique : la radio est dans le coeur ; le telephone emule et son pont (seul : start_ms.sh)"
-    fi
-    exec env ${MS_MAGNETITE:+FIRMWARE_FLASH="$MAGNETITE_FLASH"} ${SAP_DSP_MOBILE_CFG:+MOBILE_CFG="$SAP_DSP_MOBILE_CFG"} bash "$BANC_DSP"
+    exit 0
 fi

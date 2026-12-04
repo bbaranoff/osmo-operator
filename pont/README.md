@@ -18,7 +18,7 @@ spectrum panel and publishes GSMTAP for Wireshark.
 operator always wins over these defaults (`setdefault`).
 
 With `BRUIT_MODE=ber` or `relais`, `pont.py` targets `BRUIT_PORT_GRGSM`
-(14730) instead of 4730 so that `qosmo/tools/injecteur_bruit.py` can sit in
+(14730) instead of 4730 so that `operateur/tools/injecteur_bruit.py` can sit in
 between.
 
 ## Command line (`pont/config.py`)

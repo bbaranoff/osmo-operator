@@ -1959,6 +1959,16 @@ class Fenetre(Gtk.Window):
                 self.c_voc.handler_unblock(self._c_voc_h)
             self.lancer([], brut=["bash", BANC_ARGS, "telephone", c.get_active_id()])
         self._c_ms_h = self.c_ms.connect("changed", telephone_choisi)
+        # [2026-12-04] THE ASM LOGS OF THE EMULATED ARM, an option of the next start (start.sh
+        # --assembly-logs, kept in OSMO_BANC_ARGS by osmo-banc-args.sh asm oui|non): QEMU -d in_asm
+        # and the ring of executed blocks, in /var/tmp/c54x-pont (on the disk, not the tmpfs).
+        self.c_asm = Gtk.CheckButton(label="Logs asm de l ARM")
+        self.c_asm.set_tooltip_text("start.sh --assembly-logs au PROCHAIN « Demarrer le banc » : trace asm de l ARM emule "
+                                    "(QEMU -d in_asm, chaque bloc a sa traduction) et anneau des blocs executes (tbring), "
+                                    "dans /var/tmp/c54x-pont/qemu-asm.log et qemu-tbring. Garde dans /etc/default/osmo-banc")
+        self.c_asm.set_active(lu.get("asm") == "oui")
+        self.c_asm.connect("toggled", lambda c: self.lancer(
+            [], brut=["bash", BANC_ARGS, "asm", "oui" if c.get_active() else "non"]))
         # [2026-12-04] THE START FOR THE MAGNETITE AND ITS VOICE, in one button: the script checks the
         # conditions (flash image, libgsm), sets the ones it can (Magnetite on the bridge + gapk,
         # A5/0), stops what runs and starts the bench. The lists follow, without running twice.
@@ -2001,11 +2011,12 @@ class Fenetre(Gtk.Window):
             g.attach(Gtk.Label(label=nom, xalign=0), 0, ligne, 1, 1)
             c.set_hexpand(True)
             g.attach(c, 1, ligne, 1, 1)
+        g.attach(self.c_asm, 0, 4, 2, 1)
         sep = Gtk.Separator()
         sep.set_margin_top(6)
-        g.attach(sep, 0, 4, 2, 1)
-        titre("Autres demarrages", 5)
-        for ligne, b in enumerate((self.b_go_mg, self.b_chaine, self.b_stop_chaine), 6):
+        g.attach(sep, 0, 5, 2, 1)
+        titre("Autres demarrages", 6)
+        for ligne, b in enumerate((self.b_go_mg, self.b_chaine, self.b_stop_chaine), 7):
             b.connect("clicked", lambda *_: pop.popdown())
             g.attach(b, 0, ligne, 2, 1)
         g.show_all()
@@ -2013,6 +2024,7 @@ class Fenetre(Gtk.Window):
         self.b_reglages.set_popover(pop)
         for c in (self.c_ms, self.c_voc, self.c_a5):
             c.connect("changed", lambda *_: self._reglages_dire())
+        self.c_asm.connect("toggled", lambda *_: self._reglages_dire())
         self._reglages_dire()
         haut.pack_start(self.b_reglages, False, False, 0)
         pastilles = Gtk.Box(spacing=4)
@@ -5121,7 +5133,8 @@ class Fenetre(Gtk.Window):
         self.l_reglages.set_text("%s · %s · %s" % (
             {"magnetite": "Magnetite"}.get(self.c_ms.get_active_id(), "osmocom"),
             {"gapk": "gapk"}.get(self.c_voc.get_active_id(), "ROM"),
-            self.A5_NOMS[a5].replace(" (en clair)", "") if a5 >= 0 else "A5/?"))
+            self.A5_NOMS[a5].replace(" (en clair)", "") if a5 >= 0 else "A5/?")
+            + (" · asm" if self.c_asm.get_active() else ""))
 
     def _sens(self, s):
         self.sens = s

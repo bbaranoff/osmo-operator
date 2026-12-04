@@ -170,8 +170,10 @@ CALYPSO_BRIDGE=""
 
 # ── startup_scripts/06-banc-dsp-menu.sh ───────────────────────
 
-# defaut : /usr/local/bin/${CALYPSO_FORK:-qosmo}   (06-banc-dsp-menu.sh:58)
-QOSMO_LAUNCHER=""
+# defaut : ${RUN_ROOT}/build/tools/qosmocon/qosmocon   (06-banc-dsp-menu.sh) - qemu-system-arm -M calypso + romload
+QOSMOCON=""
+# defaut : $(dirname "$BANC_DSP")/dspcon   (06-banc-dsp-menu.sh) - c54x_exe sur la mask-ROM
+DSPCON=""
 # defaut : 0   (06-banc-dsp-menu.sh:83)
 # choix : 0 | 1
 MENU_MODE=""

@@ -49,7 +49,7 @@ else
     y ICOUNT_AUTO && A+=(--icount)
     y ICOUNT_CUSTOM && A+=("--icount=$(v ICOUNT_SPEC)")
     y ASSEMBLY_LOGS && A+=(--assembly-logs)
-    [ -n "$(v QOSMO_LAUNCHER)" ] && A+=("--launcher=$(v QOSMO_LAUNCHER)")
+    [ -n "$(v QOSMOCON)" ] && A+=("--launcher=$(v QOSMOCON)")
     # BTS#0 and the phone
     if y BTS_CALYPSO_TRX; then
         A+=(--bts)

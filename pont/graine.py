@@ -164,10 +164,11 @@ def lancer_air(instances=None):
     import subprocess
     import sys
     if os.environ.get("PONT_AIR", "1") == "0" or not PORT:
-        log.info("air : non lance par le pont (PONT_AIR=0) : python3 pont/air.py --graine %d", PORT)
+        log.info("air : non lance par le pont (PONT_AIR=0) : norf air --graine %d", PORT)
         return None
-    air = os.path.join(os.path.dirname(os.path.abspath(__file__)), "air.py")
-    cmd = [sys.executable, "-u", air, "--graine", str(PORT)]
+    # through norf (pont/norf.py, /usr/local/bin/norf): the launcher of the air and the bridge
+    norf = os.path.join(os.path.dirname(os.path.abspath(__file__)), "norf.py")
+    cmd = [sys.executable, norf, "air", "--graine", str(PORT)]
     if instances:
         cmd += ["--instances", " ".join(str(n) for n in instances)]
 

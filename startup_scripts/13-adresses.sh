@@ -331,12 +331,7 @@ start_sap() {
             SAP_DSP_MOBILE_CFG="$_dst"
             detail="$detail ; MS#1 $_dst"
         elif [ -r "$_src" ]; then
-            sed -e "s#^\([[:space:]]*\)sim \(test\|reader\)\$#\1sim sap#" \
-                -e "s|^\([[:space:]]*\)sap-socket .*|\1sap-socket $sock|" \
-                -e "s|^\([[:space:]]*\)stick [0-9]*\$|\1stick ${PLAN_ARFCN:-${ARFCN:-1}}|" "$_src" > "$_dst.tmp" \
-                && mv -f "$_dst.tmp" "$_dst"
-            grep -q "^[[:space:]]*sap-socket " "$_dst" \
-                || sed -i "s|^\([[:space:]]*\)layer2-socket .*|&\n\1sap-socket $sock|" "$_dst"
+            ms_cfg_copier "$_src" "$_dst" sim=sap "sap=$sock" "bts=${MS_BTS:-0}" || return 1
             SAP_DSP_MOBILE_CFG="$_dst"
             detail="$detail ; MS#1 $_dst"
         else

@@ -142,27 +142,20 @@ osmo_corriger_multi_natif() {
 }
 osmo_corriger_multi_natif
 
-# ── THE QEMU MOBILE MUST LOOK FOR THE CELL ON THE RADIO PLAN'S ARFCN ─────────
-# The BSC of the multi containers transmits on PLAN_ARFCN, but the QEMU mobile
-# of instance 1 reads c54x_exe/mobile_pont.cfg as is (run.sh only rewrites
-# "stick" for instances 2+). Align the template on the radio plan:
-# radio-plan.env, then ARFCN of globals.conf, then 1. Idempotent.
+# ── THE QEMU MOBILE MUST LOOK FOR A CELL OF THE RADIO PLAN ──────────────────
+# The instance 1 mobile reads c54x_exe/mobile_pont.cfg as is. A stick on no
+# BTS of the plan (old template: 514) never finds its cell: it is put back on
+# BTS 0. A stick already on a BTS of the plan (--ms-bts) is a choice: kept.
+# lib/ms-cfg.sh writes it (and the band). Idempotent.
 osmo_aligner_arfcn_qemu() {
-    local cfg arfcn
-    arfcn="$( . /etc/osmocom/radio-plan.env 2>/dev/null; echo "${PLAN_ARFCN:-}")"
-    [ -n "$arfcn" ] || arfcn="$(sed -n 's/^ARFCN="\{0,1\}\([0-9]*\)"\{0,1\}$/\1/p' \
-        "$(dirname "$(readlink -f "$0")")/globals.conf" 2>/dev/null | tail -1)"
-    [[ "$arfcn" =~ ^[0-9]+$ ]] || arfcn=1
+    local lib cfg s
+    lib="$(dirname "$(readlink -f "$0")")/lib/ms-cfg.sh"
     for cfg in /opt/GSM/c54x_exe/mobile_pont.cfg; do
-        [ -w "$cfg" ] || continue
-        grep -qE "^[[:space:]]*stick ${arfcn}\$" "$cfg" \
-            && ! grep -qE "^[[:space:]]*no (p|e)-gsm\$" "$cfg" && continue
-        # The template only enables DCS (no p-gsm / no e-gsm): a stick on an
-        # unsupported 900 MHz ARFCN makes gsm322_cs_powerscan loop at 100% CPU,
-        # so the P/E-GSM bands are enabled as well.
-        sed -i -e "s|^\([[:space:]]*\)stick [0-9]*\$|\1stick ${arfcn}|" \
-            -e "s|^\([[:space:]]*\)no \([pe]-gsm\)\$|\1\2|" "$cfg"
-        echo "[OK] $cfg : stick ${arfcn} (ARFCN du plan radio), bandes P/E-GSM actives."
+        [ -w "$cfg" ] && [ -r "$lib" ] || continue
+        s="$(bash "$lib" lire "$cfg" stick)"
+        [ -n "$s" ] && { [ "$s" = "$(bash "$lib" arfcn 0)" ] || [ "$s" = "$(bash "$lib" arfcn 1)" ]; } && continue
+        bash "$lib" ecrire "$cfg" bts=0 \
+            && echo "[OK] $cfg : stick $(bash "$lib" arfcn 0) (BTS 0 du plan radio)."
     done
     return 0
 }

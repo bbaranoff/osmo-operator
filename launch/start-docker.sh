@@ -1232,7 +1232,7 @@ start_bridge_mode() {
         # "Containers start the full stack" below).
         PHY_MODE="faketrx"; BRIDGE_NO_PROCESS="${BRIDGE_NO_PROCESS:-0}"; BRIDGE_QEMU=1
         ENCRYPTION="${ENCRYPTION:-a5 1}"
-        echo -e "  ${CYAN}[PoC QEMU] 1 operateur · no-process + qosmo/run.sh · ${ENCRYPTION}${NC}"
+        echo -e "  ${CYAN}[PoC QEMU] 1 operateur · no-process + operateur/run.sh + qosmo/run.sh · ${ENCRYPTION}${NC}"
     else
         # ── Interactive mode ────────────────────────────────────────────────────
         # Already answered in the WAN menu ("how many run HERE"): not asked again, two

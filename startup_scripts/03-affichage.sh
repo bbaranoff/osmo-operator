@@ -13,6 +13,15 @@ say_end() { # $1=tag $2=color $3=label $4=detail
     [ -n "${4:-}" ] && printf ' %s(%s)%s' "$C_DIM" "$4" "$C_Z"
     printf '\n'
 }
+# [2026-12-04] THE FIVE PHASES OF A START, said on screen as they come:
+#   1 CONFIGURATION  options, environment, configs (startup_scripts 01-13)
+#   2 OPERATEUR      operateur/run.sh: STP HLR MGW MSC BSC GGSN SGSN PCU Asterisk SMSC, BTS, tmux
+#   3 DSP            c54x_exe/run.sh --dsp: dspcon (the DSP on its ROM)
+#   4 QOSMO          qosmocon: QEMU -M calypso + firmware, then the mobile
+#   5 NORF           norf: the bridge to the BTS (or the air), the voice port
+phase_banc() {   # phase_banc N TITLE "what it brings up"
+    printf '\n%s══════ %s/5  %s ══════%s\n       %s\n' "${C_OK:-}" "$1" "$2" "${C_Z:-}" "$3"
+}
 banner() {
     echo -e "${C_CYAN}"
     echo "╔══════════════════════════════════════════════════════╗"

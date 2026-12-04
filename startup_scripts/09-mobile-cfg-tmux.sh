@@ -7,7 +7,7 @@ if [ "$MS1_GROUP_CFG" != "$MS1_CFG" ]; then
         4247 \
         /tmp/osmocom_l2 \
         "${SAP_SOCK:-/tmp/osmocom_sap}" \
-        "$MS_ARFCN1" \
+        "$MS_BTS" \
         "$(ms_imsi 1)" \
         "$(ms_ki 1)"
     printf '  %sMS#1%s       aussi ecrit dans %s (le fichier que run.sh ouvre)\n' \
@@ -20,7 +20,7 @@ generate_mobile_cfg "$MS2_CFG" \
     4248 \
     /tmp/ms2_l2 \
     /tmp/ms2_sap \
-    "$MS_ARFCN2" \
+    "$MS_BTS" \
     "$(ms_imsi 2)" \
     "$(ms_ki 2)" \
     gsm_out gsm_in
@@ -98,39 +98,10 @@ if [ "${CALYPSO_BRIDGE:-}" = pont ]; then
         fi
         sleep 1
         printf '  %spont TRX%s : transceiver TRX-UDP d osmo-bts-trx (pont/pont.py)\n' "${C_DIM:-}" "${C_Z:-}"
-        # DEFERRED LAUNCH: run.sh first does its teardown (which checks that
-        # 5700-5702 are FREE). So bind only afterwards, otherwise we block
-        # ourselves.
-        # LOG OUTSIDE LOG_DIR: run.sh archives/erases LOG_DIR during its
-        # teardown; a pont.log opened before would end up on a DELETED inode
-        # (invisible output, "(deleted)" in /proc/<pid>/fd/1). /dev/shm
-        # survives.
-        # setsid: the bridge must survive the end of the start-native shell.
-        # The barrier waits for an EVENT, not a duration (the teardown time
-        # depends on the size of the archived logs): osmo-bts-trx, the
-        # bridge's TRX-UDP peer, only starts AFTER the teardown, so its
-        # presence proves the ports are ours.
-        # It waits for BOTH edges: the disappearance (the teardown happened -
-        # without --stop the osmo-bts-trx of the PREVIOUS run is still there
-        # and pgrep would succeed at once), then the appearance (the stack is
-        # back up). With --stop the first edge is already crossed.
-        ( _n=0
-          while [ "$_n" -lt 180 ] && pgrep -x osmo-bts-trx >/dev/null 2>&1; do
-              _n=$((_n + 1)); sleep 1
-          done
-          _dispar=$_n
-          while [ "$_n" -lt 180 ] && ! pgrep -x osmo-bts-trx >/dev/null 2>&1; do
-              _n=$((_n + 1)); sleep 1
-          done
-          if [ "$_n" -ge 180 ]; then
-              echo "[pont] osmo-bts-trx jamais (re)vu apres 180 s - demarrage quand meme"
-          else
-              echo "[pont] osmo-bts-trx parti a ${_dispar}s puis revu a ${_n}s - la pile est debout, on binde"
-          fi
-          sleep 1
-          pkill -f "$_PONT" 2>/dev/null; sleep 1
-          exec setsid python3 -u "$_PONT" ) >/dev/shm/pont.log 2>&1 &
-        disown $! 2>/dev/null || true
+        # [2026-12-04] LAUNCHED AT PHASE 5 (NORF, 15-fin.sh), once the operator is up: the
+        # teardown of operateur/run.sh (which wants 5700-5702 FREE) is over, osmo-bts-trx is there.
+        # Until then the deferred launch here waited for osmo-bts-trx to go and come back.
+        PONT_GRGSM="$_PONT"
         printf '  %spont: journal%s /dev/shm/pont.log (hors LOG_DIR, efface par le teardown)\n' "${C_DIM:-}" "${C_Z:-}"
     else
         printf '  pont introuvable (%s)\n' "$_PONT"
@@ -224,11 +195,11 @@ elif [ "$DSP_BANC" = 1 ]; then
     _ms1_cfg="${MOBILE_CFG:-$(dirname "$BANC_DSP")/mobile_pont.cfg}"
     _ms1_vty="$(sed -n 's/^ *bind 127.0.0.1 \([0-9]*\).*/\1/p' "$_ms1_cfg" 2>/dev/null | head -1)"
     printf '  %sMS#1%s       %s  IMSI %s  ARFCN %s  VTY %s  %s(banc DSP)%s\n' \
-        "$C_DIM" "$C_Z" "$_ms1_cfg" "$(ms_imsi 1)" "$MS_ARFCN1" "${_ms1_vty:-?}" "$C_DIM" "$C_Z"
+        "$C_DIM" "$C_Z" "$_ms1_cfg" "$(ms_imsi 1)" "$MS_STICK1 (BTS $MS_BTS)" "${_ms1_vty:-?}" "$C_DIM" "$C_Z"
     printf '  %s           %s non lance (module l2 retire du plan)%s\n' \
         "$C_DIM" "$MS1_CFG" "$C_Z"
 else
-    printf '  %sMS#1%s       %s  IMSI %s  ARFCN %s  VTY 4247\n' "$C_DIM" "$C_Z" "$MS1_CFG" "$(ms_imsi 1)" "$MS_ARFCN1"
+    printf '  %sMS#1%s       %s  IMSI %s  ARFCN %s  VTY 4247\n' "$C_DIM" "$C_Z" "$MS1_CFG" "$(ms_imsi 1)" "$MS_STICK1 (BTS $MS_BTS)"
 fi
 # THE MOBILE VTY PORT IS PUBLISHED, NOT GUESSED. In --dsp the mobile listens
 # on 4347 (mobile_pont.cfg), otherwise on 4247 - and everything that opens
@@ -269,7 +240,7 @@ if [ "$ACTION" = "start" ] && [ "$DRY" -ne 1 ]; then
     printf '%s\n' "$MS1_LOG" > /run/osmo-banc/mobile-log 2>/dev/null && chmod 644 /run/osmo-banc/mobile-log 2>/dev/null
     command -v systemctl >/dev/null 2>&1 && systemctl set-environment "OSMO_BB1_VTY_PORT=$MS1_VTY_PORT" "OSMO_MOBILE_LOG=$MS1_LOG" 2>/dev/null || true
 fi
-printf '  %sMS#2%s       %s  IMSI %s  ARFCN %s  VTY 4248\n' "$C_DIM" "$C_Z" "$MS2_CFG" "$(ms_imsi 2)" "$MS_ARFCN2"
+printf '  %sMS#2%s       %s  IMSI %s  ARFCN %s  VTY 4248\n' "$C_DIM" "$C_Z" "$MS2_CFG" "$(ms_imsi 2)" "$MS_STICK1 (BTS $MS_BTS)"
 printf '  %sjournaux%s   %s\n' "$C_DIM" "$C_Z" "$LOG_DIR"
 printf '  %s%-10s%s %s\n' "$C_DIM" "$MS1_LOG_NOM" "$C_Z" "$MS1_LOG"
 printf '  %schiffrement%s %s\n' "$C_DIM" "$C_Z" "$ENCRYPTION"

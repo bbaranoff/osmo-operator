@@ -17,12 +17,12 @@ import sys
 # see trx.py Transmitter.run).
 os.environ.setdefault("PONT_UL_RETARD_MAX", "0")
 
-# NOISE INJECTOR (qosmo/tools/injecteur_bruit.py, grgsm target).
+# NOISE INJECTOR (operateur/tools/injecteur_bruit.py, grgsm target).
 # The gr-gsm L1 of QEMU listens for GSMTAP on 4730, hard-coded: to insert the
 # injector, the bridge is what aims elsewhere. BRUIT_MODE=ber or relais (the
 # only modes that make sense on already decoded L2 blocks) aims at
 # BRUIT_PORT_GRGSM (14730), where the injector listens
-# (qosmo/run_modules/38-bruit.sh, c54x_exe/run.sh). Without BRUIT_MODE nothing
+# (osmo-operator/operateur/run_modules/38-bruit.sh, c54x_exe/run.sh). Without BRUIT_MODE nothing
 # changes. PONT_GSMTAP_PORT set by the operator (or by c54x_exe/run.sh) wins.
 if os.environ.get("BRUIT_MODE", "") in ("ber", "relais"):
     os.environ.setdefault("PONT_GSMTAP_PORT", os.environ.get("BRUIT_PORT_GRGSM", "14730"))

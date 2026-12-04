@@ -71,7 +71,7 @@ def parse(argv=None):
         rssi=int(_env("PONT_RSSI", "60")),
         # 4730 is the target: the fixed port of the gr-gsm L1 of QEMU
         # (calypso_l1_grgsm.c). PONT_GSMTAP_PORT allows inserting
-        # qosmo/tools/injecteur_bruit.py (grgsm target, 14730 -> 4730); pont.py
+        # operateur/tools/injecteur_bruit.py (grgsm target, 14730 -> 4730); pont.py
         # sets it by itself when BRUIT_MODE is ber or relais.
         gsmtap_port=int(_env("PONT_GSMTAP_PORT", "4730")),
         sch_port=4731,

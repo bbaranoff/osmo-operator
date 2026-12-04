@@ -2,7 +2,7 @@
 #  install_modules/_lib/inst.sh - contract of the installation modules
 # =============================================================================
 #
-#  Same principle as qosmo/run_modules/_lib/mod.sh, but for installation.
+#  Same principle as osmo-operator/operateur/run_modules/_lib/mod.sh, but for installation.
 #  The steps do not "start" anything, they transform the machine: for each
 #  one we want to know whether it is ALREADY done (idempotence) and whether
 #  it SUCCEEDED (verification).

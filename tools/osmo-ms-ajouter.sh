@@ -8,7 +8,7 @@
 # its own air (pont/air.py) between it and the cell: it hears the BCCH on the
 # bench's ARFCN, registers, and can call and be called like the first one.
 #
-#   osmo-ms-ajouter.sh ajouter [--sans-ecran] [--firmware FW]
+#   osmo-ms-ajouter.sh ajouter [--sans-ecran] [--firmware FW] [--bts 0|1]
 #                                               the next free phone, its window
 #   osmo-ms-ajouter.sh retirer N | tous         switch phone N off (or all of them)
 #   osmo-ms-ajouter.sh liste                    N <TAB> IMSI <TAB> MSISDN <TAB> etat
@@ -68,8 +68,11 @@ node()   {   # as tools/osmo-sim.sh plan_node
     case "$n" in [1-9]) ;; *) n=1 ;; esac
     echo "$n"
 }
-imsi()   { printf '00101%04d%06d' "$OP" "$1"; }
-ki()     { printf '00 11 22 33 44 55 66 77 88 99 aa bb cc dd %02x %02x' "$1" "$OP"; }
+# IMSI, Ki, VTY port, ARFCN of each BTS and the writing of the mobile configs: lib/ms-cfg.sh
+# shellcheck source=../lib/ms-cfg.sh
+. "$REPO/lib/ms-cfg.sh"
+export MS_OP_ID="$OP"
+imsi()   { ms_imsi "$1"; }
 msisdn() { printf '%d' $(( $(node) * 100000 + OP * 100 + $1 )); }
 # THE mobile.cfg OF MS X, WRITTEN HERE: /run/osmo-ms/mobile-X.cfg, the template
 # with everything that must differ from one MS to the next, numbered by X:
@@ -83,14 +86,10 @@ msisdn() { printf '%d' $(( $(node) * 100000 + OP * 100 + $1 )); }
 cfg_ms() {   # cfg_ms X [sim-du-banc] -> path of the file
     local x="$1" f="/run/osmo-ms/mobile-$1.cfg"
     install -d -m755 /run/osmo-ms
-    sed -e "s#/tmp/osmocom_l2\\b#/tmp/osmocom_l2_$x#" -e "s#/tmp/osmocom_sap\\b#/tmp/osmocom_sap_$x#" \
-        -e "s#/tmp/ms_data\\b#/tmp/ms_data_$x#" \
-        -e "s#^\\([[:space:]]*alsa-output-dev\\) .*#\\1 ${OSMO_MS_ALSA_OUT:-default}#" \
-        -e "s#^\\([[:space:]]*alsa-input-dev\\) .*#\\1 ${OSMO_MS_ALSA_IN:-default}#" "$GABARIT" > "$f"
-    if [ "${2:-}" != sim-du-banc ]; then
-        sed -i -e "s|^\([[:space:]]*\)imsi [0-9]*\$|\1imsi $(imsi "$x")|" \
-               -e "s|^\([[:space:]]*\)ki comp128 .*\$|\1ki comp128 $(ki "$x")|" "$f"
-    fi
+    local sim=("imsi=$(ms_imsi "$x")" "ki=$(ms_ki "$x")")
+    [ "${2:-}" = sim-du-banc ] && sim=()
+    ms_cfg_copier "$GABARIT" "$f" "l2=/tmp/osmocom_l2_$x" "sap=/tmp/osmocom_sap_$x" "data=/tmp/ms_data_$x" \
+        "alsa_out=${OSMO_MS_ALSA_OUT:-default}" "alsa_in=${OSMO_MS_ALSA_IN:-default}" "${sim[@]}" >&2 || return 1
     echo "$f"
 }
 
@@ -162,9 +161,9 @@ unite() {   # unite NAME cmd... : (re)start a transient unit
 noter() { install -d -m755 /run/osmo-ms; printf 'L1=%s\nAPP=%s\n' "$2" "$3" > "/run/osmo-ms/ms-$1.env"; }
 arfcn_de() {   # the ARFCN of the cell a layer 1 hears
     case "$1" in
-        faketrx) sed -n 's/^PLAN_ARFCN_BTS1=//p' /etc/osmocom/radio-plan.env 2>/dev/null | tail -1 ;;
+        faketrx) ms_bts_arfcn 1 2>/dev/null ;;
         virtphy) awk '/^ bts 2$/{b=1} b && $1=="arfcn"{print $2; exit}' /etc/osmocom/osmo-bsc.cfg 2>/dev/null ;;
-        *)       sed -n 's/^PLAN_ARFCN=//p' /etc/osmocom/radio-plan.env 2>/dev/null | tail -1 ;;
+        *)       ms_bts_arfcn 2>/dev/null ;;
     esac
 }
 l1_lancer() {   # l1_lancer X faketrx|virtphy : the layer 1, its socket up
@@ -199,12 +198,12 @@ l23_hors_qemu() {   # l23_hors_qemu X APP : the layer 2/3 over a faketrx / virtp
     case "$app" in
         mobile)   # its own SIM, its sockets, its VTY port; no « stick »: not the bench's ARFCN
             cfg="$(cfg_ms "$x")"
-            sed -i -e '/^[[:space:]]*stick /d' -e "s/^\\( *bind 127\\.0\\.0\\.1 \\)[0-9]*\$/\\1$((4247 + 100 * (x - 1)))/" "$cfg"
+            ms_cfg_ecrire "$cfg" stick=aucun "vty=$(ms_vty "$x")" || return 1
             bash "$REPO/tools/osmo-sim.sh" hlr --creer --imsi "$(imsi "$x")" --ms "$x" --op "$OP" 2>&1 | sed 's/^/    /' || true
             unite "osmo-ms-l23-$x" "$bin" -c "$cfg" ;;
         ccch_scan) "$bin" -h 2>&1 | grep -q -- '--arfcn' || a=""     # a build without the option would refuse -a
                    unite "osmo-ms-l23-$x" "$bin" -s "$sock" -i 127.0.0.1 ${a:+-a "$a"} ;;
-        bcch_scan) unite "osmo-ms-l23-$x" "$bin" -s "$sock" -i 127.0.0.1 ${a:+-a "$a"} -v $((4247 + 100 * (x - 1))) ;;
+        bcch_scan) unite "osmo-ms-l23-$x" "$bin" -s "$sock" -i 127.0.0.1 ${a:+-a "$a"} -v "$(ms_vty "$x")" ;;
         cell_log)  unite "osmo-ms-l23-$x" "$bin" -s "$sock" -i 127.0.0.1 -l "/run/osmo-ms/cell_log-$x.txt" -n ;;
     esac || return 1
     sleep 2
@@ -226,7 +225,8 @@ ajouter() {
         case "$1" in
             --sans-ecran) ecran=0 ;;
             --firmware)   fw="${2:-}"; shift ;;
-            *) _err "ajouter : option inconnue $1 (--sans-ecran | --firmware MODELE/FICHIER.elf)"; exit 1 ;;
+            --bts)        case "${2:-}" in 0|1) export MS_BTS="$2" ;; *) _err "--bts 0 (BTS principale) ou 1 (side-car)"; exit 1 ;; esac; shift ;;
+            *) _err "ajouter : option inconnue $1 (--sans-ecran | --firmware MODELE/FICHIER.elf | --bts 0|1)"; exit 1 ;;
         esac
         shift
     done

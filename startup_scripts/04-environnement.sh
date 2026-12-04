@@ -1,5 +1,6 @@
 # 04-environnement.sh - part of start.sh (environment, encryption, TRX bridge)
 # Sourced by start.sh in the main shell: same order, same variables.
+[ "$ACTION" = start ] && phase_banc 1 "CONFIGURATION" "options, environnement, plan radio, configs des mobiles (startup_scripts 01-13)"
 say_begin "Chargement de l'environnement"
 if [ -f "$HERE/environment/load.env" ]; then
     set -a; . "$HERE/environment/load.env"; set +a

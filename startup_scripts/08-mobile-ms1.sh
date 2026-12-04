@@ -6,7 +6,7 @@ generate_mobile_cfg "$MS1_CFG" \
     4247 \
     /tmp/osmocom_l2 \
     "${SAP_SOCK:-/tmp/osmocom_sap}" \
-    "$MS_ARFCN1" \
+    "$MS_BTS" \
     "$(ms_imsi 1)" \
     "$(ms_ki 1)"
 # The copy the launcher really opens. It is REGENERATED rather than copied:

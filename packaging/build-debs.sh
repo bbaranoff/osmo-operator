@@ -165,7 +165,7 @@ Recommends: pulseaudio, pulseaudio-utils, asterisk, wireshark
 Homepage: https://github.com/bbaranoff/osmo-operator
 Description: banc GSM/EGPRS Osmocom - lanceur, configurations, outils
  Le depot osmo-operator installe en /opt/GSM/osmo-operator : start-native.sh
- (lanceur natif, qui delegue a qosmo/run.sh), les gabarits de
+ (lanceur natif : l operateur dans operateur/run.sh, puis qosmo et le DSP), les gabarits de
  configuration Osmocom et Asterisk, les scripts reseau/WAN/SS7, les checks, le
  menu et les icones du bureau. Les demons Osmocom eux-memes (osmo-stp, hlr,
  msc, bsc, bts...) ne sont pas dans ce paquet : ils viennent du depot Osmocom
@@ -214,7 +214,7 @@ if wanted qemu-calypso; then
     V="$(tree_version "$QOSMO_SRC")"
     P="$WORK/qemu-calypso"; D="$P/opt/GSM/qosmo"
     mkdir -p "$D/build" "$D/share/qemu" "$P/DEBIAN"
-    for d in run_modules environnement cfgs tmux_modules opt-gsm-scripts; do
+    for d in run_modules environnement; do   # qosmocon only: the operator is osmo-operator/operateur
         [ -d "$QOSMO_SRC/$d" ] || continue
         tar -C "$QOSMO_SRC" --exclude='__pycache__' -cf - "$d" | tar -C "$D" -xf -
     done
@@ -237,6 +237,12 @@ if wanted qemu-calypso; then
             || { echo "compilation du lanceur qosmo echouee ($QOSMO_SRC/tools/qosmo-launch)" >&2; exit 1; }
         install -m755 "$QOSMO_SRC/tools/qosmo-launch/qosmo" "$P/usr/local/bin/qosmo"
     fi
+    # [2026-12-04] qosmocon (ninja -C build qosmocon): QEMU -M calypso + the romload of the
+    # firmware, what run.sh (40-qemu.sh) and c54x_exe/run.sh start. In build/ like the binary,
+    # where bench.env names it (QOSMOCON); it finds qemu-system-arm next to it in ../../.
+    QC="$QOSMO_SRC/build/tools/qosmocon/qosmocon"
+    [ -x "$QC" ] || ninja -C "$QOSMO_SRC/build" qosmocon >/dev/null || { echo "qosmocon absent : $QC" >&2; exit 1; }
+    install -D -m755 "$QC" "$D/build/tools/qosmocon/qosmocon"
     # gdb console over telnet (run_modules/44-gdb-telnet.sh): the server, the
     # panel generator and the generated panel. gdb-multiarch and telnet go in
     # Depends: without them the module reports failure (non-blocking).
@@ -266,9 +272,8 @@ Recommends: osmo-operator, calypso-firmware
 Homepage: https://github.com/bbaranoff/qosmO
 Description: QEMU avec la machine calypso (telephone Osmocom-BB emule) et son lanceur
  qemu-system-arm construit depuis qosmo, avec le modele de SoC Calypso
- (ARM946, TPU/TSP, SIM, couche 1 gr-gsm), le lanceur run.sh et ses modules
- (run_modules/), l environnement du banc (environnement/bench.env), les
- configurations du mobile (cfgs/) et les dispositions tmux. Installe en
+ (ARM946, TPU/TSP, SIM, couche 1 gr-gsm), qosmocon et le lanceur run.sh
+ (QEMU + firmware, run_modules/, environnement/bench.env). Installe en
  /opt/GSM/qosmo, sans les sources ni l arbre de construction.
 CTL
     build_pkg "$P" qemu-calypso "$V" "$ARCH_HOST"

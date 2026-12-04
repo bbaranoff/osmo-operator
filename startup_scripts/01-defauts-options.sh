@@ -150,6 +150,11 @@ Usage : ./start-native.sh [options] [mode]
                         il est lance quand le firmware trx est en mode BTS.
                             ./start-native.sh --bts          la radio de la BTS seule
                             ./start-native.sh --bts --ms     la BTS et le mobile, par l'air
+    --ms-bts N          [2026-12-04] la BTS sur laquelle les mobiles campent (stick) :
+                        0 = BTS principale (ARFCN), 1 = side-car (ARFCN_BTS1).
+                        Ecrit dans les configs des mobiles meme conservees ; aussi
+                        demande par --menu, et MS_BTS=N dans l environnement.
+                            ./start_ms.sh --bts --ms --ms-bts 1
     --ms-magnetite      [2026-10-21] comme --ms, mais le mobile est le VRAI firmware TI :
                         FreeCalypso Magnetite (cible c139, config hybrid-ui-vo, compile
                         avec le TMS470 sous Wine ; doc/magnetite.md) en flash a la place
@@ -177,11 +182,11 @@ Usage : ./start-native.sh [options] [mode]
                         (--omnikey, --sim-reader : pareil)
     --sap=sim           SIM via SAP : la SIM logicielle, meme avec une carte
     --no-sap            pas de SIM via SAP (la SIM de test du mobile), par defaut
-    --launcher <bin>    lanceur C de QEMU a utiliser (defaut : /usr/local/bin/qosmo).
-                        Il remplace l'appel direct a qemu-system-arm : memes
-                        defauts, sockets et pty publies (<RUN_DIR>/modem.pty),
-                        osmocon direct. Se compile dans
-                        /opt/GSM/qosmo/tools/qosmo-launch (make ALIAS=qosmo install).
+    --launcher <bin>    qosmocon a utiliser (defaut : qosmo/build/tools/qosmocon/qosmocon,
+                        ninja -C /opt/GSM/qosmo/build qosmocon). Il lance lui-meme
+                        qemu-system-arm -M calypso et charge le firmware : options
+                        et sockets d'osmocon (QOSMOCON=<bin> pareil). Le DSP : dspcon
+                        (make -C /opt/GSM/c54x_exe dspcon, DSPCON=<bin>).
     --list              affiche le plan (delegue a run.sh --list)
     --dry-run           deroule sans effet de bord
     --profile <nom>     force le profil
@@ -215,7 +220,7 @@ Usage : ./start-native.sh [options] [mode]
                         (T3101) restent muraux : a 14 x, l'attach peut encore
                         buter dessus. Runs du 2026-10-19 02:06 et 02:20.
     --icount[=SPEC]     QEMU avec -icount SPEC (defaut : auto ; = QEMU_ICOUNT),
-                        en --dsp (c54x_exe) comme en --grgsm (run_modules/40-qemu).
+                        en --dsp (c54x_exe) comme en --grgsm (qosmo/run.sh).
     --no-attach         ne s'attache pas a tmux a la fin (= CALYPSO_NO_ATTACH=1 ;
                         c'est ce que pose osmo-banc.service : personne devant)
     --check-paths       verifie les dependances declarees
@@ -370,6 +375,10 @@ while [ $# -gt 0 ]; do
         # --ms: without --bts it is the default (mobile + bridge); with --bts,
         # instance 2 over the air
         --ms)          MS_AIR=1 ;;
+        # --ms-bts N: the BTS the mobiles camp on (stick), 0 main cell, 1 side-car
+        # (startup_scripts/06-banc-dsp-menu.sh, lib/ms-cfg.sh)
+        --ms-bts)      case "${2:-}" in 0|1) MS_BTS="$2" ;; *) printf '%s\n\n' "--ms-bts attend 0 (BTS principale) ou 1 (side-car)" >&2; usage >&2; exit 2 ;; esac; shift ;;
+        --ms-bts=*)    MS_BTS="${1#*=}" ;;
         # --ms-magnetite: --ms with the TI firmware (Magnetite) in flash, see the help
         --ms-magnetite) MS_AIR=1; MS_MAGNETITE=1
                        MAGNETITE_FLASH="${MAGNETITE_FLASH:-/opt/GSM/firmware/magnetite/c139-flash.img}"
@@ -378,7 +387,7 @@ while [ $# -gt 0 ]; do
                        # would also reach instance 1 (the BTS radio), which would
                        # boot Magnetite instead of the trx firmware. It is only
                        # passed to the mobile (exec below).
-                       # MS_MAGNETITE IS exported: qosmo/run_modules/08-gabarits.sh
+                       # MS_MAGNETITE IS exported: osmo-operator/operateur/run_modules/08-gabarits.sh
                        # regenerates the templates in run.sh (another bash), and
                        # without it generate_configs.sh sets SDCCH8 on TS1
                        # (__TS1_PCHAN_BTS0__): IMM ASS on TS1, SABM of Magnetite
@@ -396,8 +405,8 @@ while [ $# -gt 0 ]; do
         --softsim)     SAP_MODE=1; export SAP_MODE ;;   # alias of --sap
         --omnikey|--sim-reader) SAP_MODE=1; SAP_TYPE=pcsc; export SAP_MODE SAP_TYPE ;;
         --no-sap)      SAP_MODE=0; export SAP_MODE ;;
-        --launcher)    QOSMO_LAUNCHER="${2:-}"; export QOSMO_LAUNCHER; shift ;;
-        --launcher=*)  QOSMO_LAUNCHER="${1#*=}"; export QOSMO_LAUNCHER ;;
+        --launcher)    QOSMOCON="${2:-}"; export QOSMOCON; shift ;;
+        --launcher=*)  QOSMOCON="${1#*=}"; export QOSMOCON ;;
         --wan=*)       WAN_MESH=1
                        if [ -f "${1#*=}" ]; then WAN_IMPORT_FILES+=("${1#*=}"); else WAN_NODES="${1#*=}"; fi ;;
         --wan-nodes)   WAN_MESH=1; WAN_NODES="${2:-}"; shift ;;

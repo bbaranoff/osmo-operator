@@ -153,6 +153,9 @@ inst_bureau_run() {
     # from apt, not from pip.
     ln -sf "$INST_TREE/tools/osmo-c123-gtk.py" /usr/local/bin/c123
     ln -sf "$INST_TREE/tools/osmo-c123-gtk.py" /usr/local/bin/osmo-c123
+    # norf: the air, the bridge and the voice port of the bench without RF (pont/norf.py),
+    # used by c54x_exe/run.sh (step 5), the gr-gsm bridge and pont/graine.py
+    ln -sf "$INST_TREE/pont/norf.py" /usr/local/bin/norf
     # osmo-ms-pont: the chain without the mobile + its air (tools/osmo-ms-pont.py)
     ln -sf "$INST_TREE/tools/osmo-ms-pont.py" /usr/local/bin/osmo-ms-pont
     # osmo-gtk / constellation / iq-visual: the same window (menu entry osmo-gtk.desktop)

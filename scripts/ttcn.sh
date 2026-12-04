@@ -431,9 +431,9 @@ precheck() {
             [ -f "$f" ] && ports="$ports $(sed -n 's/^vty_port=//p' "$f")"
         done
     done
-    if pgrep -f 'qosmo/run.sh|osmo-bsc -c|osmo-msc -c|osmo-bts-trx|/etc/osmocom/osmo-(hlr|mgw|stp|sip-connector)\.cfg' >/dev/null; then
+    if pgrep -f 'qosmo/run.sh|operateur/run.sh|osmo-bsc -c|osmo-msc -c|osmo-bts-trx|/etc/osmocom/osmo-(hlr|mgw|stp|sip-connector)\.cfg' >/dev/null; then
         say "le banc tourne encore :"
-        pgrep -af 'qosmo/run.sh|osmo-bsc -c|osmo-msc -c|osmo-bts-trx|/etc/osmocom/osmo-(hlr|mgw|stp|sip-connector)\.cfg' \
+        pgrep -af 'qosmo/run.sh|operateur/run.sh|osmo-bsc -c|osmo-msc -c|osmo-bts-trx|/etc/osmocom/osmo-(hlr|mgw|stp|sip-connector)\.cfg' \
             | sed 's/^/[ttcn]   /' | cut -c1-140
         busy=1
     fi

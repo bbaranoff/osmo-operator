@@ -46,27 +46,25 @@ banc_dsp_arreter_instances() {
     return 0
 }
 
-# --- 2b. C launcher of QEMU (qosmo) -------------------------------------------
-# QEMU is not called directly by 40-qemu.sh: the qosmo tree carries a C
-# launcher, tools/qosmo-launch, installed in /usr/local/bin/qosmo. It sets the
-# working defaults (calypso machine + DSP ROMs, -cpu arm946, -gdb tcp::1234,
-# -serial pty x2, -monitor unix:$RUN_DIR/...), reads l1s/last_rach in the
-# ELF, and publishes stable links to the ptys ($RUN_DIR/modem.pty for
-# osmocon, $RUN_DIR/irda.pty). Options: --bind, --trx-port, --iq-tee,
-# --l1ctl, --monitor, --gdb (see `qosmo --help`).
-# The name is passed to run.sh through QOSMO_LAUNCHER; if missing, 40-qemu.sh
-# falls back to the historical qemu-system-arm line - said, without blocking.
-say_begin "Lanceur QEMU"
-: "${QOSMO_LAUNCHER:=/usr/local/bin/${CALYPSO_FORK:-qosmo}}"
-export QOSMO_LAUNCHER
-if [ -x "$QOSMO_LAUNCHER" ]; then
-    say_end " OK " "$C_OK" "Lanceur QEMU" "$QOSMO_LAUNCHER ($("$QOSMO_LAUNCHER" -V 2>/dev/null | head -1))"
-elif [ -f "$RUN_ROOT/tools/qosmo-launch/qosmo-launch.c" ] && command -v gcc >/dev/null 2>&1 \
-     && make -s -C "$RUN_ROOT/tools/qosmo-launch" install >/dev/null 2>&1 && [ -x "$QOSMO_LAUNCHER" ]; then
-    say_end " OK " "$C_OK" "Lanceur QEMU" "$QOSMO_LAUNCHER (compile a l'instant depuis $RUN_ROOT/tools/qosmo-launch)"
+# --- 2b. The two launchers: qosmocon (qosmo) and dspcon (c54x_exe) ----------
+# [2026-12-04] QEMU and the DSP are no longer started by hand:
+#   qosmocon  qosmo/build/tools/qosmocon/qosmocon (ninja -C qosmo/build qosmocon):
+#             qemu-system-arm -M calypso AND the romload of the firmware (osmocon's
+#             options and sockets). Used by qosmo/run.sh (40-qemu.sh) and c54x_exe/run.sh.
+#   dspcon    c54x_exe/dspcon (make -C c54x_exe dspcon): c54x_exe on the mask-ROM,
+#             served to QEMU on its socket (CALYPSO_DSP_EXTERN). Used by c54x_exe/run.sh.
+# Missing, they are built here; otherwise the launch stops at the module that needs them.
+say_begin "Lanceurs qosmocon / dspcon"
+QOSMOCON="${QOSMOCON:-$RUN_ROOT/build/tools/qosmocon/qosmocon}"
+DSPCON="${DSPCON:-$(dirname "$BANC_DSP")/dspcon}"
+export QOSMOCON DSPCON
+[ -x "$QOSMOCON" ] || ninja -C "$RUN_ROOT/build" qosmocon >/dev/null 2>&1 || true
+{ [ -x "$DSPCON" ] || [ ! -f "$(dirname "$BANC_DSP")/src/dspcon.c" ]; } || make -s -C "$(dirname "$BANC_DSP")" dspcon >/dev/null 2>&1 || true
+if [ -x "$QOSMOCON" ] && { [ -x "$DSPCON" ] || [ "${DSP_MODE:-1}" != 1 ]; }; then
+    say_end " OK " "$C_OK" "Lanceurs qosmocon / dspcon" "$QOSMOCON ; $DSPCON"
 else
-    say_end "WARN" "$C_SK" "Lanceur QEMU" "$QOSMO_LAUNCHER absent : 40-qemu.sh appellera qemu-system-arm directement"
-    printf '       %s-> make -C %s/tools/qosmo-launch install%s\n' "$C_DIM" "$RUN_ROOT" "$C_Z"
+    say_end "WARN" "$C_SK" "Lanceurs qosmocon / dspcon" \
+        "$([ -x "$QOSMOCON" ] || echo "qosmocon absent (ninja -C $RUN_ROOT/build qosmocon) ")$([ -x "$DSPCON" ] || echo "dspcon absent (make -C $(dirname "$BANC_DSP") dspcon)")"
 fi
 # ══ --menu: ASK instead of guessing ═══════════════════════════════════════
 # The launcher resolves the profile, the node, the inter-STP and the WAN on
@@ -81,6 +79,9 @@ fi
 # It steps aside when nobody can answer (no terminal, --dry-run, NO_MENU=1
 # set by start-docker.sh in front of a container): a question without a
 # reader is a launch that freezes without saying so.
+# The plan and the parameters of the mobiles: one source, lib/ms-cfg.sh.
+# shellcheck source=lib/ms-cfg.sh
+. "$HERE/lib/ms-cfg.sh"
 menu_interactif() {
     [ "${MENU_MODE:-0}" -eq 1 ] || return 0
     [ "${NO_MENU:-0}" = "1" ] && return 0
@@ -205,9 +206,15 @@ menu_interactif() {
         "$([ "${REGEN_GABARITS:-0}" -eq 1 ] && echo 0 || echo 1)" \
         && REGEN_GABARITS=1 || REGEN_GABARITS=0
 
-    printf "  %smenu%s       profil=%s  noeud=%s  op=%s  hub=%s  wan=%s  regen=%s\n" \
+    MS_BTS="$(_menu "BTS du mobile" \
+        "Sur quelle BTS le mobile campe-t-il (stick) ?" \
+        "${MS_BTS:-0}" \
+        0 "BTS principale, ARFCN $(ms_bts_arfcn 0 2>/dev/null || echo ?)" \
+        1 "side-car,       ARFCN $(ms_bts_arfcn 1 2>/dev/null || echo ?)")"
+
+    printf "  %smenu%s       profil=%s  noeud=%s  op=%s  hub=%s  wan=%s  regen=%s  bts-ms=%s\n" \
         "${C_DIM:-}" "${C_Z:-}" "$PROFILE" "${NODE_ID:-?}" "$NODE_OP" \
-        "${HUB_IP:-inchange}" "$WAN_MESH" "$REGEN_GABARITS"
+        "${HUB_IP:-inchange}" "$WAN_MESH" "$REGEN_GABARITS" "$MS_BTS"
 }
 menu_interactif
 
@@ -266,7 +273,7 @@ if [ -n "${L2_CLIENT_CHOISI:-}" ]; then
 fi
 export CALYPSO_L2_CLIENT="${CALYPSO_L2_CLIENT:-mobile}"
 # ── THE BUFFER OF THE `mobile` ALSA-PULSEAUDIO PLUGIN ───────────────────────
-# The mechanism is the one documented in qosmo/run_modules/70-l2.sh ("MUTE
+# The mechanism is the one documented in osmo-operator/operateur/run_modules/70-l2.sh ("MUTE
 # DOWNLINK"): the `mobile` writes one GSM frame (160 samples, 20 ms) per
 # `snd_pcm_writei`, and if the plugin buffer is too short each write returns
 # -EPIPE; pq_alsa.c answers with a silent `snd_pcm_prepare()`, which TEARS
@@ -345,7 +352,7 @@ mkdir -p "$BB_DIR"
 MS_TEMPLATE=""
 for t in \
     "${OQC_ROOT:-}/cfgs/mobile_group1.cfg" \
-    "$RUN_ROOT/cfgs/mobile_group1.cfg" \
+    "$HERE/operateur/cfgs/mobile_group1.cfg" \
     "$HERE/configs/mobile.cfg.template" \
     "$HERE/configs/mobile.cfg" \
     "$BB_DIR/mobile_group1.cfg" \
@@ -359,9 +366,14 @@ ms_sim_mode() {
     if [ "${SAP_MODE:-0}" = 1 ] && [ "$1" = "${SAP_SOCK:-/tmp/osmocom_sap}" ]; then echo sap; else echo test; fi
 }
 generate_mobile_cfg() {
-    local dest="$1" vty_port="$2" l2sock="$3" sapsock="$4" arfcn="$5" imsi="$6" ki="$7"
+    local dest="$1" vty_port="$2" l2sock="$3" sapsock="$4" bts="$5" imsi="$6" ki="$7"
     # An existing mobile config is kept: only start.sh --configure rewrites it.
-    if ! conf_ecrasable "$dest"; then conf_garde "$dest" "config du mobile"; return 0; fi
+    # Its BTS is still the one chosen for this launch (--ms-bts).
+    if ! conf_ecrasable "$dest"; then
+        conf_garde "$dest" "config du mobile"
+        [ "$MS_BTS_CHOISI" = 1 ] && ms_cfg_ecrire "$dest" "bts=$bts"
+        return 0
+    fi
     # ALSA devices PER MOBILE. The template carries gsm_out/gsm_in for
     # everybody; keeping that would put both mobiles on the same sink and the
     # same source, i.e. the audio loop (cf. /etc/asound.conf).
@@ -378,23 +390,9 @@ generate_mobile_cfg() {
         tpl=""
     fi
     if [ -n "$tpl" ]; then
-        # the template carries "sim sap": only the MS#1 of --sap keeps it
-        # (delimiter #: the | of s|..| would break the \| alternation of sed)
-        local _sim_sed=(-e "s#^\([[:space:]]*\)sim \(sap\|test\|reader\)\$#\1sim $(ms_sim_mode "$sapsock")#")
-        sed \
-            -e "s|bind 127.0.0.1 424[0-9]|bind 127.0.0.1 ${vty_port}|" \
-            -e "s|layer2-socket /tmp/osmocom_l2[_0-9]*|layer2-socket ${l2sock}|" \
-            -e "s|sap-socket /tmp/osmocom_sap[_0-9]*|sap-socket ${sapsock}|" \
-            "${_sim_sed[@]}" \
-            -e "s|stick [0-9]*|stick ${arfcn}|" \
-            -e "s|^\([[:space:]]*\)imsi .*|\1imsi ${imsi}|" \
-            -e "s|^\([[:space:]]*\)imei .*|\1imei $(rand_imei) 0|" \
-            -e "s|^\([[:space:]]*\)ki .*|\1ki comp128 ${ki}|" \
-            -e "s|alsa-output-dev .*|alsa-output-dev ${aout}|" \
-            -e "s|alsa-input-dev .*|alsa-input-dev ${ain}|" \
-            "$tpl" > "$dest"
+        cp -f "$tpl" "$dest"
     else
-        # Minimal fallback template
+        # Minimal fallback template: the lines lib/ms-cfg.sh fills in
         cat > "$dest" <<EOF
 !
 ! mobile.cfg genere par start-native.sh (secours)
@@ -406,26 +404,32 @@ log stderr
 !
 line vty
  no login
- bind 127.0.0.1 ${vty_port}
+ bind 127.0.0.1 4247
 !
 ms 1
- layer2-socket ${l2sock}
- sap-socket ${sapsock}
- sim $(ms_sim_mode "$sapsock")
- imsi ${imsi}
- ki comp128 ${ki}
+ layer2-socket /tmp/osmocom_l2
+ sap-socket /tmp/osmocom_sap
+ sim test
+ imei 000000000000000 0
+ imsi 0
+ ki comp128 0
  network-selection-mode auto
- stick ${arfcn}
+ tx-power auto
 !
 EOF
     fi
+    # Every parameter through lib/ms-cfg.sh; the audio devices through
+    # _ms_cfg_garantir_tch, which writes the whole tch-voice block.
+    ms_cfg_ecrire "$dest" "vty=$vty_port" "l2=$l2sock" "sap=$sapsock" \
+        "sim=$(ms_sim_mode "$sapsock")" "bts=$bts" "imsi=$imsi" "ki=$ki" "imei=$(ms_imei)" \
+        || { printf '       %sconfig du mobile incomplete : %s%s\n' "${C_KO:-}" "$dest" "${C_Z:-}"; return 1; }
     _ms_cfg_garantir_tch "$dest" "$aout" "$ain"
     _ms_cfg_garantir_log "$dest"
 }
 
 # ── THE tch-voice BLOCK, GUARANTEED, WHATEVER THE TEMPLATE ──────────────────
 # The template selected by the loop above is the FIRST one found, almost
-# always qosmo/cfgs/mobile_group1.cfg - a file from another repository, which
+# always operateur/cfgs/mobile_group1.cfg - a file from another repository, which
 # update.sh re-fetches, and which does not carry "io-tch-format rtp". The
 # generation sed only SUBSTITUTES: what the template lacks, the result lacks.
 #
@@ -478,7 +482,7 @@ _ms_cfg_garantir_tch() {
     ' "$dest" > "${dest}.tch" 2>/dev/null && mv -f "${dest}.tch" "$dest" || rm -f "${dest}.tch"
 }
 # ── THE log stderr BLOCK, GUARANTEED, SAME SHAPE EVERYWHERE ─────────────────
-# qosmo/cfgs/mobile_group1.cfg and c54x_exe/mobile_pont.cfg carry a "log
+# operateur/cfgs/mobile_group1.cfg and c54x_exe/mobile_pont.cfg carry a "log
 # stderr" (color, timestamp, category); configs/mobile.cfg carries NONE -
 # only the "log gsmtap". The file placed in /root/.osmocom/bb would otherwise
 # depend on the template selected first, and mobile.log would come out either
@@ -557,9 +561,8 @@ _ms_cfg_garantir_log() {
 #     Ki   = 00112233445566778899aabbccdd <MS index> <operator>
 # MCC and MNC are re-read from the configuration ACTUALLY deployed - the one
 # the BTS broadcasts - and not guessed again from a convention.
-MS_OP_ID="${OPERATOR_ID:-1}"
-MS_MCC="$(awk '$1=="network" && $2=="country" && $3=="code" {print $4; exit}' /etc/osmocom/osmo-bsc.cfg 2>/dev/null || true)"
-MS_MNC="$(awk '$1=="mobile" && $2=="network" && $3=="code" {print $4; exit}' /etc/osmocom/osmo-bsc.cfg 2>/dev/null || true)"
+# Computed by lib/ms-cfg.sh (ms_op, ms_mcc, ms_mnc, ms_imsi, ms_ki).
+MS_OP_ID="$(ms_op)"; MS_MCC="$(ms_mcc)"; MS_MNC="$(ms_mnc)"
 # ── THE FALLBACKS FOLLOW THE PLAN, THEY DO NOT INVENT IT ────────────────────
 # The fallbacks apply when osmo-bsc.cfg is not readable yet (configs not
 # regenerated at that moment). The real plan (/var/tmp/osmo-annuaire.csv):
@@ -574,11 +577,6 @@ MS_MNC="$(awk '$1=="mobile" && $2=="network" && $3=="code" {print $4; exit}' /et
 # written as is into the mobile_*.cfg ("imsi __MCC____MNC__0001000002",
 # refused by mobile) and exported to run.sh. Only digits count; otherwise,
 # the fallback below.
-[[ "$MS_MCC" =~ ^[0-9]{3}$ ]] || MS_MCC=""
-[[ "$MS_MNC" =~ ^[0-9]{2,3}$ ]] || MS_MNC=""
-[ -n "$MS_MCC" ] || MS_MCC="001"
-[ -n "$MS_MNC" ] || MS_MNC="$(printf '%02d' "$MS_OP_ID")"
-ms_imsi() { printf '%s%s%04d%06d' "$MS_MCC" "$MS_MNC" "$MS_OP_ID" "$1"; }
 
 # ── THE FOURTH PROVISIONER ──────────────────────────────────────────────────
 # run.sh embeds its own subscriber module (run_modules/21-abonnes-hlr.sh, in
@@ -620,37 +618,27 @@ fi
 # MS#1 follows the main BTS, whose ARFCN is read from the configuration
 # ACTUALLY deployed - the BSC decides it and imposes it to the BTS through
 # OML, so that is where the truth is.
-MS_ARFCN1="${PLAN_ARFCN:-}"
-[ -n "$MS_ARFCN1" ] || MS_ARFCN1="$(awk '/^ bts 0$/{b=1} b && /^ *arfcn /{print $2; exit}' /etc/osmocom/osmo-bsc.cfg 2>/dev/null || true)"
-# Same guard as for MCC/MNC: a template not regenerated yet gives __ARFCN__.
-[[ "$MS_ARFCN1" =~ ^[0-9]+$ ]] || MS_ARFCN1=""
-[ -n "$MS_ARFCN1" ] || MS_ARFCN1=$(( 512 + MS_OP_ID * 2 ))
+# (lib/ms-cfg.sh: the environment, radio-plan.env, then osmo-bsc.cfg; a
+# template not regenerated yet - __ARFCN__ - falls to the formula.)
+MS_ARFCN1="$(ms_bts_arfcn 0 2>/dev/null)" || MS_ARFCN1=$(( 512 + MS_OP_ID * 2 ))
 
 # MS#2 follows the side-car. That one is decided by US: the qosmo module
 # 13-sidecar-cfg.sh reads SC_ARFCN and SC_UNIT_ID from the environment
 # (run_modules/_lib/radio.sh: ": "${SC_ARFCN:=516}""). Setting them here
 # avoids modifying qosmo, and keeps a single source per value - the same
 # formulas as generate_configs.sh.
-export SC_ARFCN="${SC_ARFCN:-${PLAN_ARFCN_BTS1:-$(( 612 + MS_OP_ID * 2 ))}}"
+export SC_ARFCN="${SC_ARFCN:-$(ms_bts_arfcn 1 2>/dev/null || echo $(( 612 + MS_OP_ID * 2 )))}"
 export SC_UNIT_ID="${SC_UNIT_ID:-${PLAN_UNIT_ID_BTS1:-$(( 6000 + MS_OP_ID * 10 + 2 ))}}"
 MS_ARFCN2="$SC_ARFCN"
-ms_ki()   { printf '00 11 22 33 44 55 66 77 88 99 aa bb cc dd %02x %02x' "$1" "$MS_OP_ID"; }
+# THE BTS OF MS#1 (start.sh --ms-bts N, MS_BTS=N, or the menu): 0 the main
+# cell, 1 the side-car. Exported: c54x_exe/run.sh (instances 2+) reads it
+# through lib/ms-cfg.sh. Given explicitly, it is written into the mobile
+# configs even when they are kept (conf_ecrasable): it is a choice for THIS
+# launch, not a template value.
+MS_BTS_CHOISI=0; [ -n "${MS_BTS:-}" ] && MS_BTS_CHOISI=1
+MS_BTS="${MS_BTS:-0}"
+case "$MS_BTS" in 0|1) ;; *) printf 'MS_BTS=%s : 0 (BTS principale) ou 1 (side-car)\n' "$MS_BTS" >&2; exit 2 ;; esac
+export MS_BTS
+MS_STICK1="$([ "$MS_BTS" = 1 ] && echo "$MS_ARFCN2" || echo "$MS_ARFCN1")"
 
-# Random IMEI, Luhn check digit computed - one per MS, never two identical in
-# the same trace.
-rand_imei() {
-    local body d i sum=0 dbl parity
-    body="35892500$(printf '%06d' "$(( (RANDOM << 15 | RANDOM) % 1000000 ))")"
-    for (( i = ${#body} - 1; i >= 0; i-- )); do
-        d=${body:i:1}
-        parity=$(( (${#body} - 1 - i) % 2 ))
-        if [ "$parity" -eq 0 ]; then
-            dbl=$(( d * 2 )); [ "$dbl" -gt 9 ] && dbl=$(( dbl - 9 ))
-            sum=$(( sum + dbl ))
-        else
-            sum=$(( sum + d ))
-        fi
-    done
-    printf '%s%d' "$body" "$(( (10 - sum % 10) % 10 ))"
-}
 
