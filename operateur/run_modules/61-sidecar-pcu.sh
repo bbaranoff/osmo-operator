@@ -41,7 +41,8 @@ mod_sidecar_pcu_start() {
     mod_say "osmo-pcu -c $SC_PCU_CFG (socket $SC_PCU_SOCKET, VTY $SC_PCU_VTY_HOST:$SC_PCU_VTY_PORT, nsei $SC_GPRS_NSEI)"
     core_svc_start "$SC_PCU_UNIT" "$(core_bin osmo-pcu)" -c "$SC_PCU_CFG" \
         || { mod_fail "lancement de $SC_PCU_UNIT impossible"; return $MOD_RC_FAIL; }
-    [ -e "$SC_PCU_SOCKET" ] && chmod 777 "$SC_PCU_SOCKET" 2>/dev/null
+    # [2026-12-04] no chmod 777 on the PCU socket: osmo-pcu and osmo-bts-trx both run as root
+    # (systemd User=root); a world-writable socket only let any local user talk to the PCU.
     mod_ok
 }
 

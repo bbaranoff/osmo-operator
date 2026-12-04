@@ -114,7 +114,8 @@ start_svc osmo-sgsn 4245 "OsmoSGSN" 20 || true
 start_svc osmo-pcu  ""   "OsmoPCU"  0  || true
 start_svc osmo-sip-connector  ""   "OsmoSIPConnector"  0  || true
 sleep 0.5
-chmod 777 /tmp/pcu_bts 2>/dev/null || true
+# [2026-12-04] no chmod 777 on the PCU socket: osmo-pcu and osmo-bts-trx both run as root
+# (systemd User=root); a world-writable socket only let any local user talk to the PCU.
 
 # NOTE: osmo-bts-trx and osmo-sip-connector are intentionally absent here.
 # run.sh starts them in the right order:
