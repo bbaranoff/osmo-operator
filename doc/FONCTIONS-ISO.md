@@ -228,7 +228,7 @@ gdb-telnet 44444.
   - `--ms-magnetite` ;
   - `--bts --ms-magnetite` (le C139 en instance 2 par l'air) ;
   - `scripts/magnetite-c139.sh start|gtk|traces|fsio|status|stop` ;
-  - l'onglet Firmware d'osmo-gtk.
+  - l'onglet Mobile d'osmo-gtk (telephone « magnetite »).
 - **Limites** : appels en A5/0 seulement ; `fc-fsio format` casse le FFS ;
   `DWNLD 1` (patch DSP) échoue.
 
@@ -241,7 +241,7 @@ gdb-telnet 44444.
   - `layer1.highram_patched.elf`, cité par `Q/environnement/bench.env`,
     **n'existe pas** : le banc prend `layer1.highram.elf` à la place.
 - **Firmware seul** : `tools/osmo-firmware-seul.sh liste|start MODELE
-  FICHIER.elf|stop|status`, en instance 4. Aussi par l'onglet Firmware
+  FICHIER.elf|stop|status`, en instance 4. Aussi par l'onglet Mobile
   d'osmo-gtk.
 - **`addition.sh --gnuarm/--trx/--calypso-fw/--fernvale/--simcom/--firmwares`**
   (`tools/osmo-firmwares-install.sh`) : arm-elf-gcc 4.5.2, couche 1 GPRS,

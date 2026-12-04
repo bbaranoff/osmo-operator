@@ -8,7 +8,8 @@
 # its own air (pont/air.py) between it and the cell: it hears the BCCH on the
 # bench's ARFCN, registers, and can call and be called like the first one.
 #
-#   osmo-ms-ajouter.sh ajouter [--sans-ecran]   the next free phone, its window
+#   osmo-ms-ajouter.sh ajouter [--sans-ecran] [--firmware FW]
+#                                               the next free phone, its window
 #   osmo-ms-ajouter.sh retirer N | tous         switch phone N off (or all of them)
 #   osmo-ms-ajouter.sh liste                    N <TAB> IMSI <TAB> MSISDN <TAB> etat
 #   osmo-ms-ajouter.sh ecran N                  its window (osmo-c123-gtk)
@@ -23,6 +24,10 @@
 #                                               [VOC] = rom (default) | gapk : the
 #                                               vocoder of a QEMU mobile (DSP ROM, or
 #                                               gapk on the host)
+#                                               [FW] = the layer1 firmware of a QEMU
+#                                               MS: MODEL/layer1.highram*.elf under
+#                                               $GSM_ROOT/firmware/board (or a path);
+#                                               none = the one of c54x_exe/run.sh
 #   osmo-ms-ajouter.sh arreter X                stop MS X only
 #   osmo-ms-ajouter.sh l1 N                     qemu | faketrx | virtphy | arret
 #   osmo-ms-ajouter.sh changer N APP            swap the layer-2/3 program of
@@ -87,6 +92,45 @@ cfg_ms() {   # cfg_ms X [sim-du-banc] -> path of the file
                -e "s|^\([[:space:]]*\)ki comp128 .*\$|\1ki comp128 $(ki "$x")|" "$f"
     fi
     echo "$f"
+}
+
+# THE FIRMWARE OF A QEMU MS (lancer X APP qemu VOC FW, ajouter --firmware FW): any layer1 that
+# osmocon can romload (*.highram*.elf with its .bin), of any board of $BOARDS. Only a layer1
+# serves L1CTL: another application has no layer 2/3 to carry (tools/osmo-firmware-seul.sh runs
+# those alone). The screen and the keypad wiring of the board go with it, as for a lone firmware.
+# The mark $RUNDIR/firmware-ms ("model file") tells the Mobile tab what was loaded.
+BOARDS="${FIRMWARE_BOARDS:-${GSM_ROOT:-/opt/GSM}/firmware/board}"
+FW_ENV=(); FW_ELF=""; FW_NOM=""
+firmware() {   # firmware [MODEL/FILE.elf | /path/FILE.elf] -> FW_ENV, FW_ELF, FW_NOM
+    local f="${1:-}" m
+    FW_ENV=(); FW_ELF=""; FW_NOM=""
+    [ -n "$f" ] || return 0
+    case "$f" in /*) ;; *) f="$BOARDS/$f" ;; esac
+    case "${f##*/}" in
+        layer1.highram.elf|layer1.highram.*.elf) ;;
+        layer1.*) _err "firmware ${f##*/} : le banc ne charge que les .highram (romload du Calypso)"; return 1 ;;
+        *) _err "firmware ${f##*/} : pas un layer1, il ne parle pas L1CTL (le lancer seul : tools/osmo-firmware-seul.sh)"; return 1 ;;
+    esac
+    [ -r "$f" ] || { _err "firmware absent : $f"; return 1; }
+    [ -r "${f%.elf}.bin" ] || { _err "image ${f%.elf}.bin absente a cote du .elf (osmocon charge le .bin)"; return 1; }
+    m="$(basename "$(dirname "$f")")"
+    FW_ELF="$f"; FW_NOM="$m ${f##*/}"
+    FW_ENV=("FIRMWARE_ELF=$f" "FIRMWARE_BIN=${f%.elf}.bin")
+    case "$m" in                                  # the panel of the board (qosmo calypso_uwire.c)
+        compal_e86)    FW_ENV+=("CALYPSO_LCD=c139") ;;
+        compal_e99)    FW_ENV+=("CALYPSO_LCD=ssd1783") ;;
+        se_j100)       FW_ENV+=("CALYPSO_LCD=ssd1963") ;;
+        pirelli_dpl10) FW_ENV+=("CALYPSO_LCD=s6b33b1x" "CALYPSO_CLAVIER=pirelli") ;;
+        se_k2xx)       FW_ENV+=("CALYPSO_LCD=k2xx" "CALYPSO_CLAVIER=se_k2xx") ;;
+    esac
+}
+elf_de() {   # elf_de X : the ELF the QEMU of instance X was given (-kernel)
+    local p; p="$(cat "/tmp/c54x-pont$1/qemu.pid" 2>/dev/null)"
+    [ -n "$p" ] && tr '\0' '\n' < "/proc/$p/cmdline" 2>/dev/null | grep -A1 -x -e -kernel | tail -n 1
+}
+marquer() {  # marquer X : what was loaded there, for the Mobile tab
+    rm -f "/tmp/c54x-pont$1/firmware-seul" "/tmp/c54x-pont$1/firmware-ms"
+    [ -z "$FW_NOM" ] || echo "$FW_NOM" > "/tmp/c54x-pont$1/firmware-ms"
 }
 
 # THE LAYER 1 UNDER MS X, ONE CHOICE PER MS (lancer X APP L1). Whatever it is,
@@ -176,9 +220,17 @@ cellule() {  # the cell must be on the air: instance 1 alive
 }
 
 ajouter() {
-    local ecran=1 n="" i cfg
-    [ "${1:-}" = --sans-ecran ] && ecran=0
+    local ecran=1 n="" i cfg fw=""
     [ "$(id -u)" = 0 ] || exec sudo -E "$0" ajouter "$@"
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --sans-ecran) ecran=0 ;;
+            --firmware)   fw="${2:-}"; shift ;;
+            *) _err "ajouter : option inconnue $1 (--sans-ecran | --firmware MODELE/FICHIER.elf)"; exit 1 ;;
+        esac
+        shift
+    done
+    firmware "$fw" || exit 1
     [ -r "$RUN" ] && [ -r "$GABARIT" ] || { _err "banc Calypso absent ($RUN, $GABARIT)"; exit 1; }
     cellule || { _err "le banc ne tourne pas : pas de cellule a rejoindre. Lancer le banc 2G d abord."; exit 1; }
     radio || { _err "BTS classique (pas de Calypso radio) : un telephone de plus n entendrait rien. Demarrer le banc avec --bts (start_ran.sh)."; exit 1; }
@@ -191,10 +243,11 @@ ajouter() {
     bash "$REPO/tools/osmo-sim.sh" hlr --creer --imsi "$(imsi "$n")" --ms "$n" --op "$OP" 2>&1 | sed 's/^/    /'
         [ "${PIPESTATUS[0]}" = 0 ] \
         || _say "abonne non cree ou clef (Ki) non mise dans le HLR : le telephone s allumera mais sera refuse par le reseau"
-    _say "telephone $n : IMSI $(imsi "$n"), numero $(msisdn "$n") - demarrage..."
+    _say "telephone $n : IMSI $(imsi "$n"), numero $(msisdn "$n")${FW_NOM:+, firmware $FW_NOM} - demarrage..."
     rm -f "/tmp/c54x-pont$n/firmware-seul"    # a phone of the Mobile tab, not a lone firmware (run.sh --stop)
-    INSTANCE="$n" MODE=dsp AIR=1 OSMO_TRX=0 MOBILE_CFG="$cfg" FIRMWARE_APP= bash "$RUN" \
+    env ${FW_ENV[@]+"${FW_ENV[@]}"} INSTANCE="$n" MODE=dsp AIR=1 OSMO_TRX=0 MOBILE_CFG="$cfg" FIRMWARE_APP= bash "$RUN" \
         || { _err "le telephone $n n a pas demarre (journaux : /tmp/c54x-pont$n)"; exit 1; }
+    marquer "$n"
     _ok "telephone $n allume : numero $(msisdn "$n") (journaux /tmp/c54x-pont$n, mobile.log)"
     [ "$ecran" = 1 ] && ecran "$n"
     return 0
@@ -210,6 +263,7 @@ retirer() {
     [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge "$PREMIER" ] && [ "$n" -le "$DERNIER" ] \
         || { _err "telephone inconnu : ${n:-rien} ($PREMIER a $DERNIER ; les instances 1 a 4 sont celles du banc)"; exit 1; }
     INSTANCE="$n" MODE=dsp AIR=1 OSMO_TRX=0 bash "$RUN" --stop >/dev/null 2>&1
+    rm -f "/tmp/c54x-pont$n/firmware-ms"
     pkill -f "osmo-c123-gtk.py --instance $n\$" 2>/dev/null
     rm -f "/run/osmo-ms/mobile-$n.cfg"
     _ok "telephone $n eteint"
@@ -243,11 +297,17 @@ lancer() {
     case "$app" in mobile|ccch_scan|bcch_scan|cell_log) ;; *) _err "programme inconnu : $app (mobile | ccch_scan | bcch_scan | cell_log)"; exit 1 ;; esac
     local l1="${3:-qemu}" cur
     case "$l1" in qemu|faketrx|virtphy) ;; *) _err "couche 1 inconnue : $l1 (qemu | faketrx | virtphy)"; exit 1 ;; esac
+    [ "$l1" = qemu ] || [ -z "${5:-}" ] || _say "MS $x : firmware ${5} ignore, la couche 1 $l1 n est pas un Calypso"
+    if [ "$l1" = qemu ]; then firmware "${5:-}" || exit 1; fi
     cur="$(l1_de "$x")"; cur="${cur:-qemu}"
     # already running: same layer 1 = only the program changes; another one = the MS is redone
     if [ "$cur" != qemu ] || { vivant "$x" && ! grep -aq 'BTS MODE' "/tmp/c54x-pont$x/osmocon.log" 2>/dev/null; }; then
-        if [ "$cur" = "$l1" ]; then changer "$x" "$app" "$voc"; return; fi
-        _say "MS $x : couche 1 $cur -> $l1"
+        # same layer 1 and, for a Calypso, same firmware as the one asked: only the program changes
+        if [ "$cur" = "$l1" ] && { [ -z "$FW_ELF" ] || [ "$(readlink -f "$(elf_de "$x")" 2>/dev/null)" = "$(readlink -f "$FW_ELF")" ]; }; then
+            changer "$x" "$app" "$voc"; return
+        fi
+        if [ "$cur" = "$l1" ]; then _say "MS $x : autre firmware ($FW_NOM), la chaine est refaite"
+        else _say "MS $x : couche 1 $cur -> $l1"; fi
         arreter "$x" >/dev/null
     fi
     if [ "$l1" != qemu ]; then
@@ -303,12 +363,13 @@ lancer() {
             exit 1
         fi
     fi
-    _say "MS $x : $app sur /tmp/osmocom_l2_$x, meme BTS, meme ARFCN - demarrage..."
+    _say "MS $x : $app sur /tmp/osmocom_l2_$x, meme BTS, meme ARFCN${FW_NOM:+, firmware $FW_NOM} - demarrage..."
     rm -f "/tmp/c54x-pont$x/firmware-seul"    # a phone of the Mobile tab, not a lone firmware (run.sh --stop)
     [ "$app" = mobile ] && _say "MS $x : vocodeur $voc"
-    env -u RT_CPUS_DSP -u RT_CPUS_QEMU $(vocodeur_env "$voc") INSTANCE="$x" MODE=dsp AIR="$air" OSMO_TRX=0 FIRMWARE_APP= CALYPSO_L2_CLIENT="$app" L2_SOCK="/tmp/osmocom_l2_$x" \
+    env -u RT_CPUS_DSP -u RT_CPUS_QEMU $(vocodeur_env "$voc") ${FW_ENV[@]+"${FW_ENV[@]}"} INSTANCE="$x" MODE=dsp AIR="$air" OSMO_TRX=0 FIRMWARE_APP= CALYPSO_L2_CLIENT="$app" L2_SOCK="/tmp/osmocom_l2_$x" \
         ${isol[@]+"${isol[@]}"} ${cfg:+MOBILE_CFG="$cfg"} bash "$RUN" \
         || { _err "MS $x n a pas demarre (journaux : /tmp/c54x-pont$x)"; exit 1; }
+    marquer "$x"
     _ok "MS $x : $app en marche sur /tmp/osmocom_l2_$x (journal /tmp/c54x-pont$x/mobile.log)"
 }
 
@@ -320,7 +381,7 @@ arreter() {
     case "$(sed -n 's/^L1=//p' "/run/osmo-ms/ms-$x.env" 2>/dev/null)" in
         faketrx|virtphy) systemctl stop "osmo-ms-l23-$x" "osmo-ms-l1-$x" >/dev/null 2>&1; rm -f "/tmp/osmocom_l2_$x" ;;
     esac
-    rm -f "/run/osmo-ms/mobile-$x.cfg" "/run/osmo-ms/ms-$x.env"
+    rm -f "/run/osmo-ms/mobile-$x.cfg" "/run/osmo-ms/ms-$x.env" "/tmp/c54x-pont$x/firmware-ms" "/tmp/c54x-pont$x/firmware-seul"
     _ok "MS $x arretee ; la radio, le coeur et les autres MS tournent toujours"
 }
 

@@ -26,7 +26,7 @@ from gi.repository import GLib, GObject, Gtk, Pango  # noqa: E402
 GROUPES = (
     ("Banc", ("Air", "Etat", "Infos")),
     ("Reseau", ("Core", "Reseau", "Trunk SIP")),
-    ("Telephones", ("L23", "Mobile", "Firmware", "Telephones", "Network Monitor")),
+    ("Telephones", ("L23", "Mobile", "Telephones", "Network Monitor")),
     ("Observer", ("Trames", "FFT", "Puces", "Journaux")),
     ("Construire", ("Kconfig", "Installation", "Tests")),
     ("Documentation", ("Notebooks", "Wiki")),
@@ -40,8 +40,7 @@ RESUMES = {
     "Reseau": "le tunnel WAN (WireGuard) et la voix par LoRa entre les noeuds",
     "Trunk SIP": "le trunk SIP vers l exterieur",
     "L23": "la couche 2/3 du mobile emule : demarrer, VTY, journal",
-    "Mobile": "un telephone de plus sur le reseau",
-    "Firmware": "un firmware seul sur un Calypso de plus, et FreeCalypso Magnetite",
+    "Mobile": "un telephone de plus sur le reseau : son firmware (seul ou avec sa couche 2/3), FreeCalypso Magnetite",
     "Telephones": "Network Monitor : invitation, QR code, comptes, ligne Bluetooth",
     "Network Monitor": "l application telephone du banc (sa propre fenetre)",
     "Trames": "les trames du reseau en direct (GSMTAP, SCTP), leur decodage, l etat des cellules",

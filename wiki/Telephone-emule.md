@@ -140,9 +140,9 @@ config du reseau` (TRUE: lai=… = the network config). It reads MCC/MNC from
 `/etc/osmocom/osmo-msc.cfg` and LAC/BSIC from `/etc/osmocom/osmo-bsc.cfg`:
 adapt if your configs are elsewhere.
 
-## One firmware alone (the "Firmware" tab of osmo-gtk)
+## One firmware alone (the "Mobile" tab of osmo-gtk, program "aucun")
 
-`osmo-gtk --onglet Firmware` (or `tools/osmo-firmware-seul.sh liste | start MODEL
+`osmo-gtk --onglet Mobile` (or `tools/osmo-firmware-seul.sh liste | start MODEL
 FILE.elf | stop | status`) runs ONE osmocom-bb firmware on one more emulated
 C123, in instance 4 of `run.sh`, exactly as `banc-rssi` does: on the air of the
 running bench, without touching instances 1-3. The phone model and the firmware

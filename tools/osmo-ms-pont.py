@@ -6,7 +6,7 @@
 #   osmo-gtk / constellation / iq-visual / osmo-ms-pont   the same window (links;
 #                                data/desktop/osmo-gtk.desktop, pinned in the dock)
 #   osmo-gtk --onglet Kconfig    opens on a tab (Air, Core, L23, Journaux, Kconfig,
-#                                Tests, Firmware, Mobile, Reseau, Telephones, Trunk SIP,
+#                                Tests, Mobile, Reseau, Telephones, Trunk SIP,
 #                                Notebooks, Wiki, Infos, Installation, Etat, Trames,
 #                                Network Monitor)
 #   osmo-ms-pont                 the window; "Demarrage complet" starts the bench
@@ -62,11 +62,14 @@
 # scripts/ttcn.sh; checks/*), Notebooks (wiki/*.ipynb, runnable cell by cell), Wiki (README,
 # wiki/*.md, c54x_exe docs), Infos (machine, isolation, DSP budget, chain,
 # services, ports, radio plan, versions), Installation.
-# "Firmware": ONE firmware alone on one more emulated C123 (instance 4, on the
-# air of the running bench, as banc-rssi): the phone model and the firmware are
-# picked in two lists read from $GSM_ROOT/firmware/board (tools/osmo-firmware-seul.sh),
-# buttons start / stop / screen; below, FreeCalypso Magnetite
-# (scripts/magnetite-c139.sh): install it (addition.sh --magnetite), start, stop, screen.
+# "Mobile" (also --onglet Firmware, the tab merged into it): one more emulated phone on
+# the air of the running bench. ONE launcher: the phone model and the firmware, picked in
+# two lists read from $GSM_ROOT/firmware/board and the FreeCalypso Magnetite images
+# (tools/osmo-firmware-seul.sh liste), the instance, the layer-2/3 program (mobile,
+# ccch_scan... over a layer1: tools/osmo-ms-ajouter.sh; "aucun": the firmware alone, as
+# banc-rssi: tools/osmo-firmware-seul.sh) and the vocoder; "Ajouter un telephone" (one
+# more phone with its own SIM); the phone shown with its live screen and its log;
+# Magnetite installed from there (addition.sh --magnetite).
 # "Installation" (last): the steps of install.sh (--list), their
 # state (--check), and buttons: check, install the selected step (--only),
 # reinstall it (--only --reinstall), simulate everything (--dry-run), install
@@ -123,7 +126,7 @@ PORT = int(os.environ.get("OSMO_MS_PONT_PORT", "6790"))
 ETAPES = ("dsp", "qemu", "osmocon", "mobile", "pont")
 REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 INSTALL_SH = os.path.join(REPO, "install.sh")
-# the Firmware tab: one firmware alone in instance 4 (as banc-rssi), and Magnetite
+# the Mobile tab: a firmware alone in an instance (4 by default, as banc-rssi), and Magnetite
 FW_SEUL = os.path.join(REPO, "tools", "osmo-firmware-seul.sh")
 A5_SH = os.path.join(REPO, "tools", "osmo-chiffrement.sh")
 FW_INSTANCE = 4
@@ -1994,7 +1997,7 @@ class Fenetre(Gtk.Window):
         self.onglets.append_page(ic_gtk.Page(1, racine=lambda argv, ligne, fin: self.lancer(
             [], argv=argv, ecrire=ligne, apres=fin, root=True)), Gtk.Label(label="Puces"))
         for f, t in ((self._onglet_kconfig, "Kconfig"), (self._onglet_tests, "Tests"),
-                     (self._onglet_firmware, "Firmware"), (self._onglet_mobile, "Mobile"), (self._onglet_reseau, "Reseau"),
+                     (self._onglet_mobile, "Mobile"), (self._onglet_reseau, "Reseau"),
                      (self._onglet_telephones, "Telephones"), (self._onglet_trunk, "Trunk SIP"),
                      (self._onglet_notebooks, "Notebooks"), (self._onglet_wiki, "Wiki"), (self._onglet_infos, "Infos"),
                      (self._onglet_install, "Installation"), (self._onglet_etat, "Etat"),
@@ -2221,7 +2224,7 @@ class Fenetre(Gtk.Window):
     def _core_port(self):
         return self._core_choisi()[2]
 
-    # THE LAYER 2/3 LAUNCHER, ON ITS OWN (not tied to the Firmware box): pick an
+    # THE LAYER 2/3 LAUNCHER, ON ITS OWN (not tied to the launcher of the Mobile tab): pick an
     # INSTANCE among those whose firmware serves L1CTL (a socket
     # /tmp/osmocom_l2[_N] exists), pick the program, put it. One client per
     # socket: the one in place is replaced (osmo-ms-ajouter.sh changer).
@@ -2430,7 +2433,7 @@ class Fenetre(Gtk.Window):
         elif seule:
             argv = ["arreter", n]
         else:
-            self.l23_l_etat.set_text("MS %s : elle s eteint d ou elle a ete lancee (onglet Mobile ou Firmware)" % n)
+            self.l23_l_etat.set_text("MS %s : elle s eteint d ou elle a ete lancee (onglet Mobile)" % n)
             return
         self.l23_occupe = True
         for bt in self.l23_boutons:
@@ -2574,11 +2577,11 @@ class Fenetre(Gtk.Window):
         self.lancer([], argv=argv, cwd=REPO, ecrire=self._ecrire_install, root=root, env={"GSM_ROOT": GSM_ROOT},
                     apres=lambda rc: self.install_verifier())
 
-    # ══ FIRMWARE: one firmware alone (instance 4), and Magnetite ═══════════
-    # tools/osmo-firmware-seul.sh does the work (liste, start, stop, status): the two lists are
-    # what it finds on the disk when the tab opens ("Relire" reads them again), "Lancer" is greyed
-    # for a file the bench cannot load, with the reason below. Root actions go through the
-    # window's helper, their output into the tab; the screens open as the desktop user.
+    # ══ THE FIRMWARES of the Mobile tab (its launcher: _onglet_mobile) ═════
+    # tools/osmo-firmware-seul.sh lists them (liste) and reads the state of an instance (status):
+    # the two lists are what it finds on the disk when the tab opens ("Relire" reads them again),
+    # "Lancer" is greyed for a file the bench cannot load, with the reason below. Root actions go
+    # through the window's helper, their output into the tab; the screens open as the desktop user.
     # THE SKINS of the phone window: the ones present in data/ (a photo zone file
     # <skin>-zones.json) that osmo-c123-gtk.py knows. With more than one, two
     # arrows next to the list switch from one to the next.
@@ -2622,128 +2625,6 @@ class Fenetre(Gtk.Window):
         combo.connect("changed", lambda *_: change())
         return combo
 
-    def _onglet_firmware(self):
-        b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        b.set_border_width(6)
-        self.fw_page = b
-        self.fw_elfs = {}           # model -> [(file, app, variant, launchable, note)]
-        self.fw_marche = False
-        self.fw_occupe = False
-        self.mg_occupe = False
-        # [2026-12-03] the two launchers of the page are sections that fold (the one not in
-        # use closes); `page` is the tab, `b` the box of the section being filled
-        page = b
-        b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        s = SectionRepliable("Un firmware osmocom-bb seul", cle="fw-seul")
-        s.set_tooltip_text("un telephone emule de plus, a cote du banc (il ecoute l air du banc s il tourne)")
-        s.add(b)
-        page.pack_start(s, False, False, 0)
-        choix = Gtk.Box(spacing=6)
-        b.pack_start(choix, False, False, 0)
-        choix.pack_start(Gtk.Label(label="Telephone"), False, False, 0)
-        self.fw_modele = Gtk.ComboBoxText()
-        self.fw_modele.set_tooltip_text("les dossiers de %s" % os.path.join(GSM_ROOT, "firmware", "board"))
-        self.fw_modele.connect("changed", lambda *_: self._fw_modele_choisi())
-        choix.pack_start(self.fw_modele, False, False, 0)
-        choix.pack_start(Gtk.Label(label="Firmware"), False, False, 6)
-        self.fw_fichier = Gtk.ComboBoxText()
-        self.fw_fichier.set_tooltip_text("les .elf du telephone choisi : application (variante)")
-        self.fw_fichier.connect("changed", lambda *_: self._fw_fichier_choisi())
-        choix.pack_start(self.fw_fichier, False, False, 0)
-        # [2026-12-02] WHERE it runs and HOW it looks, chosen here: the instance
-        # (4 by default, the one the bench's stop spares; 13-16 for more lone
-        # firmwares at once - 1-3 are the bench's, 5-12 the added phones) and
-        # the skin of its window (the C123 photo, or the C139 one).
-        choix.pack_start(Gtk.Label(label="Instance"), False, False, 6)
-        self.fw_instance = Gtk.ComboBoxText()
-        for n in (2, 3, 4, 5, 6):               # [2026-12-03] the instances in order, not 4, 13, 14...
-            self.fw_instance.append(str(n), "%d%s" % (n, " (par defaut)" if n == FW_INSTANCE else ""))
-        # [2026-12-03] "new": the first instance nothing runs in (2 to 6). The line is an action, not
-        # a state: picking it moves the list onto that instance, where Lancer starts the firmware.
-        self.fw_instance.append("new", "new (la premiere libre)")
-        self.fw_instance.set_active_id(str(FW_INSTANCE))
-        self.fw_instance.set_tooltip_text("l instance Calypso ou tourne ce firmware ; plusieurs firmwares seuls = plusieurs instances. "
-                                          "2 et 3 sont aussi celles de la MS 2 et du telephone du TS1, 5 et 6 celles des "
-                                          "telephones ajoutes (onglet Mobile) : prendre une instance libre, ou « new » qui la choisit")
-        self.fw_instance.connect("changed", lambda *_: self._fw_instance_choisie())
-        choix.pack_start(self.fw_instance, False, False, 0)
-        self.fw_ecran_proc = None
-        self.fw_skin = self._skin_choix(choix, self._fw_skin_change)
-        bt = Gtk.Button(label="Relire")
-        bt.set_tooltip_text("relit les firmwares presents sur le disque")
-        bt.connect("clicked", lambda *_: self.fw_lister())
-        choix.pack_end(bt, False, False, 0)
-        actions = Gtk.Box(spacing=6)
-        b.pack_start(actions, False, False, 0)
-        self.fw_b_lancer = Gtk.Button(label="Lancer")
-        self.fw_b_lancer.set_tooltip_text("lance ce firmware seul (instance %d) ; celui qui tournait la est arrete d abord" % FW_INSTANCE)
-        self.fw_b_lancer.connect("clicked", lambda *_: self.fw_lancer())
-        self.fw_b_arreter = Gtk.Button(label="Arreter")
-        self.fw_b_arreter.set_tooltip_text("arrete le firmware seul ; le banc n est pas touche")
-        self.fw_b_arreter.connect("clicked", lambda *_: self._fw_commande(["stop"]))
-        # [2026-12-03] no « Ecran » button any more: the phone shows by itself when the firmware
-        # starts, and when this window opens on a firmware already running (fw_etat_lire)
-        for bt in (self.fw_b_lancer, self.fw_b_arreter):
-            actions.pack_start(bt, False, False, 0)
-        self.fw_etat = Gtk.Label(xalign=0)
-        actions.pack_start(self.fw_etat, False, False, 6)
-        self.fw_note = Gtk.Label(xalign=0, wrap=True)
-        b.pack_start(self.fw_note, False, False, 0)
-        # The layer 2/3 over a layer1 firmware is launched from the tab « L23 »
-        # (its own launcher, by instance): this box only starts the firmware.
-        self.fw_l23_note = Gtk.Label(xalign=0)
-        self.fw_l23_note.set_markup('<span foreground="#888888">Couche 2/3 (mobile, ccch_scan...) d un firmware <b>layer1</b> : '
-                                    'onglet <b>L23</b>, en choisissant cette instance. rssi, hello_world, menu, loader n en ont pas.</span>')
-        b.pack_start(self.fw_l23_note, False, False, 0)
-
-        b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        # [2026-12-03] Magnetite is no longer a launcher apart: it is the model "magnetite" of the
-        # list above (osmo-firmware-seul.sh), with the DSP and the air of the bench. This box is
-        # built but not shown; only "Installer Magnetite" remains, while the image is missing.
-        s = SectionRepliable("FreeCalypso Magnetite - le vrai firmware du Motorola C139", cle="fw-magnetite")
-        s.add(b)
-        self.mg_b_installer2 = Gtk.Button(label="Installer FreeCalypso Magnetite (le vrai firmware du C139)")
-        self.mg_b_installer2.set_tooltip_text("addition.sh --magnetite : Wine, compilateur TI, compilation ; long, une seule fois. "
-                                              "Il apparait ensuite dans la liste des telephones.")
-        self.mg_b_installer2.set_halign(Gtk.Align.START)
-        self.mg_b_installer2.set_no_show_all(True)
-        self.mg_b_installer2.connect("clicked", lambda *_: self.mg_installer())
-        page.pack_start(self.mg_b_installer2, False, False, 0)
-        mg = Gtk.Box(spacing=6)
-        b.pack_start(mg, False, False, 0)
-        self.mg_b_installer = Gtk.Button(label="Installer Magnetite")
-        self.mg_b_installer.set_tooltip_text("addition.sh --magnetite : Wine, compilateur TI, compilation ; long, une seule fois")
-        self.mg_b_installer.connect("clicked", lambda *_: self.mg_installer())
-        self.mg_b_demarrer = Gtk.Button(label="Demarrer")
-        self.mg_b_demarrer.set_tooltip_text("magnetite-c139.sh start")
-        self.mg_b_demarrer.connect("clicked", lambda *_: self._mg_commande("start"))
-        self.mg_b_arreter = Gtk.Button(label="Arreter")
-        self.mg_b_arreter.set_tooltip_text("magnetite-c139.sh stop")
-        self.mg_b_arreter.connect("clicked", lambda *_: self._mg_commande("stop"))
-        for bt in (self.mg_b_installer, self.mg_b_demarrer, self.mg_b_arreter):
-            mg.pack_start(bt, False, False, 0)
-        self.mg_etat = Gtk.Label(xalign=0)
-        mg.pack_start(self.mg_etat, False, False, 6)
-
-        # [2026-12-02] THE PHONE INSIDE THE WINDOW: « Ecran » no longer opens a
-        # window of its own - the C123 (or C139) of the chosen instance, its
-        # live screen and its keys, is embedded here on the left
-        # (osmo-c123-gtk.py --plug in a Gtk.Socket), the output on the right.
-        b = page
-        deux = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
-        b.pack_start(deux, True, True, 0)
-        self.fw_cadre = Gtk.ScrolledWindow()
-        self.fw_cadre.set_size_request(360, 280)
-        self.fw_cadre_vide = Gtk.Label(label="« Lancer » :\nle telephone s affiche ici")
-        self.fw_cadre.add(self.fw_cadre_vide)
-        deux.pack1(self.fw_cadre, False, False)
-        self.fw_log, sw = self._texte(200, sombre=True)
-        deux.pack2(sw, True, True)
-        b.connect("destroy", lambda *_: self._fw_ecran_fermer())
-        self._fw_boutons()
-        GLib.timeout_add(3000, self._fw_tic)
-        return b
-
     def fw_lister(self):
         """The models and their firmwares, read from the disk (osmo-firmware-seul.sh liste)."""
         try:
@@ -2770,7 +2651,7 @@ class Fenetre(Gtk.Window):
             self.fw_note.set_text((err.strip() + "\n" if err.strip() else "") +
                                   "Aucun firmware dans %s : les installer d abord (onglet Installation)."
                                   % os.path.join(GSM_ROOT, "firmware", "board"))
-            self._fw_boutons()
+            self._mo_boutons()
         self.fw_etat_lire()
         return False
 
@@ -2782,8 +2663,8 @@ class Fenetre(Gtk.Window):
                                    "%s (%s)%s" % (app, variante or "?", "" if ok else "  -  non lancable ici"))
         noms = [f[0] for f in liste]
         lancables = [f[0] for f in liste if f[3]]
-        # the application "that works" first, else the first one the bench can load
-        defaut = "rssi.highram.elf" if "rssi.highram.elf" in lancables else (lancables or noms or [None])[0]
+        # the layer1 of a mobile first, else the application "that works", else the first loadable
+        defaut = next((f for f in ("layer1.highram.elf", "rssi.highram.elf") if f in lancables), (lancables or noms or [None])[0])
         if defaut:
             self.fw_fichier.set_active_id(defaut)
         else:
@@ -2797,8 +2678,22 @@ class Fenetre(Gtk.Window):
                 return m, fichier, ok, note
         return None
 
+    def _fw_app(self, c):
+        """The application of a (model, file, ...) choice: "layer1", "rssi", "magnetite"..."""
+        for fichier, app, _variante, _ok, _note in self.fw_elfs.get(c[0], []) if c else []:
+            if fichier == c[1]:
+                return app
+        return ""
+
     def _fw_fichier_choisi(self):
         c = self._fw_choisi()
+        # the layer 2/3 only goes over a layer1 (the others speak no L1CTL): « aucun » for them
+        l1 = bool(c) and self._fw_app(c) == "layer1"
+        if not l1:
+            self.mo_app.set_active_id("aucun")
+        elif not self.mo_app.get_sensitive():
+            self.mo_app.set_active_id("mobile")
+        self.mo_app.set_sensitive(l1)
         if c is None:
             self.fw_note.set_text("")
         elif not c[2]:
@@ -2808,25 +2703,7 @@ class Fenetre(Gtk.Window):
             self.fw_note.set_markup('<span foreground="#F1FA8C">Attention</span> : %s.' % GLib.markup_escape_text(c[3]))
         else:
             self.fw_note.set_text("Pret : « Lancer », le telephone s affiche tout seul.")
-        self._fw_boutons()
-
-    def _fw_boutons(self):
-        c = self._fw_choisi()
-        self.fw_b_lancer.set_sensitive(bool(c and c[2]) and not self.fw_occupe)
-        self.fw_b_arreter.set_sensitive(self.fw_marche and not self.fw_occupe)
-        image, marche = os.path.isfile(MG_IMG), self._mg_pid() is not None
-        self.mg_b_installer.set_sensitive(not image and not self.mg_occupe)
-        self.mg_b_installer.set_visible(not image)
-        self.mg_b_installer.set_no_show_all(image)
-        self.mg_b_demarrer.set_sensitive(image and not marche and not self.mg_occupe)
-        self.mg_b_arreter.set_sensitive(marche and not self.mg_occupe)
-        if self.mg_occupe:
-            pass                            # the running action wrote its own state
-        elif not image:
-            self.mg_etat.set_markup('<span foreground="#F1FA8C">●</span> pas installe : « Installer Magnetite » d abord')
-        else:
-            self.mg_etat.set_markup('<span foreground="%s">●</span> %s' % (
-                ("#50FA7B", "en marche (pid %d)" % self._mg_pid()) if marche else ("#FF5555", "arrete")))
+        self._mo_boutons()
 
     @staticmethod
     def _mg_pid():
@@ -2841,18 +2718,14 @@ class Fenetre(Gtk.Window):
             return None
         return p
 
-    def _fw_ecrire(self, txt):
-        self._ajouter_couleur(self.fw_log, txt)
-        return False
-
     def _fw_tic(self):
-        if self.onglets.get_nth_page(self.onglets.get_current_page()) is self.fw_page or \
-                self.fw_page.get_parent() is self.onglets.get_nth_page(self.onglets.get_current_page()):
+        if self.onglets.get_nth_page(self.onglets.get_current_page()) is self.mo_page:
             self.fw_etat_lire()
         return True
 
     def fw_etat_lire(self):
-        """State of instance 4 (osmo-firmware-seul.sh status, no root), read in a thread."""
+        """State of the chosen instance (osmo-firmware-seul.sh status, no root), read in a thread:
+        the firmware loaded there, whoever launched it."""
         if getattr(self, "_fw_lecture", False):
             return
         self._fw_lecture = True
@@ -2863,22 +2736,10 @@ class Fenetre(Gtk.Window):
         threading.Thread(target=faire, daemon=True).start()
 
     def _fw_inst(self):
-        """The instance chosen in the Firmware box (FW_INSTANCE while the box is not built)."""
-        c = getattr(self, "fw_instance", None)
+        """The instance chosen in the launcher (FW_INSTANCE while it is not built)."""
+        c = getattr(self, "mo_x", None)
         n = c.get_active_id() if c is not None else None
         return n if n and n.isdigit() else str(FW_INSTANCE)
-
-    def _fw_instance_choisie(self):
-        """The instance list changed. "new" is replaced by the first free instance (no DSP alive
-        in it); when all five run, the list goes back to the default one and says so."""
-        if self.fw_instance.get_active_id() == "new":
-            libres = [n for n in (2, 3, 4, 5, 6) if not self._mo_vivant(n)]
-            self.fw_instance.set_active_id(str(libres[0] if libres else FW_INSTANCE))   # -> here again
-            if not libres and getattr(self, "fw_etat", None) is not None:
-                self.fw_etat.set_markup('<span foreground="#FFB86C">●</span> pas d instance libre : les instances 2 a 6 tournent toutes')
-            return
-        self._fw_skin_change()
-        self.fw_etat_lire()
 
     def _fw_etat_montrer(self, out):
         self._fw_lecture = False
@@ -2889,215 +2750,125 @@ class Fenetre(Gtk.Window):
             "#50FA7B" if self.fw_marche else "#FF5555", GLib.markup_escape_text(premiere or "etat inconnu"),
             " - sur l air du banc" if air else ""))
         self.fw_etat.set_tooltip_text(out)
-        if self.fw_marche and not self.fw_occupe and getattr(self, "fw_ecran_proc", None) is None \
-                and self._mg_pid() is None:
-            self.fw_ecran()                     # already running (window just opened): its phone shows
-        if not self.fw_marche and getattr(self, "fw_ecran_proc", None) is not None:
-            self._fw_ecran_fermer()             # the firmware stopped: its phone leaves the frame
-            self.fw_cadre.add(Gtk.Label(label="« Lancer » :\nle telephone s affiche ici"))
-            self.fw_cadre.show_all()
-        self._fw_boutons()
+        self._mo_boutons()
         return False
 
-    def _fw_commande(self, args):
-        if self.fw_occupe:
-            return
-        self.fw_occupe = True
-        self._fw_boutons()
-        argv = ["bash", FW_SEUL] + args
-        self._remplir(self.fw_log, "$ %s   [root]\n" % " ".join(argv))
-
-        inst = self._fw_inst()
-        self._fw_suivi_arreter()
-
-        def apres(rc):
-            self.fw_occupe = False
-            self.fw_etat_lire()
-            self._fw_boutons()
-            if args[0] == "start" and rc == 0:
-                # [2026-12-03] the launcher has returned: the pane goes on with what the
-                # FIRMWARE says, the serial console of the instance (osmocon.log)
-                self._fw_suivre(inst)
-                self.fw_ecran()                 # and the phone shows by itself, in the skin of its board
-        self.lancer([], argv=argv, cwd=REPO, ecrire=self._fw_ecrire, root=True,
-                    env={"GSM_ROOT": GSM_ROOT, "OSMO_FW_INSTANCE": inst}, apres=apres)
-
-    # ── the serial console of the lone firmware, followed in the pane ───────
+    # ── the serial console of a lone firmware: osmocon prints what the phone sends as
+    # « got N bytes from modem, data looks like: 4c 61 ... »; those bytes are put back into
+    # text, the other lines (osmocon's own) are shown as they are ────────────
     _FW_OCTETS = re.compile(r"^got \d+ bytes from modem, data looks like: ((?:[0-9a-f]{2} )+)")
 
-    def _fw_suivi_arreter(self):
-        s = getattr(self, "fw_suivi", None)
-        if s:
-            GLib.source_remove(s["source"])
-        self.fw_suivi = None
-
-    def _fw_suivre(self, inst):
-        """tail -F of $RUNDIR/osmocon.log of the instance. osmocon prints what the phone
-        sends as « got N bytes from modem, data looks like: 4c 61 ... »: those bytes are
-        put back into text, the other lines (osmocon's own) are shown as they are."""
-        self._fw_suivi_arreter()
-        d = os.path.join("/tmp", "c54x-pont" if str(inst) == "1" else "c54x-pont%s" % inst)
-        c = self._fw_choisi()
-        # Magnetite has no osmocon: its RVTMUX traces (rvinterf, when installed), else QEMU's log
-        noms = ("rvinterf.log", "qemu.log") if c and c[0] == "magnetite" else ("osmocon.log",)
-        chemin = next((os.path.join(d, n) for n in noms if os.path.exists(os.path.join(d, n))), os.path.join(d, noms[-1]))
-        self._fw_ecrire("\n── console du firmware : %s ──\n" % chemin)
-        s = {"chemin": chemin, "pos": 0, "reste": b"", "ligne": ""}
-        s["source"] = GLib.timeout_add(400, self._fw_suivi_tic, s)
-        self.fw_suivi = s
-        self._fw_suivi_tic(s)
-
-    def _fw_suivi_tic(self, s):
-        if self.fw_suivi is not s:
-            return False
-        try:
-            taille = os.path.getsize(s["chemin"])
-            if taille < s["pos"]:                   # a new run rewrote the file
-                s["pos"], s["reste"] = 0, b""
-            if taille == s["pos"]:
-                return True
-            with open(s["chemin"], "rb") as fh:
-                fh.seek(s["pos"])
-                bloc = fh.read(256 * 1024)
-            s["pos"] += len(bloc)
-        except OSError:
-            return True
-        lignes = (s["reste"] + bloc).split(b"\n")
-        s["reste"] = lignes.pop()
+    def _fw_console(self, txt):
         sortie = []
-        for l in lignes:
-            l = l.decode("utf-8", "replace")
+        for l in txt.split("\n"):
             m = self._FW_OCTETS.match(l)
             if m:
                 sortie.append(bytes.fromhex(m.group(1).replace(" ", "")).decode("latin1"))
             elif not l.startswith("got "):
                 sortie.append(l + "\n")
-        txt = "".join(c for c in "".join(sortie) if c in "\n\t" or 32 <= ord(c) < 127)
-        if txt:
-            self._fw_ecrire(txt)
-        return True
-
-    def fw_lancer(self):
-        c = self._fw_choisi()
-        if c is None or not c[2]:
-            return
-        self._fw_commande(["start", c[0], c[1]])
-
-    def _fw_fenetre(self, argv, env=None):
-        """A screen window, as the desktop user (not through the root helper)."""
-        try:
-            subprocess.Popen(argv, env=dict(os.environ, **(env or {})), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, start_new_session=True)
-        except OSError as e:
-            self._fw_ecrire("ecran : %s\n" % e)
-
-    def fw_ecran(self, cible=None):
-        # ONE embedded phone: the lone firmware (redone with the new skin or instance when
-        # they change), or Magnetite (cible = the arguments of osmo-c123-gtk.py that name it)
-        self._fw_ecran_fermer()
-        self.fw_ecran_cible = cible
-        prise = Gtk.Socket()
-        self.fw_cadre.add(prise)
-        self.fw_cadre.show_all()
-        if not prise.get_realized():
-            prise.realize()
-        try:
-            self.fw_ecran_proc = subprocess.Popen(
-                ["/usr/bin/python3", C123_GTK, "--plug", str(prise.get_id()), "--hauteur", "520"]
-                + (cible or ["--instance", self._fw_inst(), "--modele", self._fw_skin_voulu()]),
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        except OSError as e:
-            self._fw_ecrire("ecran : %s\n" % e)
+        return "".join(c for c in "".join(sortie) if c in "\n\t" or 32 <= ord(c) < 127)
 
     # one skin per board (the osmocom-bb directory of the firmware): « selon le firmware »
     # shows the phone the firmware was built for, when its photo is in data/
     FW_SKINS = {"compal_e88": "c123", "compal_e86": "c139", "compal_e99": "c155", "pirelli_dpl10": "dpl10",
                 "se_j100": "j100", "se_k2xx": "k220", "magnetite": "c139"}
 
-    def _fw_skin_voulu(self):
-        k = self.fw_skin.get_active_id() or "auto"
+    @staticmethod
+    def _mo_marque(n):
+        """What was loaded in instance n: ("seul" | "ms", model, file), from the mark its launcher
+        left in the RUNDIR (osmo-firmware-seul.sh: firmware-seul; osmo-ms-ajouter.sh: firmware-ms)."""
+        d = "/tmp/c54x-pont%s" % ("" if str(n) == "1" else n)
+        for genre in ("seul", "ms"):
+            try:
+                with open("%s/firmware-%s" % (d, genre)) as f:
+                    mots = f.read(200).split()
+            except OSError:
+                continue
+            return genre, mots[0] if mots else "", mots[1] if len(mots) > 1 else ""
+        return None
+
+    def _mo_skin_de(self, marque):
+        k = self.mo_skin.get_active_id() or "auto"
         if k != "auto":
             return k
-        c = self._fw_choisi()
-        k = self.FW_SKINS.get(c[0]) if c else None
+        k = self.FW_SKINS.get(marque[1]) if marque else None
         return k if k and k in self._skins() else "auto"
 
-    def _fw_ecran_fermer(self):
-        p, self.fw_ecran_proc = getattr(self, "fw_ecran_proc", None), None
-        if p is not None and p.poll() is None:
-            p.terminate()
-        c = self.fw_cadre.get_child()
-        if c is not None:
-            self.fw_cadre.remove(c)
-
-    def _fw_skin_change(self):
-        p = getattr(self, "fw_ecran_proc", None)
-        if p is not None and p.poll() is None and not getattr(self, "fw_ecran_cible", None):
-            self.fw_ecran()                         # a screen is open: show it in the new skin
-
-    # Magnetite: scripts/magnetite-c139.sh, with its own screen and keypad (MG_ENV)
-    def _mg_commande(self, cmd):
-        if self.mg_occupe:
+    def mo_lancer(self):
+        """« Lancer »: the chosen firmware in the chosen instance. With a program, the MS (its SIM,
+        its layer 2/3 over the layer1: osmo-ms-ajouter.sh lancer); with « aucun », the firmware
+        alone (osmo-firmware-seul.sh start). What ran in the instance is stopped first."""
+        c, x = self._fw_choisi(), self.mo_x.get_active_id() or ""
+        if c is None or not c[2] or not x.isdigit() or x == "1":
             return
-        if cmd == "start" and not os.path.isfile(MG_IMG):
-            self._fw_boutons()
+        app = self.mo_app.get_active_id() or "mobile"
+        if app == "aucun" or self._fw_app(c) != "layer1":
+            self._mo_commande(["start", c[0], c[1]], script=FW_SEUL, env={"OSMO_FW_INSTANCE": x}, voulu=x)
+        else:
+            self._mo_commande(["lancer", x, app, "qemu", self.mo_voc.get_active_id() or "rom", "%s/%s" % (c[0], c[1])])
+
+    def mo_arreter(self):
+        x = self.mo_x.get_active_id() or ""
+        if not x.isdigit() or x == "1":
             return
-        self.mg_occupe = True
-        self.mg_etat.set_markup('<span foreground="#F1FA8C">●</span> %s...' % ("demarrage" if cmd == "start" else "arret"))
-        self._fw_boutons()
-        argv = ["bash", MG_SH, cmd]
-        self._remplir(self.fw_log, "$ %s   [root]\n" % " ".join(argv))
+        m = self._mo_marque(x)
+        if m and m[0] == "seul":
+            self._mo_commande(["stop"], script=FW_SEUL, env={"OSMO_FW_INSTANCE": x})
+        else:
+            self._mo_commande(["arreter", x])
 
-        def apres(rc):
-            self.mg_occupe = False
-            self._fw_boutons()
-            if cmd == "start" and rc == 0:
-                self.mg_ecran()                 # the phone shows by itself, no second click
-            elif cmd == "stop":
-                self._fw_ecran_fermer()
-        self.lancer([], argv=argv, cwd=REPO, ecrire=self._fw_ecrire, root=True, env=dict(MG_ENV), apres=apres)
-
-    def mg_ecran(self):
-        # [2026-12-03] the C139 of Magnetite INSIDE the window, as the lone firmware's phone
-        # (it used to open a window of its own): its colour screen and its keys
-        self.fw_ecran(["--modele", "c139", "--lcd", MG_ENV["CALYPSO_LCD_SHM"], "--keys", MG_ENV["CALYPSO_KEYS_SOCK"]])
+    def mo_ajouter(self):
+        """One more phone (instances 5 and up), on the chosen firmware when it is a layer1."""
+        c = self._fw_choisi()
+        fw = ["--firmware", "%s/%s" % (c[0], c[1])] if c and c[2] and self._fw_app(c) == "layer1" else []
+        self._mo_commande(["ajouter", "--sans-ecran"] + fw)
 
     def mg_installer(self):
         if self.mg_occupe:
             return
         self.mg_occupe = True
-        self.mg_etat.set_markup('<span foreground="#F1FA8C">●</span> installation en cours (long : la sortie est ci-dessous)...')
-        self._fw_boutons()
-        argv = ["bash", os.path.join(REPO, "addition.sh"), "--magnetite"]
-        self._remplir(self.fw_log, "$ %s   [root]\n" % " ".join(argv))
+        self.fw_note.set_markup('<span foreground="#F1FA8C">●</span> installation de Magnetite en cours (long : la sortie est ci-dessous)...')
 
         def apres(_rc):
             self.mg_occupe = False
-            self._fw_ecrire("Magnetite installe : « Demarrer », l ecran s affiche tout seul.\n" if os.path.isfile(MG_IMG) else
-                            "Installation non aboutie : l image %s n existe pas (voir la sortie ci-dessus).\n" % MG_IMG)
-            self._fw_boutons()
-        self.lancer([], argv=argv, cwd=REPO, ecrire=self._fw_ecrire, root=True, env={"GSM_ROOT": GSM_ROOT}, apres=apres)
+            self.fw_lister()
+            self.fw_note.set_text("Magnetite installe : il est dans la liste des telephones." if os.path.isfile(MG_IMG) else
+                                  "Installation non aboutie : l image %s n existe pas (sortie : onglet Journaux, « Fenetre »)." % MG_IMG)
+        self._mo_commande(["--magnetite"], script=os.path.join(REPO, "addition.sh"), apres=apres)
 
-    # ══ MOBILE: one phone and its osmocon side by side, and one more phone ══
-    # The photo of the phone (C123, or the C139 skin) with its live screen is
-    # tools/osmo-c123-gtk.py --plug, embedded here (Gtk.Socket); next to it,
-    # the end of the osmocon log of the same instance. « Ajouter un telephone »
-    # is tools/osmo-ms-ajouter.sh: one more C123 on the air of the bench, with
-    # its own SIM (instances 5 and up).
+    # ══ MOBILE: the phones and their firmwares - ONE launcher, one phone shown ══
+    # [2026-12-04] The tabs « Firmware » and « Mobile » are one. ONE launcher: the phone model
+    # and the firmware (two lists read from $GSM_ROOT/firmware/board and the Magnetite images,
+    # tools/osmo-firmware-seul.sh liste), the instance (with what runs there), the layer-2/3
+    # program and the vocoder. « Lancer » starts
+    #   - a layer1 with a program: the MS, its SIM and its layer 2/3 (osmo-ms-ajouter.sh lancer
+    #     X APP qemu VOC MODEL/FILE), same BTS, same ARFCN, socket /tmp/osmocom_l2_X;
+    #   - any firmware with « aucun » (rssi, hello_world, menu, loader, Magnetite, or a layer1
+    #     left without layer 2/3): the firmware alone (osmo-firmware-seul.sh start).
+    # « Ajouter un telephone » is osmo-ms-ajouter.sh ajouter: one more phone with its own SIM
+    # (instances 5 and up), on the chosen firmware when it is a layer1.
+    # ONE phone shown: the photo of the chosen instance with its live screen and its keys is
+    # tools/osmo-c123-gtk.py --plug, embedded here (Gtk.Socket), in the skin of its board; next to
+    # it the output of the running command, then the osmocon log of that instance (the serial
+    # console put back into text for a lone firmware, the rvinterf traces for Magnetite).
     def _onglet_mobile(self):
         b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         b.set_border_width(6)
         self.mo_page = b
         self.mo_proc = None
         self.mo_occupe = False
+        self.mg_occupe = False
+        self.fw_elfs = {}           # model -> [(file, app, variant, launchable, note)]
+        self.fw_marche = False
         titre = Gtk.Label(xalign=0)
         titre.set_markup("<b>Un telephone de plus sur le reseau</b> : comme en allumer un - sa carte SIM, son numero, il s inscrit sur la cellule du banc")
         b.pack_start(titre, False, False, 0)
         l = Gtk.Box(spacing=6)
         b.pack_start(l, False, False, 0)
         self.mo_b_ajouter = Gtk.Button(label="Ajouter un telephone")
-        self.mo_b_ajouter.set_tooltip_text("osmo-ms-ajouter.sh ajouter : le banc doit tourner (la cellule est sa radio)")
-        self.mo_b_ajouter.connect("clicked", lambda *_: self._mo_commande(["ajouter", "--sans-ecran"]))
+        self.mo_b_ajouter.set_tooltip_text("osmo-ms-ajouter.sh ajouter : le banc doit tourner (la cellule est sa radio). "
+                                           "Il prend le firmware choisi ci-dessous si c est un layer1, sinon celui du banc")
+        self.mo_b_ajouter.connect("clicked", lambda *_: self.mo_ajouter())
         l.pack_start(self.mo_b_ajouter, False, False, 0)
         self.mo_b_retirer = Gtk.Button(label="Eteindre celui affiche")
         self.mo_b_retirer.connect("clicked", lambda *_: self.mo_retirer())
@@ -3108,59 +2879,94 @@ class Fenetre(Gtk.Window):
         self.mo_etat = Gtk.Label(xalign=0)
         l.pack_start(self.mo_etat, False, False, 6)
 
-        # start.sh --ms-only X --mobile | --ccch_scan | ... : MS X on its own
-        # socket /tmp/osmocom_l2_X, same BTS, same ARFCN (osmo-ms-ajouter.sh lancer)
+        b.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 4)
+        titre = Gtk.Label(xalign=0)
+        titre.set_markup("<b>Un firmware dans une instance</b> : un telephone emule de plus a cote du banc "
+                         "(il ecoute l air du banc s il tourne), seul ou avec sa couche 2/3")
+        b.pack_start(titre, False, False, 0)
         l = Gtk.Box(spacing=6)
         b.pack_start(l, False, False, 0)
-        l.pack_start(Gtk.Label(label="MS"), False, False, 0)
-        # [2026-12-03] EVERY INSTANCE, WITH WHAT RUNS THERE NOW: the list is rebuilt by _mo_tic when
-        # an instance starts or stops, from here (Mobile) or from the Firmware tab - the two places
-        # that add a QEMU share the instances 2 to 6, one must see the other before choosing.
+        l.pack_start(Gtk.Label(label="Telephone"), False, False, 0)
+        self.fw_modele = Gtk.ComboBoxText()
+        self.fw_modele.set_tooltip_text("les dossiers de %s, et Magnetite (le vrai firmware TI du C139) s il est installe"
+                                        % os.path.join(GSM_ROOT, "firmware", "board"))
+        self.fw_modele.connect("changed", lambda *_: self._fw_modele_choisi())
+        l.pack_start(self.fw_modele, False, False, 0)
+        l.pack_start(Gtk.Label(label="Firmware"), False, False, 6)
+        self.fw_fichier = Gtk.ComboBoxText()
+        self.fw_fichier.set_tooltip_text("les .elf du telephone choisi : application (variante)")
+        self.fw_fichier.connect("changed", lambda *_: self._fw_fichier_choisi())
+        l.pack_start(self.fw_fichier, False, False, 0)
+        bt = Gtk.Button(label="Relire")
+        bt.set_tooltip_text("relit les firmwares presents sur le disque et les telephones en marche")
+        bt.connect("clicked", lambda *_: self.mo_ouvrir())
+        l.pack_end(bt, False, False, 0)
+        l = Gtk.Box(spacing=6)
+        b.pack_start(l, False, False, 0)
+        l.pack_start(Gtk.Label(label="Instance"), False, False, 0)
+        # EVERY INSTANCE, WITH WHAT RUNS THERE NOW: the list is rebuilt by _mo_tic when an instance
+        # starts or stops (1 is the bench's own: shown, nothing is launched in it from here)
         self.mo_x = Gtk.ComboBoxText()
         self._mo_x_vu = None
-        self._mo_x_remplir()
-        self.mo_x.set_tooltip_text("MS X : son socket est /tmp/osmocom_l2_X. La liste suit ce qui tourne dans chaque instance "
-                                   "(onglet Firmware compris) : prendre une instance libre")
+        self.mo_x.set_tooltip_text("l instance Calypso (MS X) ou tourne ce firmware : son socket est /tmp/osmocom_l2_X ; plusieurs "
+                                   "firmwares = plusieurs instances. La liste suit ce qui tourne dans chacune : prendre une "
+                                   "instance libre (2 et 3 sont aussi celles du mobile du banc et du telephone du TS1 ; "
+                                   "ce qui tourne dans l instance choisie est arrete d abord)")
         l.pack_start(self.mo_x, False, False, 0)
         l.pack_start(Gtk.Label(label="Programme"), False, False, 6)
         self.mo_app = Gtk.ComboBoxText()
         for i, t in (("mobile", "mobile (un telephone complet)"), ("ccch_scan", "ccch_scan (ecoute du CCCH)"),
-                     ("bcch_scan", "bcch_scan (lecture du BCCH)"), ("cell_log", "cell_log (journal des cellules)")):
+                     ("bcch_scan", "bcch_scan (lecture du BCCH)"), ("cell_log", "cell_log (journal des cellules)"),
+                     ("aucun", "aucun (le firmware seul)")):
             self.mo_app.append(i, t)
         self.mo_app.set_active_id("mobile")
+        self.mo_app.set_tooltip_text("la couche 2/3 posee sur un firmware layer1 (start.sh --ms-only X --<programme>) ; rssi, "
+                                     "hello_world, menu, loader et Magnetite n en ont pas : « aucun ». Elle se change aussi "
+                                     "de l onglet L23, en choisissant cette instance")
         l.pack_start(self.mo_app, False, False, 0)
         self.mo_voc = self._vocodeur_choix(l)       # these MS are QEMU chains
         self.mo_app.connect("changed", lambda *_: self.mo_voc.set_sensitive((self.mo_app.get_active_id() or "mobile") == "mobile"))
-        self.mo_b_x_lancer = Gtk.Button(label="Lancer cette MS")
-        self.mo_b_x_lancer.set_tooltip_text("start.sh --ms-only X --<programme> : rien du banc n est relance")
-        self.mo_b_x_lancer.connect("clicked", lambda *_: self._mo_commande(
-            ["lancer", self.mo_x.get_active_id() or "5", self.mo_app.get_active_id() or "mobile", "qemu",
-             self.mo_voc.get_active_id() or "rom"]))
+
+        l = Gtk.Box(spacing=6)
+        b.pack_start(l, False, False, 0)
+        self.mo_b_x_lancer = Gtk.Button(label="Lancer")
+        self.mo_b_x_lancer.set_tooltip_text("lance ce firmware dans l instance choisie, avec ce programme (ou seul) ; "
+                                            "rien du banc n est relance")
+        self.mo_b_x_lancer.connect("clicked", lambda *_: self.mo_lancer())
         l.pack_start(self.mo_b_x_lancer, False, False, 0)
-        self.mo_b_x_arreter = Gtk.Button(label="Arreter cette MS")
-        self.mo_b_x_arreter.set_tooltip_text("start.sh --ms-only X --stop : cette MS seulement")
-        self.mo_b_x_arreter.connect("clicked", lambda *_: self._mo_commande(["arreter", self.mo_x.get_active_id() or "5"]))
+        self.mo_b_x_arreter = Gtk.Button(label="Arreter")
+        self.mo_b_x_arreter.set_tooltip_text("arrete l instance choisie seulement ; le banc n est pas touche")
+        self.mo_b_x_arreter.connect("clicked", lambda *_: self.mo_arreter())
         l.pack_start(self.mo_b_x_arreter, False, False, 0)
         # ANY MS, not only 2..5: the swap applies to the phone SHOWN below (the
-        # bench's mobile, an added phone, a lone layer1) - else to the MS chosen here
+        # bench's mobile, an added phone, a lone layer1) - else to the instance chosen here
         self.mo_b_x_changer = Gtk.Button(label="Changer le programme du telephone affiche")
-        self.mo_b_x_changer.set_tooltip_text("remplace mobile / ccch_scan / ... sur le telephone affiche ci-dessous (ou, sans telephone affiche, sur la MS choisie) sans arreter sa chaine")
+        self.mo_b_x_changer.set_tooltip_text("remplace mobile / ccch_scan / ... (ou « aucun » : socket libre) sur le telephone affiche "
+                                             "ci-dessous (ou, sans telephone affiche, sur l instance choisie) sans arreter sa chaine")
         self.mo_b_x_changer.connect("clicked", lambda *_: self._mo_commande(
-            ["changer", self._mo_cible(), self.mo_app.get_active_id() or "mobile", self.mo_voc.get_active_id() or "rom"]))
+            ["changer", self._mo_cible(), (self.mo_app.get_active_id() or "mobile").replace("aucun", "aucune"),
+             self.mo_voc.get_active_id() or "rom"]))
         l.pack_start(self.mo_b_x_changer, False, False, 0)
+        self.fw_etat = Gtk.Label(xalign=0)
+        l.pack_start(self.fw_etat, False, False, 6)
+        self.fw_note = Gtk.Label(xalign=0, wrap=True)
+        b.pack_start(self.fw_note, False, False, 0)
+        self.mg_b_installer2 = Gtk.Button(label="Installer FreeCalypso Magnetite (le vrai firmware du C139)")
+        self.mg_b_installer2.set_tooltip_text("addition.sh --magnetite : Wine, compilateur TI, compilation ; long, une seule fois. "
+                                              "Il apparait ensuite dans la liste des telephones.")
+        self.mg_b_installer2.set_halign(Gtk.Align.START)
+        self.mg_b_installer2.set_no_show_all(True)
+        self.mg_b_installer2.connect("clicked", lambda *_: self.mg_installer())
+        b.pack_start(self.mg_b_installer2, False, False, 0)
 
         b.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 4)
         l = Gtk.Box(spacing=6)
         b.pack_start(l, False, False, 0)
-        l.pack_start(Gtk.Label(label="Telephone"), False, False, 0)
+        l.pack_start(Gtk.Label(label="Telephone affiche"), False, False, 0)
         self.mo_qui = Gtk.ComboBoxText()
         self.mo_qui.connect("changed", lambda *_: self.mo_afficher())
         l.pack_start(self.mo_qui, False, False, 0)
         self.mo_skin = self._skin_choix(l, self.mo_afficher)
-        bt = Gtk.Button(label="Relire")
-        bt.set_tooltip_text("relit les telephones en marche")
-        bt.connect("clicked", lambda *_: self.mo_lister())
-        l.pack_end(bt, False, False, 0)
 
         deux = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         b.pack_start(deux, True, True, 0)
@@ -3174,9 +2980,22 @@ class Fenetre(Gtk.Window):
         droite.pack_start(sw, True, True, 0)
         deux.pack2(droite, True, True)
         self.mo_log_vu = None
+        self._mo_x_remplir()
+
+        def instance_choisie(*_):
+            if self.mo_x.get_active_id():       # not the empty moment of a rebuilt list
+                self._mo_boutons()
+                self.fw_etat_lire()
+        self.mo_x.connect("changed", instance_choisie)
         b.connect("destroy", lambda *_: self._mo_fermer())
         GLib.timeout_add(1000, self._mo_tic)
+        GLib.timeout_add(3000, self._fw_tic)
         return b
+
+    def mo_ouvrir(self):
+        """The tab opens (or « Relire »): the firmwares on the disk, then the phones that run."""
+        self.fw_lister()
+        self.mo_lister()
 
     @staticmethod
     def _mo_vivant(n):
@@ -3190,7 +3009,7 @@ class Fenetre(Gtk.Window):
             return False
         return True
 
-    MO_INSTANCES = (1, 2, 3, 4, 5, 6)   # from 1, the bench's own (shown, not launched from here); 2-6 as the Firmware tab
+    MO_INSTANCES = (1, 2, 3, 4, 5, 6)   # from 1, the bench's own (shown, not launched from here)
 
     def _mo_occupant(self, n):
         """What runs in instance n, in a few words ("" = free). Files only, no root needed."""
@@ -3216,7 +3035,13 @@ class Fenetre(Gtk.Window):
             return "firmware seul (%s)" % nom if nom else "firmware seul"
         if e.get("APP"):
             return e["APP"]
-        return {2: "le mobile du banc", 3: "la 2e radio"}.get(n, "en marche")
+        quoi = {2: "le mobile du banc", 3: "la 2e radio"}.get(n, "en marche")
+        try:
+            with open(d + "/firmware-ms") as f:             # the mark of tools/osmo-ms-ajouter.sh: the firmware chosen
+                nom = f.read(120).strip()
+        except OSError:
+            nom = ""
+        return "MS (%s)" % nom if nom else quoi
 
     def _mo_x_remplir(self):
         """The MS list: one line per instance with its occupant; rebuilt only when it changes."""
@@ -3286,7 +3111,7 @@ class Fenetre(Gtk.Window):
                 self.mo_afficher()              # same line as before (no "changed"): its screen was closed by a command
         else:
             self._mo_fermer()
-            self.mo_log_titre.set_text("Aucun telephone en marche : demarrer le banc, puis « Ajouter un telephone ».")
+            self.mo_log_titre.set_text("Aucun telephone en marche : demarrer le banc, puis « Ajouter un telephone » ou « Lancer ».")
         self._mo_boutons()
         return False
 
@@ -3295,9 +3120,12 @@ class Fenetre(Gtk.Window):
         self.mo_b_ajouter.set_sensitive(not self.mo_occupe)
         self.mo_b_retirer.set_sensitive(not self.mo_occupe and q.isdigit() and 5 <= int(q) <= 12)
         self.mo_b_tous.set_sensitive(not self.mo_occupe)
-        self.mo_b_x_lancer.set_sensitive(not self.mo_occupe)
-        self.mo_b_x_arreter.set_sensitive(not self.mo_occupe)
+        c, x = self._fw_choisi(), self.mo_x.get_active_id() or ""
+        ici = not self.mo_occupe and x.isdigit() and x != "1"      # 1 is the bench's own
+        self.mo_b_x_lancer.set_sensitive(ici and bool(c and c[2]))
+        self.mo_b_x_arreter.set_sensitive(ici)
         self.mo_b_x_changer.set_sensitive(not self.mo_occupe)
+        self.mg_b_installer2.set_sensitive(not self.mo_occupe)
 
     def _mo_cible(self):
         """The instance the program swap applies to: the phone shown (2 and up), else the MS chosen."""
@@ -3329,14 +3157,28 @@ class Fenetre(Gtk.Window):
             prise.realize()
         argv = ["/usr/bin/python3", C123_GTK, "--plug", str(prise.get_id()), "--hauteur", "520"]
         env = dict(os.environ)
+        self.mo_log_console = False
         if q == "mg":
             argv += ["--modele", "c139"]
             env.update(MG_ENV)
             self.mo_log_chemin = "/dev/shm/magnetite/rvinterf.log"
+            genre = "traces du firmware (rvinterf)"
         else:
-            argv += ["--instance", q, "--modele", self.mo_skin.get_active_id() or "auto"]
-            self.mo_log_chemin = "/tmp/c54x-pont%s/osmocon.log" % ("" if q == "1" else q)
-        self.mo_log_titre.set_text(("traces du firmware (rvinterf) : %s" if q == "mg" else "osmocon : %s") % self.mo_log_chemin)
+            m = self._mo_marque(q)              # what its launcher loaded there, when it said so
+            d = "/tmp/c54x-pont%s" % ("" if q == "1" else q)
+            argv += ["--instance", q, "--modele", self._mo_skin_de(m)]
+            if m and m[1] == "magnetite":
+                # Magnetite has no osmocon: its RVTMUX traces (rvinterf, when installed), else QEMU's log
+                noms = ("rvinterf.log", "qemu.log")
+                self.mo_log_chemin = next((os.path.join(d, n) for n in noms if os.path.exists(os.path.join(d, n))),
+                                          os.path.join(d, noms[-1]))
+                genre = "traces du firmware Magnetite"
+            else:
+                self.mo_log_chemin = d + "/osmocon.log"
+                self.mo_log_console = bool(m and m[0] == "seul")
+                genre = "console du firmware %s %s" % m[1:] if self.mo_log_console else \
+                    "osmocon (%s %s)" % m[1:] if m else "osmocon"
+        self.mo_log_titre.set_text("%s : %s" % (genre, self.mo_log_chemin))
         try:
             self.mo_proc = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                             stderr=subprocess.DEVNULL, start_new_session=True)
@@ -3353,9 +3195,13 @@ class Fenetre(Gtk.Window):
             if (st.st_size, st.st_mtime_ns) == self.mo_log_vu:
                 return
             self.mo_log_vu = (st.st_size, st.st_mtime_ns)
+            console = getattr(self, "mo_log_console", False)    # a lone firmware: its serial console as text
+            debut = max(0, st.st_size - (160000 if console else 24000))
             with open(ch, "rb") as f:
-                f.seek(max(0, st.st_size - 24000))
+                f.seek(debut)
                 txt = f.read().decode("utf-8", "replace")
+            if console:
+                txt = self._fw_console(txt.split("\n", 1)[-1] if debut else txt)
         except OSError as e:
             if self.mo_log_vu != "x":
                 self.mo_log_vu = "x"
@@ -3374,25 +3220,31 @@ class Fenetre(Gtk.Window):
                 self.mo_lister(doux=True)
         return True
 
-    def _mo_commande(self, args):
+    def _mo_commande(self, args, script=MS_AJOUTER, env=None, voulu=None, apres=None):
+        """One root command of the tab at a time (osmo-ms-ajouter.sh, or another script: the lone
+        firmware, the Magnetite installation), its output in the right pane."""
         if self.mo_occupe:
             return
         self.mo_occupe = True
-        # the MS this command starts (lancer X, changer N): the one the Telephone menu must show next
-        self._mo_voulu = args[1] if len(args) > 1 and args[0] in ("lancer", "changer") and str(args[1]).isdigit() else None
+        # the MS this command starts (lancer X, changer N, start in X): the one the Telephone menu must show next
+        self._mo_voulu = voulu or (args[1] if len(args) > 1 and args[0] in ("lancer", "changer") and str(args[1]).isdigit() else None)
         self._mo_boutons()
         self._mo_fermer()
-        argv = ["bash", MS_AJOUTER] + args
+        argv = ["bash", script] + args
+        apres_cmd = apres
         self.mo_log_chemin = None
         self.mo_log_titre.set_text("$ %s   [root]" % " ".join(argv))
         self._remplir(self.mo_log, "")
 
-        def apres(_rc):
+        def apres(rc):
             self.mo_occupe = False
+            if apres_cmd:
+                apres_cmd(rc)
             self.mo_lister()
             self._mo_voulu = None       # launch failed: nothing to jump to later
+            self.fw_etat_lire()
         self.lancer([], argv=argv, cwd=REPO, ecrire=lambda t: self._ajouter_couleur(self.mo_log, t) and False,
-                    root=True, env={"GSM_ROOT": GSM_ROOT}, apres=apres)
+                    root=True, env=dict({"GSM_ROOT": GSM_ROOT}, **(env or {})), apres=apres)
 
     def mo_retirer(self):
         q = self.mo_qui.get_active_id() or ""
@@ -5193,7 +5045,7 @@ class Fenetre(Gtk.Window):
             return
         self._vus.add(t)
         f = {"Kconfig": self.kc_charger, "Installation": self.install_lister, "Infos": self.infos_actualiser,
-             "Telephones": self.tel_actualiser, "Firmware": self.fw_lister, "Mobile": self.mo_lister, "L23": self.l23_lister,
+             "Telephones": self.tel_actualiser, "Mobile": self.mo_ouvrir, "L23": self.l23_lister,
              "Reseau": self.rs_actualiser, "Etat": self.etat_lancer, "Trames": self.trames.connecter, "FFT": self.fft.connecter}.get(t)
         if f:
             GLib.idle_add(f)
@@ -5501,14 +5353,15 @@ class Fenetre(Gtk.Window):
 def main():
     ap = argparse.ArgumentParser(description="constellation : le banc (demarrage, air I/Q, coeur, mobile L23, installation)")
     ap.add_argument("--demo", action="store_true", help="rafales aleatoires, sans la chaine")
-    ap.add_argument("--onglet", help="onglet ouvert : Air, Core, L23, Journaux, Kconfig, Tests, Firmware, Trames, FFT, Puces, Mobile, Reseau, Telephones, Trunk SIP, Notebooks, Wiki, Infos, Installation, Etat, Console web, Network Monitor")
+    ap.add_argument("--onglet", help="onglet ouvert : Air, Core, L23, Journaux, Kconfig, Tests, Trames, FFT, Puces, Mobile, Reseau, Telephones, Trunk SIP, Notebooks, Wiki, Infos, Installation, Etat, Console web, Network Monitor")
     a = ap.parse_args()
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     GLib.set_prgname("osmo-ms-pont.py")
     f = Fenetre(a.demo)
     if a.onglet:
         for i in range(f.onglets.get_n_pages()):
-            if f.onglets.get_tab_label_text(f.onglets.get_nth_page(i)).lower() == a.onglet.lower():
+            # "Firmware" is the Mobile tab now (the two were merged)
+            if f.onglets.get_tab_label_text(f.onglets.get_nth_page(i)).lower() == a.onglet.lower().replace("firmware", "mobile"):
                 f.onglets.get_nth_page(i).show()        # a hidden page cannot become the current one
                 f.onglets.set_current_page(i)
     Gtk.main()
