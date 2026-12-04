@@ -61,3 +61,7 @@ doc/env-dependances.sqlite
 
 # [2026-12-04] logs of the ISO build (iso_modules/80-chroot.sh, uploaded by build-iso.yml): not sources
 /osmo-build-logs/
+
+# [2026-12-04] the local network settings: generate_configs.sh writes it when absent, every
+# reader tolerates its absence; the model is globals.conf.example (Ki/IMSI/IMEI were always empty here)
+/globals.conf
