@@ -55,6 +55,8 @@ import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import osmo_gtk_style as style  # noqa: E402  (style.Molette: the wheel rule of every osmo-gtk view)
 
 TYPE_HINT = Gdk.WindowTypeHint.NORMAL if X11_FORCE else Gdk.WindowTypeHint.DESKTOP
 KEEP_BELOW = (not X11_FORCE) or os.environ.get("OSMO_DESKTOP_BELOW") == "1"
@@ -419,6 +421,7 @@ class Launcher(Gtk.Window):
         self.tv.set_left_margin(6)
         self.tv.set_right_margin(6)
         sc.add(self.tv)
+        self.molette = style.Molette(sc)    # follows while at the bottom, stays put while read higher up
         box.pack_start(sc, True, True, 0)
         return box
 
@@ -528,17 +531,15 @@ class Launcher(Gtk.Window):
         if data != self._shown:
             self._shown = data
             buf = self.tv.get_buffer()
+            # [2026-12-04] read higher up (the wheel): the text is replaced but the view stays where
+            # it is; back at the bottom, it follows again (style.Molette)
+            garde = None if self.molette.suivre else self.tv.get_vadjustment().get_value()
             buf.set_text(data)
-            # scroll_to_iter (and even scroll_to_mark) right after set_text
-            # does nothing: line heights are not computed yet and the log
-            # stayed at the top. The scrollbar goes to the bottom once GTK is
-            # idle, when the heights are known.
-            def bas():
-                a = self.tv.get_vadjustment()
-                if a is not None:
-                    a.set_value(a.get_upper() - a.get_page_size())
-                return False
-            GLib.idle_add(bas, priority=GLib.PRIORITY_LOW)
+            if garde is None:
+                self.molette.bas()
+            else:
+                GLib.idle_add(lambda: (self.tv.get_vadjustment().set_value(garde), False)[1],
+                              priority=GLib.PRIORITY_LOW)
         return True
 
     # ── the buttons ────────────────────────────────────────────────────────

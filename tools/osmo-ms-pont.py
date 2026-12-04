@@ -639,11 +639,11 @@ def queue(chemin, n=300, ansi=False):
 # that carries ANSI colour codes (the Osmocom log files) is shown with THEM;
 # the others (journalctl, the bench, the tests) are coloured from what they
 # say. colorer() runs in the worker thread: the GTK loop only inserts.
-C_GRIS, C_ATTENUE, C_TEXTE = "#7f849c", "#585b70", "#cdd6f4"
-C_ROUGE, C_JAUNE, C_VERT, C_ORANGE = "#f38ba8", "#f9e2af", "#a6e3a1", "#fab387"
-C_CYAN, C_BLEU, C_VIOLET, C_ROSE = "#89dceb", "#89b4fa", "#cba6f7", "#f5c2e7"
-_ANSI_BASE = ["#45475a", "#f38ba8", "#a6e3a1", "#f9e2af", "#89b4fa", "#f5c2e7", "#94e2d5", "#bac2de",
-              "#585b70", "#f38ba8", "#a6e3a1", "#f9e2af", "#89b4fa", "#f5c2e7", "#94e2d5", "#ffffff"]
+C_GRIS, C_ATTENUE, C_TEXTE = style.tm("#7f849c"), style.tm("#585b70"), style.tm("#cdd6f4")
+C_ROUGE, C_JAUNE, C_VERT, C_ORANGE = style.tm("#f38ba8"), style.tm("#f9e2af"), style.tm("#a6e3a1"), style.tm("#fab387")
+C_CYAN, C_BLEU, C_VIOLET, C_ROSE = style.tm("#89dceb"), style.tm("#89b4fa"), style.tm("#cba6f7"), style.tm("#f5c2e7")
+_ANSI_BASE = [style.tm("#45475a"), style.tm("#f38ba8"), style.tm("#a6e3a1"), style.tm("#f9e2af"), style.tm("#89b4fa"), style.tm("#f5c2e7"), style.tm("#94e2d5"), style.tm("#bac2de"),
+              style.tm("#585b70"), style.tm("#f38ba8"), style.tm("#a6e3a1"), style.tm("#f9e2af"), style.tm("#89b4fa"), style.tm("#f5c2e7"), style.tm("#94e2d5"), style.tm("#ffffff")]
 
 
 def _ansi256(n):
@@ -760,17 +760,10 @@ def _heuristique(ligne):
 
 
 def _vers_la_fin_tv(t):
-    """Shows the end of the TextView t. scroll_to_iter (and even scroll_to_mark)
-    right after set_text does nothing: the line heights are not computed yet,
-    and the log stayed at the top. The scrollbar is put at the bottom once GTK
-    is idle, when the heights are known (measured: idle -> bottom,
-    scroll_to_iter/scroll_to_mark -> top)."""
-    def bas():
-        a = t.get_vadjustment()
-        if a is not None:
-            a.set_value(a.get_upper() - a.get_page_size())
-        return False
-    GLib.idle_add(bas, priority=GLib.PRIORITY_LOW)
+    """Shows the end of the TextView t -- only while it follows (style.Molette: the wheel up stops it,
+    the wheel back to the bottom resumes it). The end is posed again once GTK is idle: right after
+    set_text the line heights are not known yet (measured: idle -> bottom, scroll_to_iter -> top)."""
+    style.molette(t).bas()
 
 
 def colorer(txt):
@@ -806,79 +799,28 @@ def _recouvrement_journal(avant, apres):
     return n
 
 
-def _journal_en_bas(t):
-    a = Gtk.Scrollable.get_vadjustment(t)
-    return a.get_upper() - a.get_page_size() - a.get_value() < 2
-
-
 class _JournalDefilant:
-    """A log view that FOLLOWS while its scrollbar is at the bottom, and stays put while the
-    user reads higher up. [2026-12-04] Following is the user's intention (self.suivre), changed
-    only by the user's own moves -- wheel, keys, scrollbar: down to the bottom = follow again,
-    up = stop. It used to be re-guessed from the position at each refresh, and GtkTextView sizes
-    the new lines in several passes: the height grew after the one pin, the view sat a few
-    pixels above the bottom, and the next refresh took it for a user scroll and stopped following."""
+    """A followed log (style.Molette: follows while its scrollbar is at the bottom, stays put while
+    read higher up, follows again once the wheel is back at the bottom), whose tail is updated in
+    place: the snapshot shown is kept while the user reads, the latest one waits."""
     def __init__(self, vue, inserer):
         self.vue = vue
         self.inserer = inserer
         self.buf = vue.get_buffer()
-        self.adj = Gtk.Scrollable.get_vadjustment(vue)
+        self.m = style.molette(vue)
+        self.m.sur_change = self._change
         self.source = None
         self.txt = None
         self.attente = None
-        self.suivre = True
-        self.geste = False          # a user move is under way: its value-changed decides self.suivre
-        self.reprise = 0
-        self.adj.connect("value-changed", self._deplacer)
-        self.adj.connect("changed", self._ajuster)
-        sw = vue.get_parent()
-        for w in (vue, sw):
-            w.connect("scroll-event", self._geste)
-            w.connect("key-press-event", self._geste)
-        sb = sw.get_vscrollbar()
-        sb.connect("button-press-event", self._geste)
-        sb.connect("button-release-event", lambda *_: GLib.idle_add(self._fin_geste) and False)
-        vue.connect("destroy", self._detruire)
 
-    def _geste(self, *_):
-        self.geste = True
-        GLib.idle_add(self._fin_geste, priority=GLib.PRIORITY_LOW)
-        return False
+    @property
+    def suivre(self):
+        return self.m.suivre
 
-    def _fin_geste(self):
-        # after the move (a wheel notch may move nothing: already at the top or the bottom)
-        self.geste = False
-        self._decider()
-        return False
-
-    def _decider(self):
-        self.suivre = _journal_en_bas(self.vue)
-        if self.suivre and self.attente is not None and not self.reprise:
-            self.reprise = GLib.idle_add(self._reprendre)
-
-    def _detruire(self, *_):
-        if self.reprise:
-            GLib.source_remove(self.reprise)
-            self.reprise = 0
-
-    def _bas(self):
-        a = self.adj
-        a.set_value(a.get_upper() - a.get_page_size())
-
-    def _ajuster(self, _a):
-        # the height changed (new lines, or the same ones sized later): stay at the bottom
-        if self.suivre:
-            self._bas()
-
-    def _deplacer(self, _a):
-        if self.geste:
-            self._decider()
-
-    def _reprendre(self):
-        self.reprise = 0
-        if self.attente is not None and self.suivre:
-            self.montrer(*self.attente)
-        return False
+    def _change(self, suivre):
+        # back at the bottom: what arrived meanwhile is shown at once
+        if suivre and self.attente is not None:
+            GLib.idle_add(lambda: (self.attente is not None and self.m.suivre and self.montrer(*self.attente), False)[1])
 
     def montrer(self, source, txt, segs):
         meme_source = self.txt is not None and source == self.source
@@ -888,7 +830,7 @@ class _JournalDefilant:
             self.attente = (source, txt, segs)
             return
         if not meme_source:
-            self.suivre = True      # another log: shown from its end
+            self.m.suivre_a(True)   # another log: shown from its end
         self.attente = None
         if meme_source and txt == self.txt:
             return
@@ -912,8 +854,7 @@ class _JournalDefilant:
             self.buf.delete(self.buf.get_start_iter(), self.buf.get_end_iter())
         self.inserer(self.vue, segs)
         self.source, self.txt = source, txt
-        if self.suivre:             # and once more when GTK is idle, for an update of the same height
-            GLib.idle_add(lambda: self.suivre and self._bas() and False, priority=GLib.PRIORITY_LOW)
+        self.m.bas()
 
 
 C54X = os.path.dirname(RUN_SH)
@@ -1138,16 +1079,16 @@ while True:
 def _rgba(c):
     from gi.repository import Gdk
     r = Gdk.RGBA()
-    r.parse(c)
+    r.parse(style.t(c))
     return r
 
 
 def _inline_pango(t):
     t = GLib.markup_escape_text(t)
-    t = re.sub(r"`([^`]+)`", r'<tt><span background="#2b303b" foreground="#e6e9ef">\1</span></tt>', t)
+    t = re.sub(r"`([^`]+)`", style.tm(r'<tt><span background="#2b303b" foreground="#e6e9ef">\1</span></tt>'), t)
     t = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", t)
     t = re.sub(r"(?<![\w*])\*([^*\s][^*]*)\*(?!\w)", r"<i>\1</i>", t)
-    t = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r'<span foreground="#6cb0ff">\1</span>', t)
+    t = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", style.tm(r'<span foreground="#6cb0ff">\1</span>'), t)
     return t
 
 
@@ -1159,7 +1100,7 @@ def md_pango(src):
             bloc = not bloc
             continue
         if bloc:
-            out.append('<tt><span background="#2b303b" foreground="#e6e9ef">%s</span></tt>' % GLib.markup_escape_text(l))
+            out.append(style.tm('<tt><span background="#2b303b" foreground="#e6e9ef">%s</span></tt>') % GLib.markup_escape_text(l))
             continue
         m = re.match(r"^(#{1,6})\s+(.*)", l)
         if m:
@@ -1172,7 +1113,7 @@ def md_pango(src):
     return "\n".join(out)
 
 
-NB_CSS = b"""
+NB_CSS = style.tm(b"""
 .nb-fond { background-color: transparent; }
 .nb-md, .nb-md text { background-color: transparent; }
 .nb-carte { background-color: #20242c; border: 1px solid #343a46; border-radius: 10px;
@@ -1191,7 +1132,7 @@ button.nb-run:hover { background-color: #388bfd; }
 .nb-sortie { border-radius: 6px; padding: 8px 10px; font-family: "Ubuntu Mono", monospace; }
 .nb-barre { padding: 0 0 8px 0; border-bottom: 1px solid @borders; }
 .nb-pastille { border-radius: 10px; padding: 2px 10px; background-color: alpha(@theme_fg_color, 0.07); }
-"""
+""")
 
 _PY_MOTS = (r"\b(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|"
             r"finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)\b")
@@ -1204,8 +1145,8 @@ _PY_JETONS = re.compile(
     r"|(?P<mot>" + _PY_MOTS + r")"
     r"|(?P<nombre>\b0[xX][0-9a-fA-F]+\b|\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b)"
     r"|(?P<appel>\b[A-Za-z_]\w*(?=\())", re.M)
-_PY_COUL = {"com": "#6c7086", "chaine": "#a6e3a1", "magie": "#f9e2af", "mot": "#cba6f7",
-            "nombre": "#fab387", "appel": "#89b4fa", "var": "#f5c2e7"}
+_PY_COUL = {"com": style.tm("#6c7086"), "chaine": style.tm("#a6e3a1"), "magie": style.tm("#f9e2af"), "mot": style.tm("#cba6f7"),
+            "nombre": style.tm("#fab387"), "appel": style.tm("#89b4fa"), "var": style.tm("#f5c2e7")}
 _SH_MOTS = (r"\b(?:if|then|else|elif|fi|for|in|do|done|while|until|case|esac|function|return|exit|local|export|"
             r"set|unset|source|cd|echo|printf|test|sudo|trap|shift|read|eval|exec)\b")
 _SH_JETONS = re.compile(
@@ -1288,7 +1229,7 @@ def md_markup(t):
             txt = "[image]"
         x = GLib.markup_escape_text(txt)
         if "code" in tags:
-            x = '<tt><span background="#2b303b" foreground="#e6e9ef">%s</span></tt>' % x
+            x = style.tm('<tt><span background="#2b303b" foreground="#e6e9ef">%s</span></tt>') % x
         if "gras" in tags:
             x = "<b>%s</b>" % x
         if "ital" in tags:
@@ -1310,21 +1251,21 @@ def md_tags(buf):
     buf.create_tag("h2", weight=Pango.Weight.BOLD, scale=1.4, pixels_above_lines=14, pixels_below_lines=6)
     buf.create_tag("h3", weight=Pango.Weight.BOLD, scale=1.18, pixels_above_lines=10, pixels_below_lines=4)
     buf.create_tag("h4", weight=Pango.Weight.BOLD, pixels_above_lines=8, pixels_below_lines=2)
-    buf.create_tag("code", family=mono, background="#2b303b", foreground="#e6e9ef")
-    buf.create_tag("bloc", family=mono, paragraph_background="#20242c", foreground="#d7dce5",
+    buf.create_tag("code", family=mono, background=style.tm("#2b303b"), foreground=style.tm("#e6e9ef"))
+    buf.create_tag("bloc", family=mono, paragraph_background=style.tm("#20242c"), foreground=style.tm("#d7dce5"),
                    wrap_mode=Gtk.WrapMode.NONE, left_margin=28, right_margin=16)
     buf.create_tag("table", family=mono, wrap_mode=Gtk.WrapMode.NONE)
     buf.create_tag("gras", weight=Pango.Weight.BOLD)
     buf.create_tag("ital", style=Pango.Style.ITALIC)
     buf.create_tag("barre", strikethrough=True)
-    buf.create_tag("lien", foreground="#6cb0ff", underline=Pango.Underline.SINGLE)
-    buf.create_tag("cite", left_margin=34, style=Pango.Style.ITALIC, foreground="#a9b1c0",
-                   paragraph_background="#20242c", pixels_above_lines=3, pixels_below_lines=3)
-    buf.create_tag("regle", foreground="#586070", justification=Gtk.Justification.CENTER)
+    buf.create_tag("lien", foreground=style.tm("#6cb0ff"), underline=Pango.Underline.SINGLE)
+    buf.create_tag("cite", left_margin=34, style=Pango.Style.ITALIC, foreground=style.tm("#a9b1c0"),
+                   paragraph_background=style.tm("#20242c"), pixels_above_lines=3, pixels_below_lines=3)
+    buf.create_tag("regle", foreground=style.tm("#586070"), justification=Gtk.Justification.CENTER)
     buf.create_tag("para", pixels_below_lines=7)
     for k in range(4):
         buf.create_tag("puce%d" % k, left_margin=30 + 24 * k, indent=-14, pixels_below_lines=2)
-    buf.create_tag("trouve", background="#ffe066", foreground="#16181d")
+    buf.create_tag("trouve", background=style.tm("#ffe066"), foreground=style.tm("#16181d"))
 
 
 def md_buffer(buf, texte, vue=None, base=None, ouvrir=None):
@@ -1826,11 +1767,13 @@ class Air:
 # ── drawing ──────────────────────────────────────────────────────────────────
 FOND = style.rgb(style.FOND_INSTRUMENT)   # the one dark surface of the window (osmo_gtk_style.py)
 GRILLE = style.rgb(style.TRAIT)
-TEXTE = (0.51, 0.58, 0.59)
-AMBRE = (1.0, 0.69, 0.0)
-COUL = {"FB": (1.0, 0.84, 0.37), "SB": (0.31, 0.88, 0.83), "AB": (1.0, 0.33, 0.33), "?": (0.36, 0.32, 0.19)}
-COUL_TSC = [(0.31, 0.98, 0.48), (0.41, 1.0, 0.58), (0.34, 0.65, 1.0), (0.49, 0.75, 1.0),
-            (1.0, 0.47, 0.78), (1.0, 0.57, 0.87), (0.5, 0.95, 0.9), (0.75, 1.0, 0.35)]
+# the colours of the plots, through style.tr (the light mode darkens these inks for a white surface)
+TEXTE = style.tr((0.51, 0.58, 0.59))
+AMBRE = style.tr((1.0, 0.69, 0.0))
+COUL = {k: style.tr(v) for k, v in {"FB": (1.0, 0.84, 0.37), "SB": (0.31, 0.88, 0.83), "AB": (1.0, 0.33, 0.33),
+                                    "?": (0.36, 0.32, 0.19)}.items()}
+COUL_TSC = [style.tr(c) for c in ((0.31, 0.98, 0.48), (0.41, 1.0, 0.58), (0.34, 0.65, 1.0), (0.49, 0.75, 1.0),
+                                  (1.0, 0.47, 0.78), (1.0, 0.57, 0.87), (0.5, 0.95, 0.9), (0.75, 1.0, 0.35))]
 
 
 def couleur(typ, tsc):
@@ -2072,6 +2015,18 @@ class Fenetre(Gtk.Window):
         for ligne, b in enumerate((self.b_go_mg, self.b_chaine, self.b_stop_chaine), 9):
             b.connect("clicked", lambda *_: pop.popdown())
             g.attach(b, 0, ligne, 2, 1)
+        # [2026-12-04] the light mode (tools/osmo_gtk_style.py): the colours are taken once, at start,
+        # so changing it reopens the window on the page shown (the bench is not touched)
+        sep2 = Gtk.Separator()
+        sep2.set_margin_top(6)
+        g.attach(sep2, 0, 12, 2, 1)
+        titre("Fenetre", 13)
+        self.c_clair = Gtk.CheckButton(label="Mode clair")
+        self.c_clair.set_active(style.CLAIR)
+        self.c_clair.set_tooltip_text("fond clair au lieu de la surface sombre d instrument ; la fenetre se rouvre sur la "
+                                      "meme page (le banc n est pas touche). Garde dans ~/.config/osmo-gtk/theme")
+        self.c_clair.connect("toggled", lambda c: self._theme_changer(c.get_active()))
+        g.attach(self.c_clair, 0, 14, 2, 1)
         g.show_all()
         pop.add(g)
         pop.connect("show", lambda *_: self._profil_relire())     # what is on the disk, each time
@@ -2261,13 +2216,11 @@ class Fenetre(Gtk.Window):
 
     def _ajouter_couleur(self, t, txt):
         """Appends coloured text (streamed output: tests)."""
-        suivi = _journal_en_bas(t)
         self._oublier_journal(t)
         t._osmo_txt = None
         self._inserer(t, colorer(re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", txt) if "\x1b[" in txt and
                                       not re.search(r"\x1b\[[0-9;]*m", txt) else txt))
-        if suivi:
-            _vers_la_fin_tv(t)
+        _vers_la_fin_tv(t)
 
     def _actualiser_journal(self, t, source, txt, segs):
         if not hasattr(t, "_journal_defilant"):
@@ -2569,8 +2522,8 @@ class Fenetre(Gtk.Window):
                 jn.set_active_id(apres)
         self._l23_gel = False
         if not ids:
-            self.l23_l_etat.set_markup('<span foreground="#888888">●</span> aucune MS en marche : demarrer le banc, '
-                                       'puis lancer une MS de la page « Telephones emules »')
+            self.l23_l_etat.set_markup(style.tm('<span foreground="#888888">●</span> aucune MS en marche : demarrer le banc, '
+                                       'puis lancer une MS de la page « Telephones emules »'))
         elif apres != avant or not doux:
             self._l23_choisi()
         return False
@@ -2601,11 +2554,11 @@ class Fenetre(Gtk.Window):
         qui = _cmd(["bash", MS_AJOUTER, "l23", n], timeout=5).strip() or "inconnu"
         vty = 4247 + 100 * (int(n) - 1)
         if l1 == "arret":
-            self.l23_l_etat.set_markup('<span foreground="#888888">●</span> MS %s eteinte (socket /tmp/osmocom_l2_%s, VTY %d)' % (n, n, vty))
+            self.l23_l_etat.set_markup(style.tm('<span foreground="#888888">●</span> MS %s eteinte (socket /tmp/osmocom_l2_%s, VTY %d)') % (n, n, vty))
             return
         self.l23_l1.set_active_id(l1)
         self.l23_l_etat.set_markup('<span foreground="%s">●</span> MS %s : couche 1 %s, socket /tmp/osmocom_l2%s, %s' % (
-            "#888888" if qui == "aucune" else "#50FA7B", n, l1, "" if n == "1" else "_" + n,
+            style.tm("#888888") if qui == "aucune" else style.tm("#50FA7B"), n, l1, "" if n == "1" else "_" + n,
             "aucune couche 2/3" if qui == "aucune" else "%s%s" % (
                 GLib.markup_escape_text(qui), " (telnet 127.0.0.1 %d)" % vty if qui in ("mobile", "bcch_scan") else "")))
 
@@ -2738,10 +2691,10 @@ class Fenetre(Gtk.Window):
             m = re.match(r"^\[\s*(OK|----|\?|KO|!!)?\s*\]\s+(.+?)\s+\(([^)]*)\)\s*$", l)
             if m:
                 etats[m.group(2)] = (m.group(1) or "?", m.group(3))
-        couleurs = {"OK": "#50FA7B", "----": "#FF5555", "?": "#F1FA8C"}
+        couleurs = {"OK": style.tm("#50FA7B"), "----": style.tm("#FF5555"), "?": style.tm("#F1FA8C")}
         for row in self.install_store:
             code, txt = etats.get(row[2], ("?", ""))
-            row[0] = '<span foreground="%s">●</span>' % couleurs.get(code, "#FF5555")
+            row[0] = '<span foreground="%s">●</span>' % couleurs.get(code, style.tm("#FF5555"))
             row[5] = txt
         self._remplir(self.install_log, "$ install.sh --check\n" + out)
         return False
@@ -2889,10 +2842,10 @@ class Fenetre(Gtk.Window):
         if c is None:
             self.fw_note.set_text("")
         elif not c[2]:
-            self.fw_note.set_markup('<span foreground="#FF5555">Non lancable ici</span> : %s. Choisir une variante highram.'
+            self.fw_note.set_markup(style.tm('<span foreground="#FF5555">Non lancable ici</span> : %s. Choisir une variante highram.')
                                     % GLib.markup_escape_text(c[3]))
         elif c[3]:
-            self.fw_note.set_markup('<span foreground="#F1FA8C">Attention</span> : %s.' % GLib.markup_escape_text(c[3]))
+            self.fw_note.set_markup(style.tm('<span foreground="#F1FA8C">Attention</span> : %s.') % GLib.markup_escape_text(c[3]))
         else:
             self._mo_pret = True
         self._mo_voc_maj()
@@ -2974,7 +2927,7 @@ class Fenetre(Gtk.Window):
         self.fw_marche = premiere.startswith("en marche")
         air = "sur l air du banc" in out
         self.fw_etat.set_markup('<span foreground="%s">●</span> %s%s' % (
-            "#50FA7B" if self.fw_marche else "#FF5555", GLib.markup_escape_text(premiere or "etat inconnu"),
+            style.tm("#50FA7B") if self.fw_marche else style.tm("#FF5555"), GLib.markup_escape_text(premiere or "etat inconnu"),
             " - sur l air du banc" if air else ""))
         self.fw_etat.set_tooltip_text(out)
         self._mo_boutons()
@@ -3070,7 +3023,7 @@ class Fenetre(Gtk.Window):
         if self.mg_occupe:
             return
         self.mg_occupe = True
-        self.fw_note.set_markup('<span foreground="#F1FA8C">●</span> installation de Magnetite en cours (long : la sortie est ci-dessous)...')
+        self.fw_note.set_markup(style.tm('<span foreground="#F1FA8C">●</span> installation de Magnetite en cours (long : la sortie est ci-dessous)...'))
 
         def apres(_rc):
             self.mg_occupe = False
@@ -3374,8 +3327,8 @@ class Fenetre(Gtk.Window):
         ids = [str(n) for n in vivants] + (["mg"] if self._mg_pid() is not None else [])
         ajoutes = [n for n in vivants if 5 <= n <= 12]
         self.mo_etat.set_markup('<span foreground="%s">●</span> %s' % (
-            ("#50FA7B", "%d telephone(s) ajoute(s) : %s" % (len(ajoutes), ", ".join(map(str, ajoutes)))) if ajoutes
-            else ("#888888", "aucun telephone ajoute")))
+            (style.tm("#50FA7B"), "%d telephone(s) ajoute(s) : %s" % (len(ajoutes), ", ".join(map(str, ajoutes)))) if ajoutes
+            else (style.tm("#888888"), "aucun telephone ajoute")))
         self._mo_vivants_vu = (vivants, self._mg_pid() is not None)
         self._mo_x_remplir()
         if self.mo_occupe:
@@ -3645,7 +3598,7 @@ class Fenetre(Gtk.Window):
             g.attach(w, 1, r, 1, 1)
             if aide:
                 h = Gtk.Label(xalign=0)
-                h.set_markup('<span foreground="#888888">%s</span>' % aide)
+                h.set_markup(style.tm('<span foreground="#888888">%s</span>') % aide)
                 g.attach(h, 2, r, 1, 1)
         self.rs_etat = Gtk.Label(xalign=0)
         g.attach(self.rs_etat, 0, 0, 3, 1)
@@ -3741,7 +3694,7 @@ class Fenetre(Gtk.Window):
         for p in ports:
             self.rs_lora_port.append(p, os.path.basename(p))
         self.rs_lora_etat.set_markup('<span foreground="%s">●</span> %s' % (
-            ("#50FA7B", "%d port(s) serie" % len(ports)) if ports else ("#F1FA8C", "aucune radio branchee")))
+            (style.tm("#50FA7B"), "%d port(s) serie" % len(ports)) if ports else (style.tm("#F1FA8C"), "aucune radio branchee")))
         a = dict(x.split("=", 1) for x in _cmd(["bash", BANC_ARGS, "lire"], timeout=5).split() if "=" in x)
         self.rs_wan.set_active(a.get("wan", "non") != "non")
         if a.get("wan", "non").isdigit():
@@ -3766,7 +3719,7 @@ class Fenetre(Gtk.Window):
             self.rs_publique.set_text(d.get("publique", ""))
             monte = role.endswith("monte")
             self.rs_etat.set_markup('<span foreground="%s">●</span> %s' % (
-                "#50FA7B" if monte else "#FF5555" if not role.startswith("aucun") else "#888888",
+                style.tm("#50FA7B") if monte else style.tm("#FF5555") if not role.startswith("aucun") else style.tm("#888888"),
                 "ce noeud est le hub, tunnel monte" if role == "hub monte" else
                 "ce noeud est le hub, tunnel arrete" if role.startswith("hub") else
                 "pas encore de tunnel : « Appliquer » fait de ce noeud le hub 10.99.0.1, ou « Ouvrir une invitation »" if role.startswith("aucun") else
@@ -3871,13 +3824,13 @@ class Fenetre(Gtk.Window):
         co.set_expand(True)
         co.set_resizable(True)
         vue.append_column(co)
-        re_ = Gtk.CellRendererText(family="Ubuntu Mono", foreground="#6cb0ff")
+        re_ = Gtk.CellRendererText(family="Ubuntu Mono", foreground=style.tm("#6cb0ff"))
         re_.connect("edited", self._kc_edite)
         cv = Gtk.TreeViewColumn("valeur", re_, text=1, editable=5, cell_background=8)
         cv.set_resizable(True)
         cv.set_min_width(180)
         vue.append_column(cv)
-        vue.append_column(Gtk.TreeViewColumn("symbole", Gtk.CellRendererText(foreground="#8c959f", scale=0.85,
+        vue.append_column(Gtk.TreeViewColumn("symbole", Gtk.CellRendererText(foreground=style.tm("#8c959f"), scale=0.85,
                                                                               family="Ubuntu Mono"),
                                              text=7, cell_background=8))
         vue.get_selection().connect("changed", self._kc_aide)
@@ -3998,9 +3951,9 @@ class Fenetre(Gtk.Window):
         e = GLib.markup_escape_text
         if not m:
             return e(texte)
-        return ('<b>%s</b>   <span foreground="#8b94a5">defaut</span> '
+        return (style.tm('<b>%s</b>   <span foreground="#8b94a5">defaut</span> '
                 '<tt><span background="#2b303b" foreground="#e6e9ef"> %s </span></tt>   '
-                '<span size="small" foreground="#8c959f">%s</span>' % (e(m.group(1)), e(m.group(2)), e(m.group(3))))
+                '<span size="small" foreground="#8c959f">%s</span>') % (e(m.group(1)), e(m.group(2)), e(m.group(3))))
 
     def _kc_ligne(self, parent, node, kl):
         it = node.item
@@ -4008,10 +3961,10 @@ class Fenetre(Gtk.Window):
         self.kc_noeuds.append(node)
         p = self._kc_prompt(node.prompt[0])
         if it == kl.MENU:
-            row = ['<span size="large"><b>%s</b></span>' % p, "", False, False, False, False, idx, "", "#2b303b"]
+            row = ['<span size="large"><b>%s</b></span>' % p, "", False, False, False, False, idx, "", style.tm("#2b303b")]
         elif it == kl.COMMENT:
-            row = ['<span foreground="#8b94a5" size="small"><b>%s</b></span>' % GLib.markup_escape_text(
-                node.prompt[0].upper()), "", False, False, False, False, idx, "", "#20242c"]
+            row = [style.tm('<span foreground="#8b94a5" size="small"><b>%s</b></span>') % GLib.markup_escape_text(
+                node.prompt[0].upper()), "", False, False, False, False, idx, "", style.tm("#20242c")]
         elif isinstance(it, kl.Choice):
             sel = it.selection
             # the value of a choice: the TEXT of the option taken, not its symbol
@@ -4214,7 +4167,7 @@ class Fenetre(Gtk.Window):
         if i is None:
             return
         _g, nom, argv, cwd, root, _cond = TESTS[i]
-        self._test_etat(i, '<span foreground="#F1FA8C">●</span>')
+        self._test_etat(i, style.tm('<span foreground="#F1FA8C">●</span>'))
         self.test_sorties[i] = "$ (cd %s && %s)%s\n" % (cwd, " ".join(argv), "   [root]" if root else "")
         self.test_vue.get_selection().select_iter(self.test_iters[i])
         self._remplir_couleur(self.test_log, self.test_sorties[i])
@@ -4229,7 +4182,7 @@ class Fenetre(Gtk.Window):
 
         def fini(rc, i=i):
             self.test_rc[i] = rc
-            self._test_etat(i, '<span foreground="%s">●</span> %s' % ("#50FA7B" if rc == 0 else "#FF5555", rc))
+            self._test_etat(i, '<span foreground="%s">●</span> %s' % (style.tm("#50FA7B") if rc == 0 else style.tm("#FF5555"), rc))
             ok = sum(1 for v in self.test_rc.values() if v == 0)
             self.test_bilan.set_text("%d reussis, %d en echec" % (ok, len(self.test_rc) - ok))
             if apres:
@@ -4550,11 +4503,11 @@ class Fenetre(Gtk.Window):
                                      top_margin=10, cursor_visible=False)
         md_tags(self.wiki_vue.get_buffer())
         css = Gtk.CssProvider()
-        css.load_from_data(b""".md-table { border: 1px solid #343a46; margin: 6px 0 10px 0; }
+        css.load_from_data(style.tm(b""".md-table { border: 1px solid #343a46; margin: 6px 0 10px 0; }
 .md-tete { background-color: #2b303b; border: 1px solid #343a46; }
 .md-pair { background-color: #20242c; border: 1px solid #343a46; }
 .md-impair { background-color: #1a1d23; border: 1px solid #343a46; }
-.md-tete label, .md-pair label, .md-impair label { color: #d7dce5; }""")
+.md-tete label, .md-pair label, .md-impair label { color: #d7dce5; }"""))
         from gi.repository import Gdk
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css,
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
@@ -4804,10 +4757,10 @@ class Fenetre(Gtk.Window):
         for i, (_g, _n, k, c, _h) in enumerate(self.jx_sources):
             if k == "file":
                 ok = os.path.exists(c) and os.path.getsize(c) > 0
-                self.jx_store[self.jx_iters[i]][0] = '<span foreground="%s">●</span>' % ("#50FA7B" if ok else "#555")
+                self.jx_store[self.jx_iters[i]][0] = '<span foreground="%s">●</span>' % (style.tm("#50FA7B") if ok else "#555")
             elif k == "osmo":
                 self.jx_store[self.jx_iters[i]][0] = '<span foreground="%s">●</span>' % (
-                    "#50FA7B" if pid_proc(c) else "#FF5555")
+                    style.tm("#50FA7B") if pid_proc(c) else style.tm("#FF5555"))
         if self.jx_suivre.get_active() and not getattr(self, "_jx_occupe", False):
             self.jx_lire()
         return True
@@ -5129,7 +5082,7 @@ class Fenetre(Gtk.Window):
             return True
         if page == 1:
             for row in self.core_store:
-                row[0] = '<span foreground="%s">●</span>' % ("#50FA7B" if pid_proc(row[2]) else "#FF5555")
+                row[0] = '<span foreground="%s">●</span>' % (style.tm("#50FA7B") if pid_proc(row[2]) else style.tm("#FF5555"))
             _nom, proc, _port = self._core_choisi()
             if not proc:
                 return True
@@ -5143,12 +5096,12 @@ class Fenetre(Gtk.Window):
             if n == 1:
                 p = pid_de("mobile")
                 self.l23_etat.set_markup('<span foreground="%s">●</span> mobile%s  VTY %d' % (
-                    "#50FA7B" if p else "#FF5555", " (pid %d)" % p if p else "", port_mobile()))
+                    style.tm("#50FA7B") if p else style.tm("#FF5555"), " (pid %d)" % p if p else "", port_mobile()))
             else:
                 prog = self._l23_prog(n)[0]
                 port = self._l23_port()
                 self.l23_etat.set_markup('<span foreground="%s">●</span> MS %d : %s%s' % (
-                    "#FF5555" if prog == "aucune" else "#50FA7B", n,
+                    style.tm("#FF5555") if prog == "aucune" else style.tm("#50FA7B"), n,
                     "pas de couche 2/3" if prog == "aucune" else GLib.markup_escape_text(prog),
                     "  VTY %d" % port if port else ""))
 
@@ -5193,6 +5146,33 @@ class Fenetre(Gtk.Window):
         r1.connect("toggled", lambda r: r.get_active() and self._sens("DL"))
         r2.connect("toggled", lambda r: r.get_active() and self._sens("UL"))
         return b
+
+    def _theme_changer(self, clair):
+        """Keeps the mode and reopens the window in it, on the page shown."""
+        try:
+            style.theme_ecrire("clair" if clair else "sombre")
+        except OSError as e:
+            self.ecrire("mode %s : %s\n" % ("clair" if clair else "sombre", e))
+            return
+        argv, saute = [sys.executable, os.path.realpath(__file__)], False
+        for a in sys.argv[1:]:                  # the same options, without the page asked at start
+            if saute:
+                saute = False
+            elif a == "--onglet":
+                saute = True
+            elif not a.startswith("--onglet="):
+                argv.append(a)
+        try:
+            page = self.onglets.get_nth_page(self.onglets.get_current_page())
+            nom = self.onglets.get_tab_label_text(page) if page is not None else None
+            if nom:
+                argv += ["--onglet", nom]
+        except Exception:      # the page is only a convenience
+            pass
+        env = dict(os.environ)
+        env.pop("OSMO_GTK_THEME", None)     # the choice just written wins
+        subprocess.Popen(argv, env=env, start_new_session=True)
+        Gtk.main_quit()
 
     def _profil_relire(self):
         """The common profile as it is on the disk: the line, and the lists and box that read it
@@ -5306,14 +5286,14 @@ class Fenetre(Gtk.Window):
                 continue
             typ = str(t.get("type", "?"))
             allume = bool(t.get("active")) and (bool(t.get("voice")) or not typ.startswith("TCH"))
-            fond, encre = ("#ff8c1a" if self.ts_phase else "#b35a00", "#000000") if allume else (style.FOND_CASE, style.ENCRE_DOUCE)
+            fond, encre = (style.tm("#ff8c1a") if self.ts_phase else style.tm("#b35a00"), style.tm("#000000")) if allume else (style.FOND_CASE, style.ENCRE_DOUCE)
             l.set_markup('<span background="%s" foreground="%s" font_family="monospace"> TS%d %s </span>' % (
                 fond, encre, n, GLib.markup_escape_text(typ)))
         if ts:
-            self.ts_info.set_markup('<span foreground="#9aa7b8" size="small">%s · IMSI %s · A5/%s</span>' % tuple(
+            self.ts_info.set_markup(style.tm('<span foreground="#9aa7b8" size="small">%s · IMSI %s · A5/%s</span>') % tuple(
                 GLib.markup_escape_text(str(d.get(k, "?"))) for k in ("arfcn", "imsi", "a5")))
         else:
-            self.ts_info.set_markup('<span foreground="#5a6478" size="small">pas de cellule (BSC arrete)</span>')
+            self.ts_info.set_markup(style.tm('<span foreground="#5a6478" size="small">pas de cellule (BSC arrete)</span>'))
         return True
 
     # ── THE OLD CONKY OF THE DESKTOP, AS A TAB. Same content and same source:
@@ -5321,8 +5301,8 @@ class Fenetre(Gtk.Window):
     # tools/conky-osmo-status.sh (role, net, vue, services), whose Conky markup
     # (${colorN}, ${font}, ${alignr}...) is turned into Pango. Refreshed every
     # 5 s while the window lives; no conky needed.
-    CONKY_COULEURS = {"": "#e8eef6", "1": "#5ac8fa", "2": "#3fe08a", "3": "#ff5c6c", "4": "#ffb347",
-                      "5": "#9aa7b8", "6": "#b48cff", "7": "#ffd166"}
+    CONKY_COULEURS = {"": style.tm("#e8eef6"), "1": style.tm("#5ac8fa"), "2": style.tm("#3fe08a"), "3": style.tm("#ff5c6c"), "4": style.tm("#ffb347"),
+                      "5": style.tm("#9aa7b8"), "6": style.tm("#b48cff"), "7": style.tm("#ffd166")}
 
     def _conky_pango(self, texte):
         out, ouvert = [], False
@@ -5376,18 +5356,18 @@ class Fenetre(Gtk.Window):
                 disque = "%.1f / %.1f Gio" % (dq.used / 2.0**30, dq.total / 2.0**30)
             except (OSError, KeyError, ValueError, IndexError):
                 charge = ram = disque = "?"
-            t = ['<span size="x-large" weight="bold" foreground="#5ac8fa">OSMO</span>'
-                 '<span size="x-large" weight="bold" foreground="#b48cff">-OPERATOR</span>',
-                 '<span font_family="monospace" foreground="#9aa7b8">hote    </span><span foreground="#b48cff">%s</span>   %s' % (
+            t = [style.tm('<span size="x-large" weight="bold" foreground="#5ac8fa">OSMO</span>'
+                 '<span size="x-large" weight="bold" foreground="#b48cff">-OPERATOR</span>'),
+                 style.tm('<span font_family="monospace" foreground="#9aa7b8">hote    </span><span foreground="#b48cff">%s</span>   %s') % (
                      GLib.markup_escape_text(os.uname().nodename), self._conky_pango(cmd(["bash", st, "role"]))),
-                 '<span font_family="monospace" foreground="#9aa7b8">noyau   </span>%s   <span foreground="#9aa7b8">charge </span>'
-                 '<span foreground="#ffb347">%s</span>' % (GLib.markup_escape_text(os.uname().release), charge),
-                 '<span font_family="monospace" foreground="#9aa7b8">RAM     </span><span foreground="#3fe08a">%s</span>' % ram,
-                 '<span font_family="monospace" foreground="#9aa7b8">Disque  </span><span foreground="#b48cff">%s</span>' % disque]
+                 style.tm('<span font_family="monospace" foreground="#9aa7b8">noyau   </span>%s   <span foreground="#9aa7b8">charge </span>'
+                 '<span foreground="#ffb347">%s</span>') % (GLib.markup_escape_text(os.uname().release), charge),
+                 style.tm('<span font_family="monospace" foreground="#9aa7b8">RAM     </span><span foreground="#3fe08a">%s</span>') % ram,
+                 style.tm('<span font_family="monospace" foreground="#9aa7b8">Disque  </span><span foreground="#b48cff">%s</span>') % disque]
             for titre, section in (("Reseau", "net"), ("", "vue"), ("Services", "services")):
                 t.append("")
                 if titre:
-                    t.append('<span weight="bold" foreground="#5ac8fa">%s</span>' % titre)
+                    t.append(style.tm('<span weight="bold" foreground="#5ac8fa">%s</span>') % titre)
                 t.append('<span font_family="monospace">%s</span>' % self._conky_pango(cmd(["bash", st, section])))
             GLib.idle_add(self.etat_l.set_markup, "\n".join(t))
         threading.Thread(target=lire, daemon=True).start()
@@ -5452,26 +5432,26 @@ class Fenetre(Gtk.Window):
     # the root state, in the top bar
     def _root_etat(self):
         if os.geteuid() == 0:
-            self.l_root.set_markup('<span foreground="#50FA7B">● root</span>')
+            self.l_root.set_markup(style.tm('<span foreground="#50FA7B">● root</span>'))
             self.b_root.hide()
         elif self.racine.disponible():
-            self.l_root.set_markup('<span foreground="#50FA7B">● root (mot de passe donne)</span>')
+            self.l_root.set_markup(style.tm('<span foreground="#50FA7B">● root (mot de passe donne)</span>'))
             self.b_root.hide()
         else:
-            self.l_root.set_markup('<span foreground="#FF5555">● pas root</span>')
+            self.l_root.set_markup(style.tm('<span foreground="#FF5555">● pas root</span>'))
             self.b_root.show()
         return False
 
     def elever(self):
         """Asks for the root password now (once for the whole window)."""
-        self.l_root.set_markup('<span foreground="#F1FA8C">● mot de passe root...</span>')
+        self.l_root.set_markup(style.tm('<span foreground="#F1FA8C">● mot de passe root...</span>'))
         threading.Thread(target=lambda: (self.racine.demarrer(), GLib.idle_add(self._root_etat)), daemon=True).start()
         return False
 
     def tic_etats(self):
         for n in ETAPES:
             p = pid_de(n)
-            self.etats[n].set_markup('<span foreground="%s">●</span> %s' % ("#50FA7B" if p else "#FF5555", n))
+            self.etats[n].set_markup('<span foreground="%s">●</span> %s' % (style.tm("#50FA7B") if p else style.tm("#FF5555"), n))
         snr = snr_du_banc()
         if snr is not None:
             self.s_snr.set_value(snr)
@@ -5580,7 +5560,7 @@ class Fenetre(Gtk.Window):
         y = np.rint(cy - pts.imag * e).astype(np.intp)
         ok = (x >= 1) & (x < W) & (y >= 1) & (y < H)
         a = (0.15 + 0.85 * np.arange(n) / max(1, n))[:, None]
-        coul = np.where((pts.real >= 0)[:, None], (0.48, 0.98, 0.31), (1.0, 0.65, 0.34))    # B, G, R
+        coul = np.where((pts.real >= 0)[:, None], style.tr((0.48, 0.98, 0.31)), style.tr((1.0, 0.65, 0.34)))    # B, G, R
         px = np.empty((n, 4), np.uint8)
         px[:, :3] = coul * a * 255                                    # premultiplied
         px[:, 3:] = a * 255
@@ -5626,10 +5606,10 @@ class Fenetre(Gtk.Window):
             xs = [x0 + ww * j / L for j in range(L + 1)]
             for v in nouveaux:
                 lc.set_operator(cairo.OPERATOR_DEST_OUT)
-                lc.set_source_rgba(0, 0, 0, OEIL_FONDU)
+                lc.set_source_rgba(*style.tr((0, 0, 0, OEIL_FONDU)))
                 lc.paint()
                 lc.set_operator(cairo.OPERATOR_OVER)
-                lc.set_source_rgba(1.0, 0.69, 0.0, 0.18)
+                lc.set_source_rgba(*style.tr((1.0, 0.69, 0.0, 0.18)))
                 ys = (y0 + hh / 2 - np.asarray(v) * hh * 0.45).tolist()
                 debuts = list(range(OS // 2, len(ys) - L, 2 * OS))       # one symbol out of two
                 # 6 strokes per burst: the traces of one stroke do not add up
@@ -5670,7 +5650,7 @@ class Fenetre(Gtk.Window):
         x0, y0, ww, hh = 10, 26, w - 20, h - 36
         mid = y0 + hh / 2
         demi = hh / 2 - 4
-        cr.set_source_rgba(1, 1, 1, 0.35)
+        cr.set_source_rgba(*style.tr((1, 1, 1, 0.35)))
         cr.set_line_width(1)
         cr.move_to(x0, mid)
         cr.line_to(x0 + ww, mid)
@@ -5680,13 +5660,13 @@ class Fenetre(Gtk.Window):
             d = getattr(self, "iq_sens", {}).get(sens)
             sgn = -1 if haut else 1
             ty = y0 + 14 if haut else y0 + hh - 4
-            cr.set_source_rgb(0.85, 0.85, 0.85)
+            cr.set_source_rgb(*style.tr((0.85, 0.85, 0.85)))
             cr.move_to(x0 + 4, ty)
             cr.show_text(nom + ("" if not d else "   fn %d tn %d %s" % (d["fn"], d["tn"], d["type"])))
             if not d:
                 continue
             if d["tl"]:
-                cr.set_source_rgba(1.0, 0.69, 0.0, 0.12)
+                cr.set_source_rgba(*style.tr((1.0, 0.69, 0.0, 0.12)))
                 cr.rectangle(x0 + ww * d["t0"] / 148, mid if not haut else mid - demi, ww * d["tl"] / 148, demi)
                 cr.fill()
             v = d["os"]
@@ -5694,7 +5674,7 @@ class Fenetre(Gtk.Window):
             n = len(v)
             pas = max(1, n // max(1, int(ww)))           # no more points than pixels
             xs = (x0 + ww * np.arange(0, n, pas) / n).tolist()
-            for comp, col in ((v.real, (0.31, 0.98, 0.48)), (v.imag, (0.34, 0.65, 1.0))):
+            for comp, col in ((v.real, style.tr((0.31, 0.98, 0.48))), (v.imag, style.tr((0.34, 0.65, 1.0)))):
                 cr.set_source_rgb(*col)
                 cr.set_line_width(1.2)
                 ys = (mid + sgn * demi * 0.95 * (comp[::pas] / m + 1) / 2).tolist()
@@ -5740,7 +5720,7 @@ class Fenetre(Gtk.Window):
             cr.show_text("TS%d" % tn)
             for m in range(51):
                 e = gr.get((tn, m))
-                coul = couleur(e[0], e[1]) if e and now - e[2] < 2.0 else (0.05, 0.22, 0.26)
+                coul = couleur(e[0], e[1]) if e and now - e[2] < 2.0 else style.tr((0.05, 0.22, 0.26))
                 par_couleur.setdefault(coul, []).append((x0 + m * cw + 1, y0 + tn * ch + 1))
         for coul, cases in par_couleur.items():
             cr.set_source_rgb(*coul)

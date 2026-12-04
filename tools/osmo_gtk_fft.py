@@ -15,6 +15,7 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk  # noqa: E402
+import osmo_gtk_style as style  # noqa: E402  (the light mode: style.tr)
 
 PERIODE_MS = 200
 LIGNES = 220            # height of a waterfall, in spectra
@@ -76,10 +77,10 @@ class Spectre(Gtk.DrawingArea):
 
     def _dessiner(self, _w, cr):
         w, h = self.get_allocated_width(), self.get_allocated_height()
-        cr.set_source_rgb(0.07, 0.08, 0.10)
+        cr.set_source_rgb(*style.tr((0.07, 0.08, 0.10)))
         cr.paint()
         hc = int(h * 0.42)                              # the curve
-        cr.set_source_rgb(0.2, 0.22, 0.26)
+        cr.set_source_rgb(*style.tr((0.2, 0.22, 0.26)))
         cr.set_line_width(1)
         for i in range(1, 4):
             cr.move_to(0, hc * i / 4 + 0.5)
@@ -89,7 +90,7 @@ class Spectre(Gtk.DrawingArea):
         cr.stroke()
         if self.psd:
             n, e = len(self.psd), (self.haut - self.bas) or 1.0
-            cr.set_source_rgb(0.35, 0.85, 1.0)
+            cr.set_source_rgb(*style.tr((0.35, 0.85, 1.0)))
             cr.set_line_width(1.2)
             for x in range(w):
                 a, b = x * n // w, max(x * n // w + 1, (x + 1) * n // w)
@@ -104,11 +105,11 @@ class Spectre(Gtk.DrawingArea):
             cr.get_source().set_filter(cairo.FILTER_BILINEAR)
             cr.paint()
             cr.restore()
-        cr.set_source_rgb(0.92, 0.92, 0.95)
+        cr.set_source_rgb(*style.tr((0.92, 0.92, 0.95)))
         cr.set_font_size(12)
         cr.move_to(6, 14)
         cr.show_text(self.titre)
-        cr.set_source_rgb(0.65, 0.68, 0.72)
+        cr.set_source_rgb(*style.tr((0.65, 0.68, 0.72)))
         cr.set_font_size(10.5)
         bas = []
         if self.arfcn:

@@ -7,7 +7,14 @@
 #
 #   installer()   to call once, before the first widget: the window is DARK (an
 #                 instrument: its plots, logs and schematics are dark surfaces;
-#                 the theme of the desktop keeps its accent colour).
+#                 the theme of the desktop keeps its accent colour) - or LIGHT.
+#   CLAIR, theme_ecrire()
+#                 [2026-12-04] the light mode: chosen in the settings of osmo-gtk (or
+#                 OSMO_GTK_THEME=clair|sombre), kept in ~/.config/osmo-gtk/theme, read at start.
+#   t(), tm(), tr()
+#                 the colour translation of the light mode, ONE rule for every colour of every
+#                 page: t("#rrggbb"), tm(any text or CSS: each colour in it), tr((r, g, b)).
+#                 Identity in the dark mode.
 #   VERT, ROUGE, JAUNE, GRIS, ENCRE, ENCRE_DOUCE, FOND_INSTRUMENT
 #                 the colours of the Pango markups ("#rrggbb")
 #   rgb()         the same for cairo: rgb(VERT) -> (r, g, b) in 0..1
@@ -19,6 +26,90 @@ import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+import colorsys  # noqa: E402
+import os  # noqa: E402
+import re  # noqa: E402
+
+# ── the mode: dark (the instrument) or light ────────────────────────────────────
+THEME_FICHIER = os.path.join(os.path.expanduser("~"), ".config", "osmo-gtk", "theme")
+
+
+def _theme_lu():
+    v = os.environ.get("OSMO_GTK_THEME", "").strip().lower()
+    if not v:
+        try:
+            with open(THEME_FICHIER) as f:
+                v = f.read().strip().lower()
+        except OSError:
+            v = ""
+    return "clair" if v in ("clair", "light") else "sombre"
+
+
+THEME = _theme_lu()
+CLAIR = THEME == "clair"
+
+
+def theme_ecrire(theme):
+    """Keeps the mode for the next start of osmo-gtk (the colours are taken once, at start)."""
+    os.makedirs(os.path.dirname(THEME_FICHIER), exist_ok=True)
+    with open(THEME_FICHIER, "w") as f:
+        f.write(theme + "\n")
+
+
+# the light equivalents of the dark palette, chosen; any other colour follows the rule of t()
+_CLAIRS = {
+    "#16181d": "#ffffff", "#101216": "#eef0f3", "#1a1d23": "#f1f3f6", "#20242c": "#f6f8fa",
+    "#262a33": "#d0d7de", "#2b303b": "#e8ebf0", "#343a46": "#8c959f", "#d7dce5": "#0d1117",
+    "#e6e9ef": "#24292f", "#e8eef6": "#24292f", "#cdd6f4": "#24292f", "#bac2de": "#3d444d",
+    "#8b94a5": "#3d444d", "#9aa7b8": "#3d444d", "#888888": "#424a53", "#586070": "#6e7781",
+    "#ffb000": "#953800", "#50fa7b": "#116329", "#3fe08a": "#116329", "#ff5555": "#a40e26",
+    "#f1fa8c": "#6c4f00", "#ffffff": "#0d1117",
+}
+
+
+_SORTIES = set(_CLAIRS.values())     # every colour t() gave: translating it again changes nothing
+
+
+def t(c):
+    """A colour of the dark palette in the light mode (identity in the dark mode). Light colours
+    are inks on the dark surface: they are darkened (lightness 0.28, hue and saturation kept) to read
+    on white; dark colours are surfaces and lines: their lightness is mirrored."""
+    if not CLAIR or not isinstance(c, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", c):
+        return c
+    k = c.lower()
+    if k in _SORTIES:               # already a colour of the light mode (rgb(ENCRE)...): kept
+        return c
+    if k in _CLAIRS:
+        return _CLAIRS[k]
+    r_, g, b = (int(k[i:i + 2], 16) / 255.0 for i in (1, 3, 5))
+    h, l, s_ = colorsys.rgb_to_hls(r_, g, b)
+    l = 0.28 if l >= 0.5 else max(1.0 - l, 0.86)
+    r_, g, b = colorsys.hls_to_rgb(h, l, s_)
+    sortie = "#%02x%02x%02x" % (round(r_ * 255), round(g * 255), round(b * 255))
+    _SORTIES.add(sortie)
+    return sortie
+
+
+_HEX = re.compile(r"#[0-9a-fA-F]{6}\b")
+_HEXB = re.compile(rb"#[0-9a-fA-F]{6}\b")
+
+
+def tm(x):
+    """Every colour of a text (Pango markup, CSS, str or bytes) through t()."""
+    if not CLAIR:
+        return x
+    if isinstance(x, bytes):
+        return _HEXB.sub(lambda m: t(m.group(0).decode()).encode(), x)
+    return _HEX.sub(lambda m: t(m.group(0)), x)
+
+
+def tr(c):
+    """The same for a cairo colour (r, g, b[, a]) in 0..1."""
+    if not CLAIR:
+        return c
+    r_, g, b = (int(x) / 255.0 for x in bytes.fromhex(t("#%02x%02x%02x" % tuple(round(v * 255) for v in c[:3]))[1:]))
+    return (r_, g, b) + tuple(c[3:])
+
 
 # ── the palette ──────────────────────────────────────────────────────────────
 FOND_INSTRUMENT = "#16181d"     # plots, logs, consoles, schematics: one dark surface
@@ -32,6 +123,10 @@ VERT = "#50FA7B"                # it runs
 ROUGE = "#FF5555"               # it is stopped, it failed
 JAUNE = "#F1FA8C"               # it is pending
 GRIS = ENCRE_DOUCE
+if CLAIR:
+    FOND_INSTRUMENT, FOND_CASE, TRAIT, ENCRE, ENCRE_DOUCE, ENCRE_ETEINTE, AMBRE, VERT, ROUGE, JAUNE = (
+        t(c) for c in (FOND_INSTRUMENT, FOND_CASE, TRAIT, ENCRE, ENCRE_DOUCE, ENCRE_ETEINTE, AMBRE, VERT, ROUGE, JAUNE))
+    GRIS = ENCRE_DOUCE
 
 # ── the frames (page Trames): one colour per protocol family, on the instrument surface ──
 # The same family has the same colour in the table and in the tshark decode tree.
@@ -52,6 +147,7 @@ PROTOS = (
     ("VOIX",  "#b8e07a", "MGCP / SIP / RTP"),
     ("GSM",   ENCRE,     "autre"),
 )
+PROTOS = tuple((f, t(c), d) for f, c, d in PROTOS)
 PROTO_COULEUR = {f: c for f, c, _ in PROTOS}
 
 
@@ -150,14 +246,14 @@ _fait = False
 
 
 def installer():
-    """The dark variant of the desktop theme and the stylesheet, once per process."""
+    """The dark (or light: CLAIR) variant of the desktop theme and the stylesheet, once per process."""
     global _fait
     if _fait:
         return
     _fait = True
     reglages = Gtk.Settings.get_default()
     if reglages is not None:
-        reglages.set_property("gtk-application-prefer-dark-theme", True)
+        reglages.set_property("gtk-application-prefer-dark-theme", not CLAIR)
     ecran = Gdk.Screen.get_default()
     if ecran is None:
         return
@@ -167,7 +263,8 @@ def installer():
 
 
 def rgb(c):
-    """"#rrggbb" -> (r, g, b) for cairo."""
+    """"#rrggbb" -> (r, g, b) for cairo (through t(): the light mode)."""
+    c = t(c)
     return tuple(int(c[i:i + 2], 16) / 255.0 for i in (1, 3, 5))
 
 
@@ -182,3 +279,74 @@ def barre_outils(*widgets, espace=6):
     for w in widgets:
         b.pack_start(w, False, False, 0)
     return b
+
+
+# ── THE WHEEL: one rule for every view that follows a growing text or table ───────────────
+# [2026-12-04] While its scrollbar is at the bottom, a view FOLLOWS what arrives. A move of the
+# user (wheel, keys, scrollbar) decides alone: up = the view stays where it is read, back to the
+# very bottom = it follows again. Following is an intention kept on the view, never re-guessed
+# from the position when new text lands: GTK sizes new lines in several passes, and a view seen
+# a few pixels above the bottom used to be taken for a user scroll (or, the other way round, a
+# refresh pinned the bottom and cancelled every wheel notch).
+class Molette:
+    """suivi = Molette(scrolled_window): .suivre (the intention), .bas() (to the end, when following),
+    .rattacher(fn) called when the user comes back down (to show what was held)."""
+
+    def __init__(self, sw, sur_change=None):
+        self.sw = sw
+        self.adj = sw.get_vadjustment()
+        self.suivre = True
+        self.geste = False
+        self.sur_change = sur_change
+        enfant = sw.get_child()
+        for w in [x for x in (sw, enfant) if x is not None]:
+            w.connect("scroll-event", self._geste)
+            w.connect("key-press-event", self._geste)
+        sb = sw.get_vscrollbar()
+        sb.connect("button-press-event", self._geste)
+        sb.connect("button-release-event", self._geste)
+        self.adj.connect("value-changed", lambda *_: self.geste and self._decider())
+        # the height grew (new lines, or the same ones sized later): stay at the bottom
+        self.adj.connect("changed", lambda *_: self.suivre and self._pose())
+
+    def en_bas(self):
+        a = self.adj
+        return a.get_upper() - a.get_page_size() - a.get_value() < 2
+
+    def _geste(self, *_):
+        self.geste = True
+        GLib.idle_add(self._fin_geste, priority=GLib.PRIORITY_LOW)
+        return False
+
+    def _fin_geste(self):
+        self._decider()
+        self.geste = False
+        return False
+
+    def _decider(self):
+        avant, self.suivre = self.suivre, self.en_bas()
+        if self.suivre != avant and self.sur_change:
+            self.sur_change(self.suivre)
+
+    def _pose(self):
+        self.adj.set_value(self.adj.get_upper() - self.adj.get_page_size())
+
+    def bas(self):
+        """To the end now and once GTK is idle (line heights known), only while following."""
+        if self.suivre:
+            self._pose()
+            GLib.idle_add(lambda: (self.suivre and self._pose(), False)[1], priority=GLib.PRIORITY_LOW)
+
+    def suivre_a(self, oui):
+        """An explicit choice (a « Suivre » button): follow from the end, or stay."""
+        self.suivre = bool(oui)
+        if self.suivre:
+            self.bas()
+
+
+def molette(vue):
+    """The Molette of a TextView/TreeView in its ScrolledWindow, made once."""
+    m = getattr(vue, "_osmo_molette", None)
+    if m is None:
+        m = vue._osmo_molette = Molette(vue.get_parent())
+    return m

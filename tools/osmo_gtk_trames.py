@@ -48,7 +48,7 @@ MAX_TRAMES = 4000               # rows kept in the table (the oldest go)
 PAGES_WEB = (("Spectres", "spectres.html"), ("FFT", "fft.html"), ("FFT (difference)", "fft_diff.html"),
              ("Configuration", "conf.html"), ("Infos", "info.html"), ("Tutoriel", "tutorial.html"),
              ("La console complete", ""))
-COULEURS = {"UL": "#e5a50a", "DL": "#3584e4"}
+COULEURS = {"UL": style.tm("#e5a50a"), "DL": style.tm("#3584e4")}
 
 
 class ClientWs(threading.Thread):
@@ -264,6 +264,12 @@ class PageTrames(Gtk.Box):
         sw = Gtk.ScrolledWindow()
         sw.add(self.vue)
         self.sw_trames = sw
+        # [2026-12-04] the wheel and « Suivre » are one (style.Molette): the wheel up unticks it (the table
+        # stays where it is read), the wheel back to the very bottom ticks it again, as a click on a frame
+        # unticks it. Before, each batch of frames (several a second) pinned the bottom and cancelled
+        # every wheel notch.
+        self.molette = style.Molette(sw, sur_change=lambda oui: self.b_suivre.set_active(oui))
+        self.b_suivre.connect("toggled", lambda b: self.molette.suivre_a(b.get_active()))
 
         # the tshark decode of the frame selected: each layer in the colour of its family, bold;
         # the fields under it, their name dimmed and their value plain
@@ -393,11 +399,11 @@ class PageTrames(Gtk.Box):
     def _etat(self, ok, texte):
         if ok:
             self.info.hide()
-            self.l_etat.set_markup('<span foreground="#50FA7B">● console %s</span>' % GLib.markup_escape_text(texte))
+            self.l_etat.set_markup(style.tm('<span foreground="#50FA7B">● console %s</span>') % GLib.markup_escape_text(texte))
         else:
             self.capture = False
             self.b_cap.set_label("Capturer")
-            self.l_etat.set_markup('<span foreground="#FF5555">● console absente</span>')
+            self.l_etat.set_markup(style.tm('<span foreground="#FF5555">● console absente</span>'))
             self.l_info.set_text("La console web (osmo-egprs-web, %s) ne repond pas : %s. "
                                  "Cette page lit ses trames." % (self.url, texte))
             self.info.show_all()
@@ -504,9 +510,7 @@ class PageTrames(Gtk.Box):
             self.trames.pop(self.modele[it][11], None)
             self.modele.remove(it)
             trop -= 1
-        if self.b_suivre.get_active():
-            adj = self.sw_trames.get_vadjustment()
-            GLib.idle_add(lambda: adj.set_value(adj.get_upper() - adj.get_page_size()) and False)
+        self.molette.bas()
         return True
 
     # ── the frame selected ───────────────────────────────────────────────────
@@ -551,7 +555,7 @@ class PageTrames(Gtk.Box):
             # a layer (first level): the colour of its protocol family, bold; a field: dimmed
             if parent is None:
                 return [nom, valeur, style.couleur_couche(nom), 700]
-            return [nom, valeur, "#a9b1c0", 400]
+            return [nom, valeur, style.tm("#a9b1c0"), 400]
         if isinstance(v, dict):
             for k, x in v.items():
                 if isinstance(x, (dict, list)):
@@ -574,7 +578,7 @@ class PageTrames(Gtk.Box):
             bts = comp.get("btsList") or ([comp["bts"]] if comp.get("bts") else [])
             t.append('<b>Operateur %s</b>  %s   relais SMS %s' % (
                 GLib.markup_escape_text(str(oid)),
-                '<span foreground="#50FA7B">en ligne</span>' if op.get("online") else '<span foreground="#FF5555">hors ligne</span>',
+                style.tm('<span foreground="#50FA7B">en ligne</span>') if op.get("online") else style.tm('<span foreground="#FF5555">hors ligne</span>'),
                 "actif" if op.get("smsRelayUp") else "arrete"))
             for b in bts:
                 t.append('<tt>  BTS %s  %-8s ARFCN %-4s CI %s LAC %s BSIC %s</tt>' % tuple(
@@ -589,10 +593,10 @@ class PageTrames(Gtk.Box):
         mode = str(a.get("mode") or "").replace(" ", "").lower()
         algo = int(a.get("algo") or 0)
         if mode == "a51" or algo >= 1:
-            self.l_a5.set_markup('<span foreground="#e5a50a">chiffre A5/%d%s</span>' % (algo if algo >= 1 else 1,
+            self.l_a5.set_markup(style.tm('<span foreground="#e5a50a">chiffre A5/%d%s</span>') % (algo if algo >= 1 else 1,
                                  " (cle vue)" if a.get("active") else ""))
         else:
-            self.l_a5.set_markup('<span foreground="#888888">en clair (A5/0)</span>')
+            self.l_a5.set_markup(style.tm('<span foreground="#888888">en clair (A5/0)</span>'))
         if a.get("lastKc"):
             self.e_kc.set_placeholder_text("Kc capte : %s" % a["lastKc"])
 

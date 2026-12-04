@@ -7,6 +7,27 @@ def _env(name, default):
     return os.environ.get(name, default)
 
 
+def arfcn_du_banc():
+    """[2026-12-04] The ARFCN of the cell, for the GSMTAP the bridge emits: PONT_ARFCN, else the one
+    start.sh exports (ARFCN, PLAN_ARFCN), else the radio plan, else 1. The default used to be 514 (the
+    old DCS1800 plan): the bridge started without PONT_ARFCN stamped its frames ARFCN 514 next to the
+    cell's ARFCN 1 (page Trames)."""
+    for n in ("PONT_ARFCN", "ARFCN", "PLAN_ARFCN"):
+        v = os.environ.get(n, "").strip()
+        if v.isdigit():
+            return v
+    try:
+        with open("/etc/osmocom/radio-plan.env") as f:
+            for l in f:
+                if l.startswith("PLAN_ARFCN="):
+                    v = l.split("=", 1)[1].strip().strip('"')
+                    if v.isdigit():
+                        return v
+    except OSError:
+        pass
+    return "1"
+
+
 def _flag(name, default):
     return _env(name, default) not in ("0", "", "no")
 
@@ -43,7 +64,7 @@ class Config:
 
 def parse(argv=None):
     p = argparse.ArgumentParser(prog="pont", description="Pont TRX entre le BTS et la couche 1 gr-gsm de QEMU")
-    p.add_argument("--arfcn", type=int, default=int(_env("PONT_ARFCN", "514")))
+    p.add_argument("--arfcn", type=int, default=int(arfcn_du_banc()))
     p.add_argument("--bsic", type=int, default=int(_env("PONT_BSIC", "7")))
     p.add_argument("--trx-bind", default=_env("PONT_TRX_BIND", "127.0.0.1"))
     p.add_argument("--trx-base", type=int, default=int(_env("PONT_TRX_BASE", "5700")))

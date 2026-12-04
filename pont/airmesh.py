@@ -116,6 +116,25 @@
 
 import argparse, os, socket, struct, sys, threading, time, collections
 
+
+def _arfcn_du_banc():
+    """[2026-12-04] AIRMESH_ARFCN, else the cell's ARFCN (ARFCN, PLAN_ARFCN from start.sh, then the
+    radio plan), else 1 -- the old default 514 (DCS1800 plan) is not the bench's cell (pont/config.py)."""
+    for n in ("AIRMESH_ARFCN", "ARFCN", "PLAN_ARFCN"):
+        v = os.environ.get(n, "").strip()
+        if v.isdigit():
+            return v
+    try:
+        with open("/etc/osmocom/radio-plan.env") as f:
+            for l in f:
+                if l.startswith("PLAN_ARFCN="):
+                    v = l.split("=", 1)[1].strip().strip('"')
+                    if v.isdigit():
+                        return v
+    except OSError:
+        pass
+    return "1"
+
 # ── TRXD v0, as osmocom-bb writes it ─────────────────────────────────────────
 # Common header: byte 0 = (version << 4) | slot number, then FN on 4 bytes
 # big-endian.  (data_msg.py, parse_hdr / append_hdr_to)
@@ -540,7 +559,7 @@ def main():
         prog="airmesh",
         description="Maillage de bursts GSM entre noeuds : le milieu radio devient commun.")
     p.add_argument("--node", type=int, required=True, help="numero de CE noeud")
-    p.add_argument("--arfcn", type=int, default=int(os.environ.get("AIRMESH_ARFCN", "514")))
+    p.add_argument("--arfcn", type=int, default=int(_arfcn_du_banc()))
     p.add_argument("--pair", dest="pairs", action="append", type=paire, default=[],
                    metavar="NOEUD:IP:PORT", help="un pair du maillage (repetable)")
     p.add_argument("--bind", default=os.environ.get("AIRMESH_BIND", "0.0.0.0"))
