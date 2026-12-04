@@ -182,6 +182,9 @@ jobs:
           src="$(un c54x-exe "0.git.$C54X_REF.q$QOSMO_REF")"
           vc54="$(basename "$src")"; vc54="${vc54#osmo-build-c54x-exe_}"; vc54="${vc54%~noble_amd64.deb}"
           T="$RUNNER_TEMP/norom"; rm -rf "$T"; sudo dpkg-deb -R "$src" "$T"
+          # [2026-12-04] packages made by osmo-deb snapshot before its fix have a 0700 « ./ » :
+          # opened, otherwise the runner user sees no binary and the norom keeps the 0700
+          sudo chmod 755 "$T"
           sudo find "$T" -depth \( -name 'calypso_dsp*' -o -name 'dsp-rom-*-dump*' \) -not -path "$T/DEBIAN/*" -print -exec rm -rf {} +
           sudo sed -i 's/^Package: .*/Package: c54x-exe-norom/' "$T/DEBIAN/control"
           sudo rm -f "$T/DEBIAN/md5sums"

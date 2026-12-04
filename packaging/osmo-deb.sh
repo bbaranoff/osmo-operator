@@ -160,6 +160,7 @@ cmd_pack() {
     local name="$1" ver="$2"; shift 2
     check_name "$name" "$ver"
     local stage; stage="$(mktemp -d "${TMPDIR:-/tmp}/osmo-deb.XXXXXX")"
+    chmod 755 "$stage"   # the package's « ./ » (see cmd_snapshot)
     DESTDIR="$stage" "$@"
     if [ -z "$(find "$stage" -mindepth 1 -maxdepth 1 ! -name DEBIAN 2>/dev/null)" ]; then
         rm -rf "$stage"
@@ -190,6 +191,10 @@ cmd_snapshot() {
     local name="$1" ver="$2"; shift 2
     check_name "$name" "$ver"
     local stage p; stage="$(mktemp -d "${TMPDIR:-/tmp}/osmo-deb.XXXXXX")"
+    # [2026-12-04] mktemp -d is 0700 and becomes the « ./ » of the package: extracted with
+    # sudo, the tree was then closed to any other user (publish-fast-debs : « binaire
+    # c54x_exe absent du paquet » while it was there).
+    chmod 755 "$stage"
     for p in "$@"; do
         [ -e "$p" ] || { rm -rf "$stage"; die "$name : $p n existe pas"; }
         case "$p" in /*) ;; *) rm -rf "$stage"; die "$name : chemin absolu requis ($p)" ;; esac
