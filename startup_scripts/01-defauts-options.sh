@@ -238,6 +238,13 @@ Usage : ./start-native.sh [options] [mode]
     --wan-nodes "1:IP:IND ..."   meme chose sans question (scriptable)
     --wan-id N          numero du noeud local (sinon deduit des IP locales)
     --wan-conf FICHIER  table a lire/ecrire (defaut /etc/osmo-wan.conf)
+    --regen-profil OPTIONS...
+                        ecrit OPTIONS comme PROFIL COMMUN du banc (/etc/default/
+                        osmo-banc, OSMO_BANC_ARGS ; aucune option = le banc par
+                        defaut), regenere les configs et demarre avec. Le meme
+                        profil sert au telephone rouge, a osmo-gtk (menu des
+                        reglages : ecrire / reinitialiser) et a start.sh lance
+                        sans option de montage.
     --regen-conf        reconstruit la table WAN DE ZERO (implique --wan) : la
                         table en place est sauvegardee puis effacee, on repart
                         de --wan-nodes / des fiches / de la question. A utiliser

@@ -26,7 +26,7 @@
 #     sudo ./launch.sh [arguments passed to start.sh]
 #
 # Right-click actions (handled before any window, root through pkexec):
-#     --service [args]   start osmo-banc.service (args -> OSMO_BANC_ARGS)
+#     --service [args]   start osmo-banc.service: the common profile, or args for this start only
 #     --service-suivi    same, following the unit journal (progress window)
 #     --stop             stop the bench, native and container operators
 #     --multi            start osmo-multi.service (multi-operator topology)
@@ -320,10 +320,15 @@ if [ "$_bloc_direct" = "1" ]; then
     fi
     # The right-click options (--dsp...) reach the unit as in
     # banc_unit_restart: same mechanism, same scope (until reboot).
+    # [2026-12-04] THE COMMON PROFILE (/etc/default/osmo-banc, read by the unit) is what starts.
+    # Options given here are for THIS start only (OSMO_BANC_UNE_FOIS, read and cleared by
+    # start.sh): a « systemctl set-environment OSMO_BANC_ARGS » was silently beaten by the
+    # unit's EnvironmentFile, and its leftover is cleared.
+    systemctl unset-environment OSMO_BANC_ARGS 2>/dev/null || true
     if [ $# -gt 0 ]; then
-        systemctl set-environment OSMO_BANC_ARGS="$*" 2>/dev/null || true
+        systemctl set-environment OSMO_BANC_UNE_FOIS="$*" 2>/dev/null || true
     else
-        systemctl unset-environment OSMO_BANC_ARGS 2>/dev/null || true
+        systemctl unset-environment OSMO_BANC_UNE_FOIS 2>/dev/null || true
     fi
     systemctl reset-failed "$_svc" 2>/dev/null || true
     _note "Demarrage de $_svc - comptez plusieurs minutes."
@@ -514,9 +519,10 @@ tile_windows() {
 # applications, then ATTACHES to tmux in its terminal. Running start.sh by
 # hand on top would kill the service processes behind systemd's back.
 #
-# The arguments (--dsp, --op 2, --regen...) reach the unit through
-# OSMO_BANC_ARGS (systemctl set-environment: until reboot, then
-# /etc/default/osmo-banc applies). Without arguments a leftover is cleared.
+# Without arguments the unit starts THE COMMON PROFILE (/etc/default/osmo-banc,
+# OSMO_BANC_ARGS: osmo-banc-args.sh, osmo-gtk's settings, start.sh --regen-profil).
+# Arguments (--grgsm, --op 2...) are for that start only: OSMO_BANC_UNE_FOIS,
+# read and cleared by start.sh.
 #
 # OSMO_BANC_DIRECT=1 ./launch.sh bypasses the unit (manual debugging).
 BANC_UNIT="${OSMO_BANC_SERVICE:-osmo-banc.service}"
@@ -531,11 +537,13 @@ banc_unit_present() {
 # Follows the unit journal during the start-up: the output of start.sh /
 # run.sh, in this terminal.
 banc_unit_restart() {
+    systemctl unset-environment OSMO_BANC_ARGS 2>/dev/null || true
     if [ $# -gt 0 ]; then
-        systemctl set-environment OSMO_BANC_ARGS="$*" 2>/dev/null || true
-        echo -e "  ${CYAN}→${NC} options : ${CYAN}$*${NC} (OSMO_BANC_ARGS, jusqu au reboot)"
+        systemctl set-environment OSMO_BANC_UNE_FOIS="$*" 2>/dev/null || true
+        echo -e "  ${CYAN}→${NC} options : ${CYAN}$*${NC} (ce demarrage seulement ; le profil commun reste)"
     else
-        systemctl unset-environment OSMO_BANC_ARGS 2>/dev/null || true
+        systemctl unset-environment OSMO_BANC_UNE_FOIS 2>/dev/null || true
+        echo -e "  ${CYAN}→${NC} profil commun : ${CYAN}$(bash "$(dirname "$(readlink -f "$0")")/tools/osmo-banc-args.sh" profil 2>/dev/null)${NC}"
     fi
     echo -e "  ${CYAN}→${NC} redemarrage de ${BANC_UNIT} (un clic = un banc neuf)"
     journalctl -u "${BANC_UNIT%.service}" -f -n 0 -o cat 2>/dev/null &

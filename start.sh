@@ -74,6 +74,51 @@ cd "$HERE"
 # bench already running - tools/osmo-firmware-seul.sh start magnetite, instance X. --gapk (the
 # default here): the host codes the voice, the DSP only does the channel; --vocoder-rom: the
 # DSP ROM. MAGNETITE_FLASH=<image> for another image of $GSM_ROOT/firmware/magnetite.
+# ── [2026-12-04] THE COMMON PROFILE: /etc/default/osmo-banc (OSMO_BANC_ARGS) ─────
+# One line of set-up options for every start of the bench: the red phone, « Demarrer le banc »
+# of osmo-gtk (its settings menu shows, writes and resets it), launch.sh, and this script.
+#   start.sh --regen-profil OPTION...   writes OPTION... as the profile (none: the default bench),
+#                                       regenerates the configs (--regen) and starts with it
+#   start.sh [--no-attach --dry-run...] no set-up option: the profile's options are taken
+#   OSMO_BANC_UNE_FOIS="OPTION..."      launch.sh --service OPTION... (the right-click actions):
+#                                       these options for THIS start only, the profile untouched
+# osmo-banc.service passes the profile itself (start.sh --no-attach $OSMO_BANC_ARGS): with
+# OSMO_BANC_ARGS in the environment, it is not added a second time.
+_banc_execution() {   # options of THIS run (how), not of the bench (what)
+    case "$1" in --no-attach|--dry-run|--verbose|--force|--check-paths|--regen|--menu) return 0 ;; esac
+    return 1
+}
+_ecrire_profil=0; _reste=()
+for _a in "$@"; do
+    if [ "$_a" = --regen-profil ]; then _ecrire_profil=1; else _reste+=("$_a"); fi
+done
+if [ "$_ecrire_profil" = 1 ]; then
+    _prof=()
+    for _a in ${_reste[@]+"${_reste[@]}"}; do _banc_execution "$_a" || _prof+=("$_a"); done
+    bash "$HERE/tools/osmo-banc-args.sh" ecrire ${_prof[@]+"${_prof[@]}"} || exit 1
+    set -- --regen ${_reste[@]+"${_reste[@]}"}
+elif [ -n "${OSMO_BANC_UNE_FOIS:-}" ]; then
+    _une="$OSMO_BANC_UNE_FOIS"; unset OSMO_BANC_UNE_FOIS
+    command -v systemctl >/dev/null 2>&1 && systemctl unset-environment OSMO_BANC_UNE_FOIS 2>/dev/null
+    _ex=()
+    for _a in "$@"; do _banc_execution "$_a" && _ex+=("$_a"); done
+    echo "[start.sh] demarrage une fois : $_une (le profil commun n est pas touche)"
+    # shellcheck disable=SC2086  # the words of the line, as the unit's $OSMO_BANC_ARGS
+    set -- ${_ex[@]+"${_ex[@]}"} $_une
+elif [ -z "${OSMO_BANC_ARGS+x}" ]; then
+    _monte=0
+    for _a in "$@"; do _banc_execution "$_a" || _monte=1; done
+    if [ "$_monte" = 0 ]; then
+        _p="$(bash "$HERE/tools/osmo-banc-args.sh" profil 2>/dev/null)"
+        if [ -n "$_p" ]; then
+            echo "[start.sh] profil commun (${OSMO_BANC_DEFAULT:-/etc/default/osmo-banc}) : $_p"
+            # shellcheck disable=SC2086
+            set -- "$@" $_p
+        fi
+    fi
+fi
+unset _ecrire_profil _reste _prof _une _ex _monte _p
+
 _mso=""; _msapp=mobile; _msstop=0; _prev=""; _msl1=qemu; _msvoc=gapk
 for _a in "$@"; do
     case "$_a" in

@@ -19,6 +19,13 @@
 #                                            firmware on the bridge, its voice coded by the host)
 #   osmo-banc-args.sh asm oui|non            --assembly-logs: the asm trace of the emulated ARM (QEMU -d
 #                                            in_asm + the ring of executed blocks, /var/tmp/c54x-pont)
+#   osmo-banc-args.sh profil                 the whole line: THE COMMON PROFILE of the bench
+#   osmo-banc-args.sh ecrire OPTION...       writes the whole line (start.sh options)
+#   osmo-banc-args.sh reset                  empties it: the default bench (classic BTS, osmocom
+#                                            mobile, DSP ROM vocoder)
+# [2026-12-04] THE COMMON PROFILE: every start of the bench follows this line - the red phone,
+# « Demarrer le banc » of osmo-gtk (whose settings menu shows, writes and resets it), launch.sh,
+# and start.sh run without a set-up option. start.sh --regen-conf OPTION... writes it too.
 # Taken into account at the NEXT start of the bench (nothing is restarted here).
 # =============================================================================
 set -u
@@ -101,5 +108,13 @@ case "${1:-}" in
             non) ecrire "$(sans asm)" ;;
             *)   err "asm oui|non" ;;
         esac ;;
-    *) sed -n '8,21p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+    profil) lus ;;
+    ecrire)
+        shift
+        for w in "$@"; do
+            case "$w" in *[\"\'\|\\\$\`\;\&]*) err "caractere refuse dans « $w »" ;; esac
+        done
+        ecrire "$*" ;;
+    reset) ecrire "" ;;
+    *) sed -n '8,27p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

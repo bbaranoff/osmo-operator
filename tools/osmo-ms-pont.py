@@ -112,6 +112,7 @@ import math
 import os
 import random
 import re
+import shlex
 import shutil
 import signal
 import socket
@@ -807,11 +808,16 @@ def _recouvrement_journal(avant, apres):
 
 def _journal_en_bas(t):
     a = Gtk.Scrollable.get_vadjustment(t)
-    return a.get_upper() - a.get_page_size() - a.get_value() < 1
+    return a.get_upper() - a.get_page_size() - a.get_value() < 2
 
 
 class _JournalDefilant:
-    """Keep the displayed snapshot while reading; update its tail in place."""
+    """A log view that FOLLOWS while its scrollbar is at the bottom, and stays put while the
+    user reads higher up. [2026-12-04] Following is the user's intention (self.suivre), changed
+    only by the user's own moves -- wheel, keys, scrollbar: down to the bottom = follow again,
+    up = stop. It used to be re-guessed from the position at each refresh, and GtkTextView sizes
+    the new lines in several passes: the height grew after the one pin, the view sat a few
+    pixels above the bottom, and the next refresh took it for a user scroll and stopped following."""
     def __init__(self, vue, inserer):
         self.vue = vue
         self.inserer = inserer
@@ -820,64 +826,73 @@ class _JournalDefilant:
         self.source = None
         self.txt = None
         self.attente = None
+        self.suivre = True
+        self.geste = False          # a user move is under way: its value-changed decides self.suivre
         self.reprise = 0
-        self.fin = 0
         self.adj.connect("value-changed", self._deplacer)
         self.adj.connect("changed", self._ajuster)
         sw = vue.get_parent()
         for w in (vue, sw):
-            w.connect("scroll-event", self._interrompre)
-            w.connect("key-press-event", self._interrompre)
-        sw.get_vscrollbar().connect("button-press-event", self._interrompre)
+            w.connect("scroll-event", self._geste)
+            w.connect("key-press-event", self._geste)
+        sb = sw.get_vscrollbar()
+        sb.connect("button-press-event", self._geste)
+        sb.connect("button-release-event", lambda *_: GLib.idle_add(self._fin_geste) and False)
         vue.connect("destroy", self._detruire)
 
-    def _interrompre(self, *_):
-        if self.fin:
-            GLib.source_remove(self.fin)
-            self.fin = 0
+    def _geste(self, *_):
+        self.geste = True
+        GLib.idle_add(self._fin_geste, priority=GLib.PRIORITY_LOW)
         return False
 
+    def _fin_geste(self):
+        # after the move (a wheel notch may move nothing: already at the top or the bottom)
+        self.geste = False
+        self._decider()
+        return False
+
+    def _decider(self):
+        self.suivre = _journal_en_bas(self.vue)
+        if self.suivre and self.attente is not None and not self.reprise:
+            self.reprise = GLib.idle_add(self._reprendre)
+
     def _detruire(self, *_):
-        self._interrompre()
         if self.reprise:
             GLib.source_remove(self.reprise)
             self.reprise = 0
 
-    def _ajuster(self, a):
-        if self.fin:
-            a.set_value(a.get_upper() - a.get_page_size())
+    def _bas(self):
+        a = self.adj
+        a.set_value(a.get_upper() - a.get_page_size())
 
-    def _finir(self):
-        self._ajuster(self.adj)
-        self.fin = 0
-        return False
+    def _ajuster(self, _a):
+        # the height changed (new lines, or the same ones sized later): stay at the bottom
+        if self.suivre:
+            self._bas()
 
     def _deplacer(self, _a):
-        if self.attente is not None and not self.reprise and _journal_en_bas(self.vue):
-            self.reprise = GLib.idle_add(self._reprendre)
+        if self.geste:
+            self._decider()
 
     def _reprendre(self):
         self.reprise = 0
-        if self.attente is not None and _journal_en_bas(self.vue):
+        if self.attente is not None and self.suivre:
             self.montrer(*self.attente)
         return False
 
     def montrer(self, source, txt, segs):
         meme_source = self.txt is not None and source == self.source
-        if meme_source and not self.fin and not _journal_en_bas(self.vue):
+        if meme_source and not self.suivre:
             # Keep even a line which has since fallen out of tail -n. Only the
             # latest unread snapshot is cached, so a pause cannot grow the view.
             self.attente = (source, txt, segs)
             return
+        if not meme_source:
+            self.suivre = True      # another log: shown from its end
         self.attente = None
         if meme_source and txt == self.txt:
             return
 
-        # Pin the adjustment as soon as the layout gets its new height, with
-        # an idle fallback for updates which do not change the total height.
-        # A wheel/keyboard/scrollbar gesture cancels the pending pin.
-        if not self.fin:
-            self.fin = GLib.idle_add(self._finir, priority=GLib.PRIORITY_LOW)
         avant = self.txt.split("\n")[:-1] if meme_source else []
         apres = txt.split("\n")[:-1]
         gardees = len(avant) if apres[:len(avant)] == avant else _recouvrement_journal(avant, apres)
@@ -897,6 +912,8 @@ class _JournalDefilant:
             self.buf.delete(self.buf.get_start_iter(), self.buf.get_end_iter())
         self.inserer(self.vue, segs)
         self.source, self.txt = source, txt
+        if self.suivre:             # and once more when GTK is idle, for an update of the same height
+            GLib.idle_add(lambda: self.suivre and self._bas() and False, priority=GLib.PRIORITY_LOW)
 
 
 C54X = os.path.dirname(RUN_SH)
@@ -1938,7 +1955,8 @@ class Fenetre(Gtk.Window):
         voc = lu.get("voc", "rom")
         self.c_voc.set_active_id(voc if voc in ("rom", "gapk") else "rom")
         self._c_voc_h = self.c_voc.connect("changed", lambda c: c.get_active_id() and self.lancer(
-            [], brut=["bash", BANC_ARGS, "vocodeur", c.get_active_id()]))
+            [], brut=["bash", BANC_ARGS, "vocodeur", c.get_active_id()],
+            apres=lambda _rc: GLib.idle_add(self._profil_relire)))
         # THE PHONE OF THE BENCH, same file: the osmocom mobile, or the TI firmware (Magnetite) on the
         # bridge - start.sh --bts-classique --ms-magnetite --gapk, the start that gives it its voice
         # (the bridge codes it, so the vocoder goes to gapk with it).
@@ -1957,7 +1975,8 @@ class Fenetre(Gtk.Window):
                 self.c_voc.handler_block(self._c_voc_h)
                 self.c_voc.set_active_id("gapk")
                 self.c_voc.handler_unblock(self._c_voc_h)
-            self.lancer([], brut=["bash", BANC_ARGS, "telephone", c.get_active_id()])
+            self.lancer([], brut=["bash", BANC_ARGS, "telephone", c.get_active_id()],
+                        apres=lambda _rc: GLib.idle_add(self._profil_relire))
         self._c_ms_h = self.c_ms.connect("changed", telephone_choisi)
         # [2026-12-04] THE ASM LOGS OF THE EMULATED ARM, an option of the next start (start.sh
         # --assembly-logs, kept in OSMO_BANC_ARGS by osmo-banc-args.sh asm oui|non): QEMU -d in_asm
@@ -1967,8 +1986,36 @@ class Fenetre(Gtk.Window):
                                     "(QEMU -d in_asm, chaque bloc a sa traduction) et anneau des blocs executes (tbring), "
                                     "dans /var/tmp/c54x-pont/qemu-asm.log et qemu-tbring. Garde dans /etc/default/osmo-banc")
         self.c_asm.set_active(lu.get("asm") == "oui")
-        self.c_asm.connect("toggled", lambda c: self.lancer(
-            [], brut=["bash", BANC_ARGS, "asm", "oui" if c.get_active() else "non"]))
+        self._c_asm_h = self.c_asm.connect("toggled", lambda c: self.lancer(
+            [], brut=["bash", BANC_ARGS, "asm", "oui" if c.get_active() else "non"],
+            apres=lambda _rc: GLib.idle_add(self._profil_relire)))
+        # [2026-12-04] THE COMMON PROFILE, the whole line: what the red phone, « Demarrer le banc »,
+        # launch.sh and start.sh (without a set-up option) all start. Written by the lists above
+        # word by word, here as a whole (osmo-banc-args.sh ecrire), or reset to the default bench.
+        self.e_profil = Gtk.Entry()
+        self.e_profil.set_hexpand(True)
+        self.e_profil.set_width_chars(36)
+        self.e_profil.set_placeholder_text("(aucune option : BTS classique, mobile osmocom, ROM)")
+        self.e_profil.set_tooltip_text("le PROFIL COMMUN du banc, les options de start.sh de tous les demarrages : telephone "
+                                       "rouge, « Demarrer le banc », launch.sh, start.sh sans option de montage. Dans "
+                                       "/etc/default/osmo-banc (OSMO_BANC_ARGS) ; en ligne de commande : start.sh --regen-profil OPTIONS")
+        self.b_profil_ecrire = Gtk.Button(label="Ecrire le profil")
+        self.b_profil_ecrire.set_tooltip_text("osmo-banc-args.sh ecrire : la ligne ci-dessus devient le profil commun, pris au prochain demarrage")
+        self.b_profil_reset = Gtk.Button(label="Reinitialiser")
+        self.b_profil_reset.set_tooltip_text("osmo-banc-args.sh reset : profil vide, le banc par defaut (BTS classique, mobile osmocom, vocodeur ROM)")
+
+        def profil_ecrire(*_):
+            try:
+                mots = shlex.split(self.e_profil.get_text())
+            except ValueError as e:
+                self.ecrire("profil : %s\n" % e)
+                return
+            self.lancer([], brut=["bash", BANC_ARGS, "ecrire"] + mots,
+                        apres=lambda _rc: GLib.idle_add(self._profil_relire))
+        self.b_profil_ecrire.connect("clicked", profil_ecrire)
+        self.e_profil.connect("activate", profil_ecrire)
+        self.b_profil_reset.connect("clicked", lambda *_: self.lancer(
+            [], brut=["bash", BANC_ARGS, "reset"], apres=lambda _rc: GLib.idle_add(self._profil_relire)))
         # [2026-12-04] THE START FOR THE MAGNETITE AND ITS VOICE, in one button: the script checks the
         # conditions (flash image, libgsm), sets the ones it can (Magnetite on the bridge + gapk,
         # A5/0), stops what runs and starts the bench. The lists follow, without running twice.
@@ -2012,20 +2059,27 @@ class Fenetre(Gtk.Window):
             c.set_hexpand(True)
             g.attach(c, 1, ligne, 1, 1)
         g.attach(self.c_asm, 0, 4, 2, 1)
+        g.attach(Gtk.Label(label="Profil commun", xalign=0), 0, 5, 1, 1)
+        g.attach(self.e_profil, 1, 5, 1, 1)
+        bp = Gtk.Box(spacing=6)
+        bp.pack_start(self.b_profil_ecrire, True, True, 0)
+        bp.pack_start(self.b_profil_reset, True, True, 0)
+        g.attach(bp, 1, 6, 1, 1)
         sep = Gtk.Separator()
         sep.set_margin_top(6)
-        g.attach(sep, 0, 5, 2, 1)
-        titre("Autres demarrages", 6)
-        for ligne, b in enumerate((self.b_go_mg, self.b_chaine, self.b_stop_chaine), 7):
+        g.attach(sep, 0, 7, 2, 1)
+        titre("Autres demarrages", 8)
+        for ligne, b in enumerate((self.b_go_mg, self.b_chaine, self.b_stop_chaine), 9):
             b.connect("clicked", lambda *_: pop.popdown())
             g.attach(b, 0, ligne, 2, 1)
         g.show_all()
         pop.add(g)
+        pop.connect("show", lambda *_: self._profil_relire())     # what is on the disk, each time
         self.b_reglages.set_popover(pop)
         for c in (self.c_ms, self.c_voc, self.c_a5):
             c.connect("changed", lambda *_: self._reglages_dire())
         self.c_asm.connect("toggled", lambda *_: self._reglages_dire())
-        self._reglages_dire()
+        self._profil_relire()
         haut.pack_start(self.b_reglages, False, False, 0)
         pastilles = Gtk.Box(spacing=4)
         pastilles.get_style_context().add_class("osmo-pastilles")
@@ -2186,8 +2240,16 @@ class Fenetre(Gtk.Window):
             else:
                 buf.insert(buf.get_end_iter(), texte)
 
+    @staticmethod
+    def _oublier_journal(t):
+        """t is written directly (a command's output): the followed log shown before is gone."""
+        jd = getattr(t, "_journal_defilant", None)
+        if jd is not None:
+            jd.txt = jd.source = jd.attente = None
+
     def _remplir_couleur(self, t, txt, segs=None, bas=True):
         """Like _remplir, in colour (segs: colorer(txt), computed in the worker thread)."""
+        self._oublier_journal(t)
         if getattr(t, "_osmo_txt", None) == txt:
             return False
         t._osmo_txt = txt
@@ -2200,6 +2262,7 @@ class Fenetre(Gtk.Window):
     def _ajouter_couleur(self, t, txt):
         """Appends coloured text (streamed output: tests)."""
         suivi = _journal_en_bas(t)
+        self._oublier_journal(t)
         t._osmo_txt = None
         self._inserer(t, colorer(re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", txt) if "\x1b[" in txt and
                                       not re.search(r"\x1b\[[0-9;]*m", txt) else txt))
@@ -2214,6 +2277,7 @@ class Fenetre(Gtk.Window):
     @staticmethod
     def _remplir(t, txt, bas=True):
         t._osmo_txt = None                  # the coloured fill must not believe it is still shown
+        Fenetre._oublier_journal(t)
         buf = t.get_buffer()
         if buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False) == txt:
             return False
@@ -3512,7 +3576,10 @@ class Fenetre(Gtk.Window):
                 self.mo_log_vu = "x"
                 self._remplir(self.mo_log, getattr(self, "mo_log_absent", None) or "(journal pas encore la : %s)\n" % e)
             return
-        self._remplir(self.mo_log, re.sub(r"\x1b\[[0-9;]*m", "", txt))
+        # [2026-12-04] the followed log (osmocon, QEMU, DSP, bridge...): follows while its scrollbar is
+        # at the bottom, stays put while read higher up -- _remplir sent it back down at every tick
+        txt = re.sub(r"\x1b\[[0-9;]*m", "", txt)
+        self._actualiser_journal(self.mo_log, (ch, filtre, console), txt, [(txt, None, False)])
 
     def _mo_tic(self):
         if self.onglets.get_tab_label_text(self.onglets.get_nth_page(self.onglets.get_current_page())) == "Mobile":
@@ -5126,6 +5193,22 @@ class Fenetre(Gtk.Window):
         r1.connect("toggled", lambda r: r.get_active() and self._sens("DL"))
         r2.connect("toggled", lambda r: r.get_active() and self._sens("UL"))
         return b
+
+    def _profil_relire(self):
+        """The common profile as it is on the disk: the line, and the lists and box that read it
+        (without running their commands again)."""
+        self.e_profil.set_text(_cmd(["bash", BANC_ARGS, "profil"], timeout=5).strip())
+        lu = dict(x.split("=", 1) for x in _cmd(["bash", BANC_ARGS, "lire"], timeout=5).split() if "=" in x)
+        for c, h, v, defaut in ((self.c_ms, self._c_ms_h, lu.get("ms"), "osmocom"),
+                                (self.c_voc, self._c_voc_h, lu.get("voc"), "rom")):
+            c.handler_block(h)
+            c.set_active_id(v if v else defaut)
+            c.handler_unblock(h)
+        self.c_asm.handler_block(self._c_asm_h)
+        self.c_asm.set_active(lu.get("asm") == "oui")
+        self.c_asm.handler_unblock(self._c_asm_h)
+        self._reglages_dire()
+        return False
 
     def _reglages_dire(self):
         """The settings button says what the next start will take."""

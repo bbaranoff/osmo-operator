@@ -3,17 +3,16 @@ MOD_REQUIRED[teardown]=1
 MOD_DEPS[teardown]="logs"
 MOD_TIMEOUT[teardown]=25
 
+# [2026-12-04] ONLY WHAT THE OPERATOR STARTS. The emulated phone has its own launchers, which
+# stop their own processes: qosmo/run.sh (QEMU, qosmocon), c54x_exe/run.sh (dspcon, qosmocon,
+# mobile, norf). Killing qemu-system-arm, osmocon, mobile or the bridge from here took the
+# phone of the running bench down with the operator (operateur/run.sh --restart, --ms-only).
 _td_patterns() {
     cat <<'EOF'
-f:qemu-system-arm
 f:gardien-bts
 x:osmo-bts-trx
-x:osmocon
-x:mobile
 x:trxcon
-f:pont/pont.py
-f:pont/pont_dsp.py
-f:tools/injecteur_bruit.py
+f:injecteur_bruit\.py .*--etiquette qosmo
 EOF
 }
 
@@ -21,15 +20,16 @@ _td_port_busy() {
     ss -ln 2>/dev/null | grep -qE "[:.]${1}[[:space:]]"
 }
 
+# The BTS's own TRX ports (osmo-bts-trx, local base 5800). 5700-5702 are the transceiver's
+# (norf pont, the trx firmware), 4730/4731 QEMU's gr-gsm layer 1: not the operator's.
 _td_ports() {
-    printf '%s\n' "${PORT_TRXD_CLOCK:-5700}" "${PORT_TRXD_CTRL:-5701}" "${PORT_TRXD_DATA:-5702}" \
-                  "${PORT_GSMTAP_SI:-4730}" "${PORT_GSMTAP_SCH:-4731}"
+    local b="${PORT_BTS_TRX_LOCAL:-5800}"
+    printf '%s\n' "$b" "$((b + 1))" "$((b + 2))"
 }
 
+# The side-car's L1CTL socket (its trxcon). /tmp/osmocom_l2 and the QEMU monitor belong to qosmocon.
 _td_sockets() {
-    printf '%s\n' "${L1CTL_SOCK_PATH:-/tmp/osmocom_l2}" \
-                  "${SC_L2_SOCK:-/tmp/ms2_l2}" \
-                  "${QEMU_MON_SOCK:-${RUN_DIR:-/tmp/calypso}/qemu-monitor.sock}"
+    printf '%s\n' "${SC_L2_SOCK:-/tmp/ms2_l2}"
 }
 
 _td_live() {
@@ -113,17 +113,11 @@ _td_kill_ports() {
 }
 
 mod_teardown_start() {
-    if [ -n "${TMUX:-}" ]; then
-        mod_say "lancé depuis tmux : kill-server évité, on ne touche qu'à la session ${TMUX_SESSION:-calypso}"
-        tmux kill-session -t "${TMUX_SESSION:-calypso}" 2>/dev/null
-    else
-        tmux kill-server 2>/dev/null
-    fi
+    # its own tmux session only, never kill-server (the user's sessions, the other runs')
+    tmux kill-session -t "${TMUX_SESSION:-calypso}" 2>/dev/null
     _td_kill_all
     local p
     while IFS= read -r p; do rm -f "$p" 2>/dev/null; done < <(_td_sockets)
-    rm -f /dev/shm/calypso_kc /dev/shm/calypso_kc_l1 2>/dev/null
-    rm -f "${RUN_DIR:-/tmp/calypso}/qemu.pid" 2>/dev/null
     mod_ok
 }
 

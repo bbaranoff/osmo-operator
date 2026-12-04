@@ -86,11 +86,15 @@ _reset() {
         df -h "$logdir" 2>/dev/null | tail -1 | \
             awk '{printf "  espace disponible     %s (%s utilisé)\n", $4, $5}' >&2
     fi
-    if command -v tmux >/dev/null 2>&1 && tmux ls >/dev/null 2>&1; then
-        tmux kill-server 2>/dev/null || true
-        printf '  serveur tmux tué      (environnement global purgé)\n' >&2
+    # [2026-12-04] ONLY THE OPERATOR'S OWN: its tmux session (never kill-server), its BTS, the
+    # side-car (fake_trx, trxcon) and its socket. QEMU/qosmocon, the DSP, the mobile and the bridge
+    # are stopped by their own launchers (qosmo/run.sh, c54x_exe/run.sh --stop), and their shared
+    # memory (/dev/shm/calypso_*) is theirs to purge.
+    if command -v tmux >/dev/null 2>&1 && tmux has-session -t "${TMUX_SESSION:-calypso}" 2>/dev/null; then
+        tmux kill-session -t "${TMUX_SESSION:-calypso}" 2>/dev/null || true
+        printf '  session tmux fermée   %s\n' "${TMUX_SESSION:-calypso}" >&2
     fi
-    local motifs="qemu-system-arm osmocon osmo-bts-trx fake_trx trxcon"
+    local motifs="gardien-bts osmo-bts-trx fake_trx trxcon"
     local m p pids
     for m in $motifs; do
         pids="$(pgrep -f -- "$m" 2>/dev/null || true)"
@@ -102,7 +106,7 @@ _reset() {
     done
     [ "$n" -gt 0 ] && printf '  processus arrêtés     %d\n' "$n" >&2
     local art
-    for art in /tmp/osmocom_l2 /tmp/ms2_l2 /dev/shm/calypso_*; do
+    for art in "${SC_L2_SOCK:-/tmp/ms2_l2}"; do
         [ -e "$art" ] && rm -f "$art" 2>/dev/null && printf '  supprimé              %s\n' "$art" >&2
     done
     printf '\nÉtat propre. Relancez :\n' >&2

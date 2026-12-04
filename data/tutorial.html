@@ -187,7 +187,7 @@ chiffrement en A5/0 (obligatoire pour les appels du C139), la voix en gapk, et d
   <tr><td>vocodeur</td><td><code>--vocoder-rom</code> (la ROM du DSP code la voix, défaut) ou <code>--gapk</code> (l'hôte)</td></tr>
   <tr><td>cellule du mobile</td><td><code>--ms-bts 0|1</code> ; l'ARFCN de chaque BTS : <code>globals.conf</code> (<code>ARFCN</code>, <code>ARFCN_BTS1</code>)</td></tr>
   <tr><td>configs</td><td><code>/etc/osmocom</code>, <code>/etc/asterisk</code> ; un fichier listé dans <code>/etc/osmocom/.proteges</code> n'est jamais réécrit</td></tr>
-  <tr><td>démarrage du service</td><td><code>/etc/default/osmo-banc</code> (<code>OSMO_BANC_ARGS</code>), écrit par osmo-gtk</td></tr>
+  <tr><td>profil commun</td><td>les options de tous les démarrages (téléphone rouge, osmo-gtk, <code>start.sh</code> sans option de montage) : <code>/etc/default/osmo-banc</code>. Écrit ou réinitialisé dans le menu des réglages d'osmo-gtk, ou par <code>sudo ./start.sh --regen-profil OPTIONS</code></td></tr>
 </table>
 
 <h2 id="notebooks">9. Aller plus loin : les notebooks</h2>

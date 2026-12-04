@@ -8,7 +8,7 @@ Name[fr]=Lancer le banc GSM
 Comment=Demarre le banc, Wireshark, Linphone et la console web
 Comment[fr]=Demarre le banc, Wireshark, Linphone et la console web
 # Single click: the classic BTS (osmo-bts-trx <-> pont_dsp.py) and the osmocom-bb mobile.
-Exec=/opt/GSM/osmo-operator/launch.sh --bts-classique --ms
+Exec=/opt/GSM/osmo-operator/launch.sh
 Icon=/usr/share/osmo-operator/icons/osmo-launch.svg
 Terminal=false
 Categories=System;Network;
@@ -26,7 +26,7 @@ Actions=Service;Dashboard;Console;Vty;Constellation;Grgsm;Stop;
 Name=Demarrer le banc en service
 Name[fr]=Demarrer le banc en service (sans terminal)
 
-Exec=/opt/GSM/osmo-operator/tools/osmo-gtk-run.py --progress --root --title "Banc GSM 2G" --icon /usr/share/osmo-operator/icons/osmo-launch.svg -- /opt/GSM/osmo-operator/launch.sh --service-suivi --bts-classique --ms
+Exec=/opt/GSM/osmo-operator/tools/osmo-gtk-run.py --progress --root --title "Banc GSM 2G" --icon /usr/share/osmo-operator/icons/osmo-launch.svg -- /opt/GSM/osmo-operator/launch.sh --service-suivi
 
 [Desktop Action Dashboard]
 Name=Tableau de bord (127.0.0.1:8080)
