@@ -103,8 +103,11 @@ def parse(argv=None):
         kc_retention=_flag("PONT_KC_RETENTION", "1"),
         record=not a.no_record,
         record_ul=_flag("PONT_AIRREC_UL", "1"),
-        record_dl_path=_env("PONT_AIRREC_DL_PATH", "/root/record.cfile"),
-        record_ul_path=_env("PONT_AIRREC_UL_PATH", "/root/record_ul.cfile"),
+        # [2026-12-04] in the home directory, not /root: right for any user. NOT in RUN_DIR: a
+        # tmpfs (RAM, 1.5 GB here) while these files grow to PONT_AIRREC_MAX_MB (4 GB) and
+        # the recorder stops below PONT_AIRREC_MINFREE_MB (8 GB) free.
+        record_dl_path=_env("PONT_AIRREC_DL_PATH", os.path.expanduser("~/record.cfile")),
+        record_ul_path=_env("PONT_AIRREC_UL_PATH", os.path.expanduser("~/record_ul.cfile")),
         record_dl_fifo=_env("PONT_AIRREC_DL_FIFO", "/tmp/iq_fft.fifo"),
         record_ul_fifo=_env("PONT_AIRREC_UL_FIFO", "/tmp/iq_fft_ms.fifo"),
         record_max_mb=int(_env("PONT_AIRREC_MAX_MB", "4096")),

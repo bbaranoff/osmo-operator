@@ -166,7 +166,7 @@ of the bridge's own decoding, because the BSP plays frames at the C54x's time,
 | `PONT_TAP`, `PONT_TAP_PORT` | 1, 4729 | GSMTAP for Wireshark |
 | `PONT_RSSI` | 60 | RSSI reported to the BTS |
 | `PONT_AIRREC`, `PONT_AIRREC_UL` | 1, 1 | I/Q recording DL / UL |
-| `PONT_AIRREC_DL_PATH`, `PONT_AIRREC_UL_PATH` | `/root/record.cfile`, `/root/record_ul.cfile` | recording files |
+| `PONT_AIRREC_DL_PATH`, `PONT_AIRREC_UL_PATH` | `~/record.cfile`, `~/record_ul.cfile` (home directory, on disk) | recording files |
 | `PONT_AIRREC_DL_FIFO`, `PONT_AIRREC_UL_FIFO` | `/tmp/iq_fft.fifo`, `/tmp/iq_fft_ms.fifo` | FIFOs for the FFT panel |
 | `PONT_AIRREC_MAX_MB`, `PONT_AIRREC_MINFREE_MB`, `PONT_AIRREC_OSR` | 4096, 8192, 4 | file recording stops below the free-space threshold |
 | `PONT_VOIX_HOTE`, `PONT_VOIX_SHM_UL`, `PONT_VOIX_SHM_DL` | 0, `/dev/shm/pont_voix_ul`, `/dev/shm/pont_voix_dl` | host-side speech coding for the Magnetite C139 |
