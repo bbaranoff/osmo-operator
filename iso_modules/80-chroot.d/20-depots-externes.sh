@@ -35,8 +35,19 @@ fi
 # Also when no osmo-msc/osmo-stp is present at all (image without the stack).
 # osmocom:latest keeps one version per package: no pinning, the versions are
 # recorded in /etc/osmocom/versions-obs.txt.
+# [2026-12-04] ONE STACK, NEVER TWO. OSMO_BUILD_FAST=1 alone no longer brings the OBS packages:
+# when the image injected at step 5 was NOT built --fast (reused image), its source-built stack is
+# already in /usr/local (bin and lib), and the OBS daemons laid over it in /usr/bin - the ones the
+# units start - loaded the older /usr/local libraries: v0.2-2-rc0, osmo-hlr 1.9.5 on
+# « libosmoabis.so.17: cannot open shared object file », then, the library put back, on
+# « Assert failed osmo_fsm_register(&ipa_keepalive_fsm) » (libosmoabis 15 and 17 in one process),
+# osmo-msc / osmo-bsc / osmo-bts-trx / osmo-pcu on undefined libosmocore symbols. The test is what
+# the rootfs holds: a stack there, it stays the only one.
 OSMO_VIA_OBS=0
-if [ "${OSMO_BUILD_FAST:-0}" = 1 ] || { ! command -v osmo-stp >/dev/null 2>&1 && ! command -v osmo-msc >/dev/null 2>&1; }; then
+if [ "${OSMO_BUILD_FAST:-0}" = 1 ] && { command -v osmo-stp >/dev/null 2>&1 || command -v osmo-msc >/dev/null 2>&1; }; then
+    echo "  OSMO_BUILD_FAST=1 mais l image porte deja une pile Osmocom compilee ($(command -v osmo-msc || command -v osmo-stp)) : paquets OBS non installes (une seule pile)"
+fi
+if ! command -v osmo-stp >/dev/null 2>&1 && ! command -v osmo-msc >/dev/null 2>&1; then
     _depot_osmocom() {
         install -d /usr/share/osmocom-keyring
         osmo_cle osmocom.asc https://obs.osmocom.org/projects/osmocom/public_key \

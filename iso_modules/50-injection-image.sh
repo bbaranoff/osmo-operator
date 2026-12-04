@@ -34,6 +34,19 @@ fi
 # installed in the chroot (80-chroot.d/30-paquets.sh), as in the --fast image
 # and osmo-minioperator. Source-built stack packages left in the host cache by
 # an earlier build (actions/cache) are not laid under them.
+# [2026-12-04] THE IMAGE SAYS WHETHER IT IS --fast, NOT THE FLAG. OSMO_BUILD_FAST=1 only reaches
+# build.sh when the image is BUILT here; a pulled or reused image (GHCR :latest / :base-...) keeps
+# its source-built stack in /usr/local. The flag still dropped the stack packages below and brought
+# the OBS ones in the chroot: two stacks in the ISO, the units starting the OBS daemons on the older
+# /usr/local libraries (v0.2-2-rc0: osmo-hlr dead on libosmoabis.so.17). A --fast image carries
+# /etc/osmocom/versions-obs.txt (Dockerfile, stage base); without it the ISO is built as a
+# compiled one, and says so.
+if [ "${OSMO_BUILD_FAST:-0}" = "1" ] && ! docker cp "$CID:/etc/osmocom/versions-obs.txt" - >/dev/null 2>&1; then
+    echo -e "  ${YELLOW}!${NC} OSMO_BUILD_FAST=1 mais ${ISO_RUN_IMAGE} n est PAS une image --fast (pas de /etc/osmocom/versions-obs.txt :"
+    echo -e "    image tiree ou reprise, pile compilee) : ISO construite avec SA pile, sans les paquets OBS."
+    echo -e "    Pour une ISO --fast : construire l image ici (--build-docker, pas de --skip-build)."
+    OSMO_BUILD_FAST=0; export OSMO_BUILD_FAST
+fi
 if [ "${OSMO_BUILD_FAST:-0}" = "1" ]; then
     for _n in libosmocore libosmo-netif libosmo-abis libosmo-asn1-tcap libosmo-sigtran libsmpp34 libgtpnl \
               osmo-hlr osmo-mgw osmo-ggsn osmo-sgsn osmo-msc osmo-bsc osmo-trx osmo-bts osmo-pcu osmo-sip-connector libosmo-gprs; do

@@ -69,7 +69,7 @@ on:
         type: boolean
         default: false
       fast:
-        description: "build.sh --fast : .deb publies (qosmo, c54x_exe, gr-gsm, GNU Radio, firmware) au lieu de compiler - seulement si l image est construite ici"
+        description: "Image --fast : .deb publies (qosmo, c54x_exe, gr-gsm, GNU Radio, firmware) et pile Osmocom OBS au lieu de compiler - tiree de GHCR (docker-fast.yml : fast-<empreinte>, puis fast), sinon construite ici"
         type: boolean
         default: false
       smoke_test:
@@ -364,6 +364,18 @@ jobs:
           # PLUS JAMAIS tire. L'image retenue est taguee osmocom-nitb.
           LATEST="ghcr.io/${REPO}/osmocom-nitb:latest"
           GHCR="ghcr.io/${REPO}/osmocom-nitb:base-${KEY}"
+          # [2026-12-04] « fast » : l'image --fast, publiee par docker-fast.yml
+          # sous SES noms (fast-<empreinte>, fast) - jamais base-* ni latest,
+          # qui sont compilees (pile dans /usr/local). Tiree avec fast coche,
+          # l'image compilee recevait les paquets OBS par-dessus dans le chroot :
+          # deux piles dans l'ISO v0.2-2-rc0, osmo-hlr mort sur libosmoabis.so.17.
+          # Empreinte : MEME COMMANDE que docker-fast.yml. Aucune des deux
+          # disponible : l'image est construite ici (build.sh --fast).
+          if [ "${{ github.event.inputs.fast }}" = "true" ]; then
+            KEY=$( { echo "$KEY"; grep -E '^FAST_(TAG|SUMS|OBS_SUMS)=' build.sh; } | sha256sum | cut -c1-16)
+            LATEST="ghcr.io/${REPO}/osmocom-nitb:fast"
+            GHCR="ghcr.io/${REPO}/osmocom-nitb:fast-${KEY}"
+          fi
           REF=""
           if docker manifest inspect "$GHCR" >/dev/null 2>&1 && docker pull "$GHCR"; then
             REF="$GHCR"

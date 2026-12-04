@@ -1,0 +1,177 @@
+name: Docker fast (GHCR)
+
+# L'image osmocom-nitb en version --fast, publiee pour que build-iso.yml
+# (entree « fast ») la TIRE au lieu de la construire :
+#
+#   ghcr.io/<depot>/osmocom-nitb:fast-<empreinte>   immuable
+#   ghcr.io/<depot>/osmocom-nitb:fast               la derniere de main
+#   ghcr.io/<depot>/osmocom-nitb:cache-fast         cache de couches du prochain build
+#
+# --fast (build.sh, Dockerfile ARG OSMO_FAST=1) : rien n'est compile pour ce qui
+# a un paquet. La pile Osmocom vient des paquets OBS FIGES de la release
+# debs-JJMMAAAA (sans les patches osmo-trx +ipc ni bts/hlr/msc +rand), qosmo,
+# c54x_exe, gr-gsm, GNU Radio, le firmware... de nos .deb de la meme release.
+#
+# [2026-12-04] Pourquoi un workflow a part. docker.yml ne publie que l'image
+# COMPILEE (base-<empreinte>, latest). build-iso.yml avec « fast » tirait donc
+# cette image-la, puis posait les paquets OBS par-dessus dans le chroot : deux
+# piles dans l'ISO v0.2-2-rc0, les unites lancant les demons OBS sur les
+# bibliotheques plus anciennes de /usr/local (osmo-hlr mort sur
+# « libosmoabis.so.17: cannot open shared object file »). Une image --fast a
+# son nom a elle : on ne peut plus prendre l'une pour l'autre.
+#
+# L'EMPREINTE = celle de docker.yml (tout ce que le Dockerfile prend dans le
+# contexte) + les trois epingles de la release dans build.sh (FAST_TAG,
+# FAST_SUMS, FAST_OBS_SUMS). build-iso.yml calcule LA MEME, au caractere pres.
+#
+# Le contexte (.deb-cache/fast, les .deb OBS, le cache FreeCalypso) est prepare
+# par build.sh --fast --prepare-only : une seule logique de telechargement et
+# de verification SHA-256, celle de build.sh. Le build lui-meme est un buildx
+# --push, comme docker.yml (jamais d'export de 11 Go dans le store local).
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "Dockerfile"
+      - "build.sh"
+      - "packaging/**"
+      - "patches/**"
+      - ".github/workflows/docker-fast.yml"
+  workflow_dispatch:
+    inputs:
+      rebuild:
+        description: "Reconstruire meme si fast-<empreinte> existe deja"
+        type: boolean
+        default: false
+
+env:
+  REGISTRY: ghcr.io
+
+concurrency:
+  group: ghcr-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  fast:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Image name
+        id: img
+        run: echo "repo=$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      # MEME COMMANDE que build-iso.yml (etape « Image de base ») : ne pas
+      # modifier l'une sans l'autre.
+      - name: Empreinte fast
+        id: key
+        run: |
+          KEY=$(git ls-files -- Dockerfile packaging configs scripts services \
+                                helpers tools patches \
+                | sort | xargs sha256sum | sha256sum | cut -c1-16)
+          FKEY=$( { echo "$KEY"; grep -E '^FAST_(TAG|SUMS|OBS_SUMS)=' build.sh; } | sha256sum | cut -c1-16)
+          REPO='${{ steps.img.outputs.repo }}'
+          echo "key=$FKEY"                                             >> "$GITHUB_OUTPUT"
+          echo "image=${REGISTRY}/${REPO}/osmocom-nitb:fast-${FKEY}"   >> "$GITHUB_OUTPUT"
+          echo "alias=${REGISTRY}/${REPO}/osmocom-nitb:fast"           >> "$GITHUB_OUTPUT"
+          echo "cache=${REGISTRY}/${REPO}/osmocom-nitb:cache-fast"     >> "$GITHUB_OUTPUT"
+          echo "Empreinte fast : $FKEY (contexte $KEY, $(grep -E '^FAST_TAG=' build.sh))"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: L'image fast existe-t-elle deja ?
+        id: probe
+        run: |
+          HIT=false
+          if [ "${{ github.event.inputs.rebuild }}" != "true" ] \
+             && docker manifest inspect '${{ steps.key.outputs.image }}' >/dev/null 2>&1; then
+            HIT=true
+          fi
+          echo "hit=$HIT" >> "$GITHUB_OUTPUT"
+          if [ "$HIT" = true ]; then
+            echo "::notice::Image fast inchangee, deja publiee : ${{ steps.key.outputs.image }} - rien a construire."
+          else
+            echo "::notice::Image fast absente ou forcee : construction."
+          fi
+
+      - name: Disque pour docker
+        if: steps.probe.outputs.hit != 'true'
+        uses: ./.github/actions/docker-disk
+
+      # AVANT buildx : build.sh installe / verifie docker sur l'hote, et un
+      # redemarrage du demon laisserait le conteneur du builder orphelin.
+      # Il pose dans le contexte les .deb de la release (fast-SHA256SUMS), les
+      # .deb OBS figes (obs-SHA256SUMS) et le cache FreeCalypso, tous verifies.
+      - name: Contexte --fast (build.sh --fast --prepare-only)
+        if: steps.probe.outputs.hit != 'true'
+        run: |
+          sudo mkdir -p /var/cache/osmo-debs
+          sudo ./build.sh --fast --prepare-only
+          sudo chown -R "$(id -u):$(id -g)" .deb-cache .cache 2>/dev/null || true
+          echo "contexte : $(find .deb-cache -name '*.deb' | wc -l) .deb, dont $(find .deb-cache/fast/obs -name '*.deb' 2>/dev/null | wc -l) OBS figes ; $(du -sh .deb-cache | cut -f1)"
+          if ! ls .deb-cache/fast/obs/*.deb >/dev/null 2>&1; then
+            echo "::warning::pas de .deb OBS figes dans la release : la pile sera osmocom:latest du jour."
+          fi
+
+      - name: Buildx
+        if: steps.probe.outputs.hit != 'true'
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build et push osmocom-nitb (fast)
+        if: steps.probe.outputs.hit != 'true'
+        env:
+          IMAGE: ${{ steps.key.outputs.image }}
+          CACHE: ${{ steps.key.outputs.cache }}
+        run: |
+          # --target : le Dockerfile finit par l'etape `debs`, pas par osmocom-nitb.
+          docker buildx build \
+            --target osmocom-nitb \
+            --build-arg OSMO_FAST=1 \
+            --cache-from "type=registry,ref=$CACHE" \
+            --cache-to   type=inline \
+            -t "$IMAGE" -t "$CACHE" --push \
+            -f Dockerfile .
+          df -h / /mnt
+
+      # La preuve que l'image est bien --fast, sans la tirer : le Dockerfile
+      # n'ecrit /etc/osmocom/versions-obs.txt que sous OSMO_FAST=1, et c'est ce
+      # fichier que iso_modules/50-injection-image.sh regarde. Une passe sur une
+      # etape d'une ligne, tout en cache, qui ne sort que ce fichier.
+      - name: Verifier (image dans le registre, pile OBS, pas de pile compilee)
+        if: steps.probe.outputs.hit != 'true'
+        env:
+          IMAGE: ${{ steps.key.outputs.image }}
+        run: |
+          docker buildx imagetools inspect "$IMAGE" >/dev/null \
+            || { echo "::error::$IMAGE absent du registre apres le push."; exit 1; }
+          rm -rf /tmp/preuve && mkdir -p /tmp/preuve
+          printf 'FROM %s AS src\nRUN { ls /usr/local/bin/osmo-msc /usr/local/bin/osmo-hlr /usr/local/lib/libosmocore.so* 2>/dev/null || true; } > /pile-compilee.txt\nFROM scratch\nCOPY --from=src /etc/osmocom/versions-obs.txt /pile-compilee.txt /\n' "$IMAGE" \
+            | docker buildx build --output type=local,dest=/tmp/preuve -f - /tmp/preuve
+          echo "--- pile OBS de l'image ---"; cat /tmp/preuve/versions-obs.txt
+          grep -q '^osmo-hlr ' /tmp/preuve/versions-obs.txt \
+            || { echo "::error::pas d'osmo-hlr OBS dans l'image : ce n'est pas une image --fast."; exit 1; }
+          if [ -s /tmp/preuve/pile-compilee.txt ]; then
+            echo "::error::l'image --fast porte AUSSI une pile compilee dans /usr/local :"; cat /tmp/preuve/pile-compilee.txt; exit 1
+          fi
+
+      # L'alias mobile, seulement apres verification, et seulement depuis main.
+      # Aussi quand l'image existait deja (alias perdu ou jamais pose).
+      - name: Poser l'alias fast
+        if: github.ref_name == 'main'
+        env:
+          IMAGE: ${{ steps.key.outputs.image }}
+          ALIAS: ${{ steps.key.outputs.alias }}
+        run: |
+          docker buildx imagetools create -t "$ALIAS" "$IMAGE"
+          echo "::notice::fast -> $IMAGE"

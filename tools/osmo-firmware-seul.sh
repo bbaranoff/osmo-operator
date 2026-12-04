@@ -267,7 +267,27 @@ demarrer() {
         # DSP a TCH frame costs 40 ms (the whole instruction budget, every frame), and the modelled
         # voice port adds 8000 sample interrupts a second. The instance fell 550 frames behind in
         # 4 s and the BSC gave up the assignment. The call is signalling only.
-        commun+=("CALYPSO_TI_VOCODEUR_OFF=${CALYPSO_TI_VOCODEUR_OFF:-1}" "CALYPSO_VSP=${CALYPSO_VSP:-0}")
+        # [2026-12-04] OSMO_FW_VOCODEUR (the Mobile tab's « Vocodeur » list) says who codes the voice:
+        #   gapk (the default, and what the lines above describe): the HOST. The DSP only does the
+        #        channel (no ROM codec, no voice port), as start.sh --ms-magnetite --gapk; the speech
+        #        itself is coded by the bridge when the bench runs with it (PONT_VOIX_HOTE=1,
+        #        pont/voix_hote.py) - without it the call stays signalling only.
+        #   rom  the mask-ROM codec in the emulated DSP, through the modelled voice port
+        #        (CALYPSO_VSP=1), as start.sh --vocoder-rom: the instance may fall behind (above).
+        # The environment still wins (CALYPSO_TI_VOCODEUR_OFF, CALYPSO_VSP).
+        case "${OSMO_FW_VOCODEUR:-gapk}" in
+            rom)
+                commun+=("BANC_VOCODEUR=rom" "CALYPSO_TI_VOCODEUR_OFF=${CALYPSO_TI_VOCODEUR_OFF:-0}" "CALYPSO_VSP=${CALYPSO_VSP:-1}")
+                dire "vocodeur : ROM du DSP (port voix modelise) - l instance peut prendre du retard sur la BTS" ;;
+            gapk|hote)
+                commun+=("CALYPSO_TI_VOCODEUR_OFF=${CALYPSO_TI_VOCODEUR_OFF:-1}" "CALYPSO_VSP=${CALYPSO_VSP:-0}")
+                if [ "$air" != 1 ] && tr '\0' '\n' < "/proc/$(pgrep -f 'pont/pont_dsp\.py' | head -1)/environ" 2>/dev/null | grep -qx 'PONT_VOIX_HOTE=1'; then
+                    dire "vocodeur : hote (gapk) - le DSP ne fait que le canal, la voix est codee par le pont (PONT_VOIX_HOTE=1)"
+                else
+                    dire "vocodeur : hote (gapk) - le DSP ne fait que le canal ; le pont du banc ne code pas la voix (banc lance sans --ms-magnetite --gapk) : appel en signalisation seule"
+                fi ;;
+            *) rater "OSMO_FW_VOCODEUR=$OSMO_FW_VOCODEUR inconnu (rom | gapk)" ;;
+        esac
         # [2026-12-03] the TI layer 1 reads DSP_EN back in a loop after setting it: QEMU shows it
         # at least once (calypso_trx.c tpu_read), else the firmware hangs there now and then
         # (keypad dead, DSP without frame interrupt)

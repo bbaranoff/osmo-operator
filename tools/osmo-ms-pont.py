@@ -67,8 +67,10 @@
 # two lists read from $GSM_ROOT/firmware/board and the FreeCalypso Magnetite images
 # (tools/osmo-firmware-seul.sh liste), the instance, the layer-2/3 program (mobile,
 # ccch_scan... over a layer1: tools/osmo-ms-ajouter.sh; "aucun": the firmware alone, as
-# banc-rssi: tools/osmo-firmware-seul.sh) and the vocoder; "Ajouter un telephone" (one
-# more phone with its own SIM); the phone shown with its live screen and its log;
+# banc-rssi: tools/osmo-firmware-seul.sh) and the vocoder (ROM by default for a mobile on
+# a layer1, gapk by default for Magnetite, greyed when nothing speaks); "Ajouter un
+# telephone" (one more phone with its own SIM); the phone shown with its live screen and,
+# next to it, the log picked in "Journal": osmocon (the firmware) or the layer 2/3;
 # Magnetite installed from there (addition.sh --magnetite).
 # "Installation" (last): the steps of install.sh (--list), their
 # state (--check), and buttons: check, install the selected step (--only),
@@ -2694,6 +2696,7 @@ class Fenetre(Gtk.Window):
         elif not self.mo_app.get_sensitive():
             self.mo_app.set_active_id("mobile")
         self.mo_app.set_sensitive(l1)
+        self._mo_pret = False
         if c is None:
             self.fw_note.set_text("")
         elif not c[2]:
@@ -2702,8 +2705,42 @@ class Fenetre(Gtk.Window):
         elif c[3]:
             self.fw_note.set_markup('<span foreground="#F1FA8C">Attention</span> : %s.' % GLib.markup_escape_text(c[3]))
         else:
-            self.fw_note.set_text("Pret : « Lancer », le telephone s affiche tout seul.")
+            self._mo_pret = True
+        self._mo_voc_maj()
         self._mo_boutons()
+
+    # THE RULE OF THE LAUNCHER, in one place (the firmware decides, then the program):
+    #   layer1     a layer-2/3 program goes over it (mobile, ccch_scan, bcch_scan, cell_log, or
+    #              « aucun »); the vocoder only counts for the mobile (the scanners do not speak):
+    #              ROM of the DSP by default, gapk on the host.
+    #   Magnetite  the stack is in the firmware: no program; the vocoder counts: gapk (the host,
+    #              the default: the ROM codec does not keep up in the emulated DSP) or ROM.
+    #   the others (rssi, hello_world, menu, loader...): no program, no voice - ROM, greyed.
+    def _mo_genre(self):
+        c = self._fw_choisi()
+        g = self._fw_app(c) if c else ""
+        return g if g in ("layer1", "magnetite") else "autre"
+
+    def _mo_voc_maj(self):
+        if getattr(self, "mo_voc", None) is None:
+            return
+        genre = self._mo_genre()
+        app = self.mo_app.get_active_id() or "mobile"
+        if genre != getattr(self, "_mo_voc_genre", None):       # the default follows the KIND of firmware;
+            self._mo_voc_genre = genre                          # within a kind the choice made is kept
+            self.mo_voc.set_active_id("gapk" if genre == "magnetite" else "rom")
+        self.mo_voc.set_sensitive(genre == "magnetite" or (genre == "layer1" and app == "mobile"))
+        if getattr(self, "_mo_pret", False):
+            voc = {"rom": "ROM du DSP", "gapk": "gapk (hote)"}.get(self.mo_voc.get_active_id() or "rom")
+            if genre == "magnetite":
+                quoi = "Magnetite seul (pile et interface dans le firmware), vocodeur %s" % voc
+            elif genre == "layer1" and app == "mobile":
+                quoi = "le layer1 puis mobile dessus, vocodeur %s" % voc
+            elif genre == "layer1" and app != "aucun":
+                quoi = "le layer1 puis %s dessus (pas de voix)" % app
+            else:
+                quoi = "le firmware seul (ni couche 2/3 ni voix)"
+            self.fw_note.set_text("Pret : « Lancer » demarre %s ; le telephone s affiche tout seul." % quoi)
 
     @staticmethod
     def _mg_pid():
@@ -2803,7 +2840,10 @@ class Fenetre(Gtk.Window):
             return
         app = self.mo_app.get_active_id() or "mobile"
         if app == "aucun" or self._fw_app(c) != "layer1":
-            self._mo_commande(["start", c[0], c[1]], script=FW_SEUL, env={"OSMO_FW_INSTANCE": x}, voulu=x)
+            env = {"OSMO_FW_INSTANCE": x}
+            if self._fw_app(c) == "magnetite":
+                env["OSMO_FW_VOCODEUR"] = self.mo_voc.get_active_id() or "gapk"
+            self._mo_commande(["start", c[0], c[1]], script=FW_SEUL, env=env, voulu=x)
         else:
             self._mo_commande(["lancer", x, app, "qemu", self.mo_voc.get_active_id() or "rom", "%s/%s" % (c[0], c[1])])
 
@@ -2921,11 +2961,18 @@ class Fenetre(Gtk.Window):
             self.mo_app.append(i, t)
         self.mo_app.set_active_id("mobile")
         self.mo_app.set_tooltip_text("la couche 2/3 posee sur un firmware layer1 (start.sh --ms-only X --<programme>) ; rssi, "
-                                     "hello_world, menu, loader et Magnetite n en ont pas : « aucun ». Elle se change aussi "
-                                     "de l onglet L23, en choisissant cette instance")
+                                     "hello_world, menu, loader et Magnetite n en ont pas : « aucun », liste grisee. Elle se "
+                                     "change aussi de l onglet L23, en choisissant cette instance")
         l.pack_start(self.mo_app, False, False, 0)
         self.mo_voc = self._vocodeur_choix(l)       # these MS are QEMU chains
-        self.mo_app.connect("changed", lambda *_: self.mo_voc.set_sensitive((self.mo_app.get_active_id() or "mobile") == "mobile"))
+        self.mo_voc.set_tooltip_text("qui code la voix : la ROM du DSP emule ou gapk sur l hote. Mobile sur un layer1 : ROM par "
+                                     "defaut. Magnetite : gapk par defaut (le codec ROM ne tient pas le temps reel dans le DSP "
+                                     "emule ; la voix est alors codee par le pont si le banc tourne en --ms-magnetite --gapk). "
+                                     "Grise quand rien ne parle (ccch_scan, bcch_scan, cell_log, firmware seul)")
+        self._mo_voc_genre = None
+        self._mo_pret = False
+        self.mo_app.connect("changed", lambda *_: self._mo_voc_maj())
+        self.mo_voc.connect("changed", lambda *_: self._mo_voc_maj())
 
         l = Gtk.Box(spacing=6)
         b.pack_start(l, False, False, 0)
@@ -2967,6 +3014,17 @@ class Fenetre(Gtk.Window):
         self.mo_qui.connect("changed", lambda *_: self.mo_afficher())
         l.pack_start(self.mo_qui, False, False, 0)
         self.mo_skin = self._skin_choix(l, self.mo_afficher)
+        # WHICH LOG next to the phone (the photo and its live screen stay in both cases)
+        l.pack_start(Gtk.Label(label="Journal"), False, False, 6)
+        self.mo_journal = Gtk.ComboBoxText()
+        self.mo_journal.append("osmocon", "osmocon (le firmware)")
+        self.mo_journal.append("l23", "couche 2/3 (mobile.log)")
+        self.mo_journal.set_active_id("osmocon")
+        self.mo_journal.set_tooltip_text("le journal montre a droite du telephone : osmocon (la console du firmware ; pour Magnetite "
+                                         "ses traces rvinterf) ou la couche 2/3 de l instance (mobile.log : mobile, ccch_scan, "
+                                         "bcch_scan, cell_log). Le telephone reste affiche dans les deux cas")
+        self.mo_journal.connect("changed", lambda *_: self._mo_journal_choisi())
+        l.pack_start(self.mo_journal, False, False, 0)
 
         deux = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         b.pack_start(deux, True, True, 0)
@@ -3141,7 +3199,7 @@ class Fenetre(Gtk.Window):
             self.mo_cadre.remove(c)
 
     def mo_afficher(self):
-        """The chosen phone in the left frame, its osmocon log on the right."""
+        """The chosen phone in the left frame; on the right the log picked in « Journal »."""
         if getattr(self, "_mo_gel", False):
             return
         q = self.mo_qui.get_active_id()
@@ -3157,33 +3215,64 @@ class Fenetre(Gtk.Window):
             prise.realize()
         argv = ["/usr/bin/python3", C123_GTK, "--plug", str(prise.get_id()), "--hauteur", "520"]
         env = dict(os.environ)
-        self.mo_log_console = False
         if q == "mg":
             argv += ["--modele", "c139"]
             env.update(MG_ENV)
-            self.mo_log_chemin = "/dev/shm/magnetite/rvinterf.log"
-            genre = "traces du firmware (rvinterf)"
         else:
-            m = self._mo_marque(q)              # what its launcher loaded there, when it said so
-            d = "/tmp/c54x-pont%s" % ("" if q == "1" else q)
-            argv += ["--instance", q, "--modele", self._mo_skin_de(m)]
-            if m and m[1] == "magnetite":
-                # Magnetite has no osmocon: its RVTMUX traces (rvinterf, when installed), else QEMU's log
-                noms = ("rvinterf.log", "qemu.log")
-                self.mo_log_chemin = next((os.path.join(d, n) for n in noms if os.path.exists(os.path.join(d, n))),
-                                          os.path.join(d, noms[-1]))
-                genre = "traces du firmware Magnetite"
-            else:
-                self.mo_log_chemin = d + "/osmocon.log"
-                self.mo_log_console = bool(m and m[0] == "seul")
-                genre = "console du firmware %s %s" % m[1:] if self.mo_log_console else \
-                    "osmocon (%s %s)" % m[1:] if m else "osmocon"
-        self.mo_log_titre.set_text("%s : %s" % (genre, self.mo_log_chemin))
+            argv += ["--instance", q, "--modele", self._mo_skin_de(self._mo_marque(q))]
+        self._mo_log_choisir()
         try:
             self.mo_proc = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                             stderr=subprocess.DEVNULL, start_new_session=True)
         except OSError as e:
             self.mo_log_titre.set_text("ecran du telephone : %s" % e)
+        self._mo_log_lire()
+
+    def _mo_log_choisir(self):
+        """The log of the phone shown, by the « Journal » list: osmocon (the firmware side: the osmocon
+        log, the serial console put back into text for a lone firmware, the rvinterf traces for
+        Magnetite) or the layer 2/3 of the instance (mobile.log, whatever the program)."""
+        q = self.mo_qui.get_active_id()
+        if not q:
+            return
+        l23 = (self.mo_journal.get_active_id() or "osmocon") == "l23"
+        self.mo_log_console = False
+        self.mo_log_absent = None
+        m = ("seul", "magnetite", "") if q == "mg" else self._mo_marque(q)   # what its launcher loaded there
+        d = "/dev/shm/magnetite" if q == "mg" else "/tmp/c54x-pont%s" % ("" if q == "1" else q)
+        mg = bool(m and m[1] == "magnetite")
+        if l23:
+            self.mo_log_chemin = d + "/mobile.log"
+            prog = "aucune" if q == "mg" else self._l23_prog(int(q))[0]
+            genre = "couche 2/3 (%s)" % ("pas de programme" if prog == "aucune" else prog)
+            if mg:
+                self.mo_log_absent = ("Magnetite : la couche 2/3 est dans le firmware, il n y a pas de mobile.log.\n"
+                                      "Ses traces : journal « osmocon (le firmware) ».\n")
+            elif m and m[0] == "seul":
+                self.mo_log_absent = ("Firmware seul (%s %s) : pas de couche 2/3 sur cette instance.\n"
+                                      "Sa console : journal « osmocon (le firmware) ».\n" % m[1:])
+            elif prog == "aucune":
+                self.mo_log_absent = ("Pas de couche 2/3 sur cette instance : la lancer avec « Changer le programme du "
+                                      "telephone affiche ».\n")
+        elif mg:
+            # Magnetite has no osmocon: its RVTMUX traces (rvinterf, when installed), else QEMU's log
+            noms = ("rvinterf.log",) if q == "mg" else ("rvinterf.log", "qemu.log")
+            self.mo_log_chemin = next((os.path.join(d, n) for n in noms if os.path.exists(os.path.join(d, n))),
+                                      os.path.join(d, noms[-1]))
+            genre = "traces du firmware Magnetite"
+        else:
+            self.mo_log_chemin = d + "/osmocon.log"
+            self.mo_log_console = bool(m and m[0] == "seul")
+            genre = "console du firmware %s %s" % m[1:] if self.mo_log_console else \
+                "osmocon (%s %s)" % m[1:] if m else "osmocon"
+        self.mo_log_titre.set_text("%s : %s" % (genre, self.mo_log_chemin))
+
+    def _mo_journal_choisi(self):
+        """« Journal » changed: the right pane only - the phone and its screen are not touched."""
+        if self.mo_occupe or not self.mo_qui.get_active_id():
+            return                              # a command runs: its output stays, the choice applies after
+        self.mo_log_vu = None
+        self._mo_log_choisir()
         self._mo_log_lire()
 
     def _mo_log_lire(self):
@@ -3205,7 +3294,7 @@ class Fenetre(Gtk.Window):
         except OSError as e:
             if self.mo_log_vu != "x":
                 self.mo_log_vu = "x"
-                self._remplir(self.mo_log, "(journal pas encore la : %s)\n" % e)
+                self._remplir(self.mo_log, getattr(self, "mo_log_absent", None) or "(journal pas encore la : %s)\n" % e)
             return
         self._remplir(self.mo_log, re.sub(r"\x1b\[[0-9;]*m", "", txt))
 

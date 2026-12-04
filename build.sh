@@ -88,6 +88,7 @@ LITE=0
 STP=0
 BUILD_RUN=0
 FAST=0
+PREPARE_ONLY=0
 OSMO_ARCH="$(dpkg --print-architecture 2>/dev/null || uname -m)"
 for arg in "$@"; do
     case "$arg" in
@@ -96,6 +97,7 @@ for arg in "$@"; do
         --stp)      STP=1 ;;
         --build-run) BUILD_RUN=1 ;;
         --fast)     FAST=1 ;;
+        --prepare-only) PREPARE_ONLY=1 ;;
         --arch=*)   OSMO_ARCH="${arg#*=}" ;;
         --arm)      OSMO_ARCH=arm64 ;;
         --without=*) _feat_set 0 "${arg#*=}" ;;
@@ -111,6 +113,9 @@ for arg in "$@"; do
             echo "               qosmo, c54x_exe (sans ROM), grgsm_exe, gnuradio + gr-gsm, firmware ="
             echo "               nos .deb de la release osmo-operator debs-2026-11-21 (SHA-256"
             echo "               verifies, mis dans le cache .deb). amd64 seulement."
+            echo "  --prepare-only  Prepare le contexte de build (.deb-cache/, avec --fast les .deb de la"
+            echo "               release ; cache FreeCalypso) et s arrete AVANT docker build : la CI"
+            echo "               construit et pousse ensuite elle-meme (.github/workflows/docker-fast.yml)."
             echo "  --arch=arm64 Construit les images pour arm64 (Raspberry Pi 4) sur cet hote,"
             echo "               par docker buildx --platform linux/arm64 sous qemu-user-static."
             echo "               Images taguees :arm64 (osmocom-nitb:arm64...). LENT au premier"
@@ -586,6 +591,15 @@ debs_from_image() {
     fi
     rm -rf "$DIR/.deb-cache/out"
 }
+
+# [2026-12-04] --prepare-only: the context is ready (.deb-cache/ with the host cache and, with
+# --fast, the release packages and the frozen OBS ones; .cache/freecalypso) - the caller builds.
+# .github/workflows/docker-fast.yml pushes straight to the registry with buildx (--push), which
+# the bake --load below cannot do without exporting the image into the local store first.
+if [[ "$PREPARE_ONLY" -eq 1 ]]; then
+    echo -e "${GREEN}[OK] --prepare-only : contexte pret ($(find "$DIR/.deb-cache" -name '*.deb' | wc -l) .deb dans .deb-cache/, OSMO_FAST=${OSMO_FAST}) ; pas de docker build${NC}"
+    exit 0
+fi
 
 # 7. Docker build
 # ── BuildKit bake (default): every requested image in ONE session ──────────

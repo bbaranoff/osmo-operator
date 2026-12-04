@@ -41,8 +41,24 @@ fi
 # No `| grep` here: under set -euo pipefail a grep with no match (the normal
 # case: no duplicate) would return 1 and abort the build.
 echo "/usr/local/lib" > "$ROOTFS/etc/ld.so.conf.d/00-osmocom-local.conf"
-find "$ROOTFS/usr/lib" "$ROOTFS/lib" -maxdepth 4 -name 'libosmo*.so*' -delete 2>/dev/null || true
+# [2026-12-04] ONLY THE DUPLICATES: a system libosmo*.so* goes when /usr/local/lib holds the same
+# file name (same soname: the local one is loaded anyway). Until then every system libosmo*.so*
+# went, also those /usr/local/lib does NOT replace - and the packaged daemons of /usr/bin (the
+# systemd units start those) lost the sonames only the packages carry: osmo-hlr, osmo-bsc,
+# osmo-mgw, osmo-bts-trx, osmo-pcu died at once on « libosmoabis.so.17: cannot open shared object
+# file » (local: .so.15), osmo-msc and osmo-sgsn on libosmo-ranap.so.7 / libosmo-mgcp-client.so.16.
+find "$ROOTFS/usr/lib" "$ROOTFS/lib" -maxdepth 4 -name 'libosmo*.so*' 2>/dev/null | while read -r _f; do
+    if [ -e "$ROOTFS/usr/local/lib/${_f##*/}" ]; then rm -f "$_f"; fi
+done || true
 chroot "$ROOTFS" ldconfig 2>/dev/null || true
+# the proof: no daemon of the image is left without one of its libraries (said loudly, here,
+# rather than found at the first start.sh as a unit that restarts for ever)
+_orph="$(chroot "$ROOTFS" bash -c 'for b in /usr/bin/osmo-* /usr/local/bin/osmo-*; do [ -f "$b" ] && [ -x "$b" ] || continue
+    ldd "$b" 2>/dev/null | awk -v b="$b" "/not found/ {print b \": \" \$1}"; done' 2>/dev/null || true)"
+if [ -n "$_orph" ]; then
+    echo -e "  ${RED}✗ binaires sans leur bibliotheque :${NC}"; printf '%s\n' "$_orph" | sed 's/^/      /'
+fi
+unset _orph _f
 echo -e "  ${GREEN}✓${NC} /usr/local/lib prioritaire + ldconfig"
 
 # ── Configuration systeme ──────────────────────────────────────────────────
