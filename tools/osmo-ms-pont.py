@@ -3103,10 +3103,12 @@ class Fenetre(Gtk.Window):
         self.mo_journal.append("osmocon", "osmocon (le firmware)")
         self.mo_journal.append("l23", "couche 2/3 (mobile.log)")
         self.mo_journal.set_active_id("osmocon")
-        self.mo_journal.set_tooltip_text("le journal montre a droite du telephone : osmocon (la console du firmware ; pour Magnetite "
-                                         "ses traces rvinterf) ou la couche 2/3 de l instance (mobile.log : mobile, ccch_scan, "
-                                         "bcch_scan, cell_log). Le telephone reste affiche dans les deux cas")
-        self.mo_journal.connect("changed", lambda *_: self._mo_journal_choisi())
+        self.mo_journal.set_tooltip_text("le journal montre a droite du telephone : osmocon (la console du firmware), la couche 2/3 de "
+                                         "l instance (mobile.log : mobile, ccch_scan, bcch_scan, cell_log ; pour Magnetite ses traces "
+                                         "rvinterf), et quand l instance les a : QEMU (l ARM emule et ses peripheriques) et DSP "
+                                         "(c54x_exe). Le telephone reste affiche dans tous les cas")
+        self._mo_journal_vu = [("osmocon", "osmocon (le firmware)"), ("l23", "couche 2/3 (mobile.log)")]
+        self._mo_journal_h = self.mo_journal.connect("changed", lambda *_: self._mo_journal_choisi())
         l.pack_start(self.mo_journal, False, False, 0)
 
         deux = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
@@ -3321,12 +3323,54 @@ class Fenetre(Gtk.Window):
         q = self.mo_qui.get_active_id()
         if not q:
             return
-        l23 = (self.mo_journal.get_active_id() or "osmocon") == "l23"
         self.mo_log_console = False
         self.mo_log_absent = None
         m = ("seul", "magnetite", "") if q == "mg" else self._mo_marque(q)   # what its launcher loaded there
         d = "/dev/shm/magnetite" if q == "mg" else "/tmp/c54x-pont%s" % ("" if q == "1" else q)
         mg = bool(m and m[1] == "magnetite")
+        # [2026-12-04] THE LIST FOLLOWS THE PHONE SHOWN: QEMU and DSP are offered when the instance
+        # has these logs (a Calypso chain; not faketrx / virtphy). For a Magnetite of an instance
+        # the firmware entry IS QEMU's log, so it is not listed twice.
+        mg_inst = mg and q != "mg"
+        choix = [("osmocon", "firmware (journal de QEMU)" if mg_inst else "osmocon (le firmware)"),
+                 ("l23", "couche 2/3 (traces rvinterf)" if mg else "couche 2/3 (mobile.log)")]
+        if not mg_inst and os.path.exists(d + "/qemu.log"):
+            choix.append(("qemu", "QEMU (l ARM emule)"))
+        if os.path.exists(d + "/dsp.log"):
+            choix.append(("dsp", "DSP (c54x_exe)"))
+        # the bridge is the one of the bench (it serves instance 1, and the others through the
+        # air); the air writes its own air.log (relay between Calypsos) or speaks in the log of
+        # the bridge that launched it (lines « air : », shown alone)
+        pont = next((c for c in (d + "/pont.log", "/dev/shm/pont.log") if os.path.exists(c)), None) if q != "mg" else None
+        air = d + "/air.log" if os.path.exists(d + "/air.log") else None
+        if pont:
+            choix.append(("pont", "pont (BTS <-> telephones)"))
+        if air or pont:
+            choix.append(("air", "air (les autres instances)"))
+        if choix != self._mo_journal_vu:
+            self._mo_journal_vu = choix
+            avant = self.mo_journal.get_active_id()
+            self.mo_journal.handler_block(self._mo_journal_h)
+            self.mo_journal.remove_all()
+            for i, t in choix:
+                self.mo_journal.append(i, t)
+            self.mo_journal.set_active_id(avant if avant in [i for i, _t in choix] else "osmocon")
+            self.mo_journal.handler_unblock(self._mo_journal_h)
+        j = self.mo_journal.get_active_id() or "osmocon"
+        self.mo_log_filtre = None
+        if j in ("pont", "air"):
+            self.mo_log_chemin = pont if j == "pont" or not air else air
+            if j == "air" and not air:
+                self.mo_log_filtre = "air"
+            self.mo_log_titre.set_text("%s : %s" % (
+                "pont" if j == "pont" else "air" if air else "air (ses lignes dans le journal du pont)", self.mo_log_chemin))
+            return
+        if j in ("qemu", "dsp"):
+            self.mo_log_chemin = "%s/%s.log" % (d, j)
+            self.mo_log_titre.set_text("%s : %s" % ("QEMU (ARM, peripheriques)" if j == "qemu" else "DSP C54x (c54x_exe)",
+                                                    self.mo_log_chemin))
+            return
+        l23 = j == "l23"
         if l23:
             self.mo_log_chemin = d + "/mobile.log"
             prog = "aucune" if q == "mg" else self._l23_prog(int(q))[0]
@@ -3375,12 +3419,15 @@ class Fenetre(Gtk.Window):
                 return
             self.mo_log_vu = (st.st_size, st.st_mtime_ns)
             console = getattr(self, "mo_log_console", False)    # a lone firmware: its serial console as text
-            debut = max(0, st.st_size - (160000 if console else 24000))
+            filtre = getattr(self, "mo_log_filtre", None)       # only the lines starting with this word
+            debut = max(0, st.st_size - (160000 if console else 600000 if filtre else 24000))
             with open(ch, "rb") as f:
                 f.seek(debut)
                 txt = f.read().decode("utf-8", "replace")
             if console:
                 txt = self._fw_console(txt.split("\n", 1)[-1] if debut else txt)
+            if filtre:
+                txt = "\n".join([l for l in txt.split("\n") if l.startswith(filtre)][-400:]) + "\n"
         except OSError as e:
             if self.mo_log_vu != "x":
                 self.mo_log_vu = "x"
