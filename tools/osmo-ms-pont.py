@@ -1948,6 +1948,21 @@ class Fenetre(Gtk.Window):
         self.c_a5.connect("changed", lambda c: c.get_active() >= 0 and self.lancer(
             [], brut=["bash", A5_SH] + self.c_a5_valeurs[c.get_active()].split()))
         haut.pack_start(self.c_a5, False, False, 0)
+        # [2026-12-04] THE VOCODER OF THE BENCH, CHOSEN BEFORE THE START. tools/osmo-banc-args.sh keeps
+        # it in OSMO_BANC_ARGS (/etc/default/osmo-banc, read by osmo-banc.service): nothing for the
+        # DSP ROM, --gapk for the host (osmo-gapk in the osmocom mobile; with --ms-magnetite the
+        # bridge codes the voice, pont/voix_hote.py). Taken at the NEXT start of the bench.
+        self.c_voc = Gtk.ComboBoxText()
+        self.c_voc.append("rom", "Vocodeur ROM")
+        self.c_voc.append("gapk", "Vocodeur gapk")
+        self.c_voc.set_tooltip_text("qui code la voix du banc : la ROM du DSP emule (defaut) ou gapk sur l hote (start.sh --gapk : "
+                                    "le DSP ne fait que le canal ; c est ce qu il faut pour la voix d un Magnetite). Garde dans "
+                                    "/etc/default/osmo-banc, pris au PROCHAIN « Demarrage complet »")
+        voc = dict(x.split("=", 1) for x in _cmd(["bash", BANC_ARGS, "lire"], timeout=5).split() if "=" in x).get("voc", "rom")
+        self.c_voc.set_active_id(voc if voc in ("rom", "gapk") else "rom")
+        self.c_voc.connect("changed", lambda c: c.get_active_id() and self.lancer(
+            [], brut=["bash", BANC_ARGS, "vocodeur", c.get_active_id()]))
+        haut.pack_start(self.c_voc, False, False, 0)
         haut.pack_start(self.b_stop, False, False, 0)
         haut.pack_start(self.b_chaine, False, False, 0)
         haut.pack_start(self.b_stop_chaine, False, False, 0)
