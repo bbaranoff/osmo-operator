@@ -49,6 +49,11 @@ services:
         OSMO_DEB_REFRESH: ${OSMO_DEB_REFRESH:-0}
         OSMO_UBUNTU_MIRROR: ${OSMO_UBUNTU_MIRROR:-}
         OSMO_FAST: ${OSMO_FAST:-0}   # build.sh --fast
+        # heads of the trees the image follows (packaging/osmo-refs.sh, exported by build.sh)
+        QOSMO_REF: ${QOSMO_REF:-}
+        C54X_REF: ${C54X_REF:-}
+        GRGSM_EXE_REF: ${GRGSM_EXE_REF:-}
+        FIRMWARE_REF: ${FIRMWARE_REF:-}
         # components (tools/features.conf ; build.sh --without=... sets them all)
         OSMO_WITH_GRGSM_EXE: ${OSMO_WITH_GRGSM_EXE:-1}
         OSMO_WITH_GNURADIO: ${OSMO_WITH_GNURADIO:-1}

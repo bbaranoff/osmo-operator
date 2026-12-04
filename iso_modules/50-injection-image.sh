@@ -25,11 +25,22 @@ ISO_DEB_HOST_CACHE="${OSMO_DEB_CACHE:-/var/cache/osmo-debs}"
 _iso_debs="$WORK/debs-build"; mkdir -p "$_iso_debs"
 # Suite AND architecture: the host cache holds the packages of both
 # architectures side by side (..._amd64.deb, ..._arm64.deb).
-cp -f "$ISO_DEB_HOST_CACHE"/osmo-build-*"~${ISO_SUITE}_${ISO_ARCH}.deb" "$_iso_debs/" 2>/dev/null || true
+# [2026-12-04] THE PACKAGES OF THE IMAGE FIRST, the host cache only when the image carries
+# none. It was the other way round: with a pulled image (--skip-build) and a host cache left
+# by an older build, the ISO got the cache's qosmo and c54x_exe - another commit than the image
+# it is made from. The image is what was built and checked; its own cache is its packages
+# (one version each: the Dockerfile's assembly removes the others).
+docker cp "$CID:/var/cache/osmo-debs/." "$_iso_debs/" 2>/dev/null || true
+rm -rf "$_iso_debs/fast" "$_iso_debs/.voulu"
+find "$_iso_debs" -name '*.deb' ! -name "*~${ISO_SUITE}_${ISO_ARCH}.deb" -delete 2>/dev/null || true
 if ! ls "$_iso_debs"/*.deb >/dev/null 2>&1; then
-    docker cp "$CID:/var/cache/osmo-debs/." "$_iso_debs/" 2>/dev/null || true
-    find "$_iso_debs" -name '*.deb' ! -name "*~${ISO_SUITE}_${ISO_ARCH}.deb" -delete 2>/dev/null || true
+    cp -f "$ISO_DEB_HOST_CACHE"/osmo-build-*"~${ISO_SUITE}_${ISO_ARCH}.deb" "$_iso_debs/" 2>/dev/null || true
 fi
+# what the ISO carries of the trees that follow a branch, by commit (osmo-deb gitver)
+for _v in "$_iso_debs"/osmo-build-qosmo_* "$_iso_debs"/osmo-build-c54x-exe_* "$_iso_debs"/osmo-build-grgsm-exe_* \
+          "$_iso_debs"/osmo-build-calypso-firmware_*; do
+    [ -e "$_v" ] && echo -e "  ${CYAN}$(basename "$_v" | sed 's/^osmo-build-//; s/~.*//; s/_/ /')${NC}"
+done
 # --fast (OSMO_BUILD_FAST=1): the Osmocom stack comes from the OBS packages,
 # installed in the chroot (80-chroot.d/30-paquets.sh), as in the --fast image
 # and osmo-minioperator. Source-built stack packages left in the host cache by

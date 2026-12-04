@@ -400,6 +400,18 @@ else
 fi
 export OSMO_DEB_REFRESH
 
+# [2026-12-04] THE HEADS OF THE TREES THE IMAGE FOLLOWS (qosmo, c54x_exe, grgsm_exe, firmware):
+# read once here (packaging/osmo-refs.sh), exported, and given to the Dockerfile as build
+# arguments by the three engines (bake, compose, docker). The packages carry the commit in
+# their version (osmo-deb gitver): a package of another commit left in the cache is not taken,
+# and the layer is rebuilt even when docker has it. A head given in the environment
+# (QOSMO_REF=...) is kept: a build pinned on a commit.
+while IFS='=' read -r _k _v; do
+    [ -n "$_k" ] && export "$_k=$_v"
+done < <(bash "$DIR/packaging/osmo-refs.sh")
+OSMO_REF_BUILD_ARGS=("QOSMO_REF=${QOSMO_REF:-}" "C54X_REF=${C54X_REF:-}" "GRGSM_EXE_REF=${GRGSM_EXE_REF:-}" "FIRMWARE_REF=${FIRMWARE_REF:-}")
+echo "[*] tetes suivies : qosmo ${QOSMO_REF:-?} · c54x_exe ${C54X_REF:-?} · grgsm_exe ${GRGSM_EXE_REF:-?} · firmware ${FIRMWARE_REF:-?}"
+
 # ══════════════════════════════════════════════════════════════════════════════
 # 6a. --fast: our prebuilt .debs, from the osmo-operator release
 # ══════════════════════════════════════════════════════════════════════════════
@@ -493,6 +505,22 @@ if [[ "$FAST" -eq 1 ]]; then
         cp -f "$_dst" "$DIR/.deb-cache/$_f"
     done
     echo -e "${GREEN}[OK] --fast : ${_nfast}/${#_fast_list[@]} paquets prets (${OSMO_DEB_CACHE})${NC}"
+    # [2026-12-04] IS THE RELEASE THE HEAD ? Its packages carry their commit; a tree that moved
+    # since the release was published is not in it: the Dockerfile then COMPILES that tree (and
+    # c54x_exe / grgsm_exe with qosmo) - the image is up to date, the build is no longer fast.
+    # Said here, with what to run to get the fast path back.
+    _perime=""
+    for _p in "qosmo|${QOSMO_REF:-}" "c54x-exe-norom|${C54X_REF:-}" "grgsm-exe|${GRGSM_EXE_REF:-}" "calypso-firmware|${FIRMWARE_REF:-}"; do
+        _n="${_p%%|*}"; _r="${_p##*|}"; [ -n "$_r" ] || continue
+        printf '%s\n' "${_fast_list[@]}" | grep -Eq "(^|[/-])${_n}_0\.git\.${_r}([.~]|$)" || _perime="$_perime ${_n%-norom}@${_r}"
+    done
+    if [ -n "$_perime" ]; then
+        echo -e "${YELLOW}[WARN] --fast : la release ${FAST_TAG} n a pas la tete de :${_perime}${NC}"
+        echo -e "${YELLOW}       ces arbres seront COMPILES ici (image a jour, build plus long). Pour retrouver le chemin${NC}"
+        echo -e "${YELLOW}       rapide : gh workflow run publish-fast-debs.yml -f source=build   puis git pull.${NC}"
+    else
+        echo -e "${GREEN}[OK] --fast : la release ${FAST_TAG} porte la tete de qosmo, c54x_exe, grgsm_exe et du firmware${NC}"
+    fi
     if [ -n "$FAST_OBS_SUMS" ] && [ "${OSMO_FAST_OBS:-}" != live ]; then
         echo "[*] --fast : pile Osmocom OBS figee (release ${FAST_TAG}, obs-SHA256SUMS)..."
         _obs="$OSMO_DEB_CACHE/fast/obs-${FAST_TAG}"; mkdir -p "$_obs" "$DIR/.deb-cache/fast/obs"
@@ -586,7 +614,9 @@ debs_from_image() {
     docker rm "$cid" >/dev/null 2>&1 || true
     n=$(find "$DIR/.deb-cache/out" -maxdepth 1 -name 'osmo-build-*.deb' | wc -l)
     if [ "$n" -gt 0 ]; then
-        cp -f "$DIR/.deb-cache/out"/osmo-build-*.deb "$OSMO_DEB_CACHE/"
+        # one version per package in the host cache too: the package the image carries
+        # replaces the other versions of the same name (another commit, the former 0.git)
+        bash "$DIR/packaging/osmo-deb-rentrer.sh" "$DIR/.deb-cache/out" "$OSMO_DEB_CACHE"
         echo -e "${GREEN}[OK] cache .deb : ${n} paquets dans ${OSMO_DEB_CACHE} ($(du -sh "$OSMO_DEB_CACHE" | cut -f1))${NC}"
     fi
     rm -rf "$DIR/.deb-cache/out"
@@ -644,7 +674,7 @@ fi
 # ── compose / docker build: one image after the other ─────────────────────
 echo "--- Lancement du build de l'image ${IMG_NITB} ---"
 if compose_build nitb "$IMG_NITB" Dockerfile "OSMO_DEB_REFRESH=$OSMO_DEB_REFRESH" "OSMO_UBUNTU_MIRROR=$OSMO_UBUNTU_MIRROR" "OSMO_FAST=$OSMO_FAST" \
-       "${OSMO_FEAT_BUILD_ARGS[@]}"; then
+       "${OSMO_REF_BUILD_ARGS[@]}" "${OSMO_FEAT_BUILD_ARGS[@]}"; then
     echo -e "${GREEN}[OK] Image ${IMG_NITB} construite avec succes.${NC}"
     debs_from_image "$IMG_NITB"
 else

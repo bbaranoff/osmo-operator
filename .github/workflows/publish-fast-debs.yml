@@ -68,6 +68,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # Les tetes de qosmo, c54x_exe, grgsm_exe et du firmware, lues UNE fois :
+      # le build les compile, la verification d avant publication les exige.
+      - name: Tetes des depots suivis
+        run: |
+          bash packaging/osmo-refs.sh --strict | tee -a "$GITHUB_ENV"
+
       - name: Faire de la place
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/local/share/boost
@@ -123,7 +129,8 @@ jobs:
         run: |
           sudo mkdir -p "$OSMO_DEB_CACHE"
           sudo find "$OSMO_DEB_CACHE" -name '*.deb' -delete
-          sudo env OSMO_DEB_CACHE="$OSMO_DEB_CACHE" ./build.sh
+          sudo env OSMO_DEB_CACHE="$OSMO_DEB_CACHE" QOSMO_REF="$QOSMO_REF" C54X_REF="$C54X_REF" \
+                   GRGSM_EXE_REF="$GRGSM_EXE_REF" FIRMWARE_REF="$FIRMWARE_REF" ./build.sh
           ls -lh "$OSMO_DEB_CACHE"
 
       # TOUT ce que build.sh --fast ne compile pas : nos .deb du cache de
@@ -144,22 +151,50 @@ jobs:
               case " $PILE grgsm-venv c54x-exe pmos-kernel " in *" $n "*) continue ;; esac
               cp "$f" "$OUT/"
           done
-          for p in qosmo_0.git grgsm-exe_0.git calypso-firmware_0.git; do
-              [ -s "$OUT/osmo-build-${p}~noble_amd64.deb" ] || { echo "::error::paquet absent du cache : osmo-build-${p}~noble_amd64.deb"; ls "$OSMO_DEB_CACHE"; exit 1; }
-          done
+          # [2026-12-04] LES PAQUETS PUBLIES SONT CEUX DE LA TETE DES DEPOTS, OU RIEN.
+          # Leur version porte le commit (osmo-deb gitver : 0.git.<commit>, et
+          # .q<commit de qosmo> pour c54x_exe et grgsm_exe, compiles contre lui).
+          # packaging/osmo-refs.sh relit les tetes maintenant : un paquet d un
+          # autre commit (image tiree de GHCR, cache ancien) arrete la
+          # publication - c est ainsi qu un c54x_exe du 23 novembre avait ete
+          # publie le 3 decembre.
+          # (les tetes lues au debut du job, etape « Tetes des depots suivis »)
+          echo "tetes : qosmo $QOSMO_REF · c54x_exe $C54X_REF · grgsm_exe $GRGSM_EXE_REF · firmware $FIRMWARE_REF"
+          un() {  # un "nom" "version attendue (motif)" -> le paquet du cache, un seul
+              local f=( "$OSMO_DEB_CACHE"/osmo-build-"$1"_$2~noble_amd64.deb )
+              if [ "${#f[@]}" -ne 1 ] || [ ! -s "${f[0]}" ]; then
+                  echo "::error::$1 : pas de paquet a la tete du depot (attendu : osmo-build-$1_$2~noble_amd64.deb)" >&2
+                  ls "$OSMO_DEB_CACHE" | grep -- "-$1_" >&2 || true
+                  return 1
+              fi
+              echo "${f[0]}"
+          }
+          un qosmo            "0.git.$QOSMO_REF" >/dev/null
+          un grgsm-exe        "0.git.$GRGSM_EXE_REF.q$QOSMO_REF" >/dev/null
+          un calypso-firmware "0.git.$FIRMWARE_REF" >/dev/null
           # gnuradio, gr-osmosdr, gr-gsm : le venv du banc, en trois paquets
           venv="$OSMO_DEB_CACHE/osmo-build-grgsm-venv_1.git~noble_amd64.deb"
           [ -s "$venv" ] || { echo "::error::paquet absent du cache : $venv"; ls "$OSMO_DEB_CACHE"; exit 1; }
           sudo bash packaging/split-grgsm-venv.sh "$venv" "$OUT"
           sudo chown -R "$(id -u)" "$OUT"
           # c54x-exe : le meme arbre, sans un octet de la ROM masquee TI
-          src="$OSMO_DEB_CACHE/osmo-build-c54x-exe_0.git~noble_amd64.deb"
-          [ -s "$src" ] || { echo "::error::paquet absent du cache : $src"; ls "$OSMO_DEB_CACHE"; exit 1; }
+          src="$(un c54x-exe "0.git.$C54X_REF.q$QOSMO_REF")"
+          vc54="$(basename "$src")"; vc54="${vc54#osmo-build-c54x-exe_}"; vc54="${vc54%~noble_amd64.deb}"
           T="$RUNNER_TEMP/norom"; rm -rf "$T"; sudo dpkg-deb -R "$src" "$T"
           sudo find "$T" -depth \( -name 'calypso_dsp*' -o -name 'dsp-rom-*-dump*' \) -not -path "$T/DEBIAN/*" -print -exec rm -rf {} +
           sudo sed -i 's/^Package: .*/Package: c54x-exe-norom/' "$T/DEBIAN/control"
           sudo rm -f "$T/DEBIAN/md5sums"
-          sudo dpkg-deb --root-owner-group -b "$T" "$OUT/fast/c54x-exe-norom_0.git~noble_amd64.deb" >/dev/null
+          # make ET make isa_test : les deux binaires sont dans le paquet, ou rien
+          for b in c54x_exe isa_test; do
+              [ -x "$T/opt/GSM/c54x_exe/$b" ] || { echo "::error::c54x-exe : binaire $b absent du paquet (make / make isa_test)"; exit 1; }
+          done
+          sudo dpkg-deb --root-owner-group -b "$T" "$OUT/fast/c54x-exe-norom_${vc54}~noble_amd64.deb" >/dev/null
+          {
+            echo "### Paquets a la tete des depots"
+            echo "| arbre | commit |"; echo "|---|---|"
+            echo "| qosmo | \`$QOSMO_REF\` |"; echo "| c54x_exe (+ isa_test) | \`$C54X_REF\` contre qosmo \`$QOSMO_REF\` |"
+            echo "| grgsm_exe | \`$GRGSM_EXE_REF\` contre qosmo \`$QOSMO_REF\` |"; echo "| firmware | \`$FIRMWARE_REF\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
           # le meme refus que « make release » : ni ROM, ni .deb imbrique
           for d in "$OUT"/*.deb "$OUT"/fast/*.deb; do
               # la ROM = calypso_dsp*.bin / .txt et les dumps ; pas les sources

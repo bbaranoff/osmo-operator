@@ -27,6 +27,12 @@
 variable "OSMO_DEB_REFRESH"   { default = "0" }   # 1 = recompile every .deb (build.sh --no-cache)
 variable "OSMO_UBUNTU_MIRROR" { default = "" }    # chosen by packaging/apt-mirror.sh
 variable "OSMO_FAST"          { default = "0" }   # build.sh --fast (amd64 only)
+# Heads of the trees the image follows (packaging/osmo-refs.sh, exported by build.sh): the
+# commit goes into the version of their packages, and renews their layer when they move.
+variable "QOSMO_REF"          { default = "" }
+variable "C54X_REF"           { default = "" }
+variable "GRGSM_EXE_REF"      { default = "" }
+variable "FIRMWARE_REF"       { default = "" }
 # Optional components of the Dockerfile (1 = built, 0 = left out):
 # tools/features.conf, make menuconfig, build.sh --without=... GNURADIO and
 # NODE are libs: build.sh sets them from GRGSM_EXE / EGPRS_WEB.
@@ -82,6 +88,10 @@ target "nitb" {
     OSMO_DEB_REFRESH   = OSMO_DEB_REFRESH
     OSMO_UBUNTU_MIRROR = OSMO_UBUNTU_MIRROR
     OSMO_FAST          = OSMO_FAST
+    QOSMO_REF          = QOSMO_REF
+    C54X_REF           = C54X_REF
+    GRGSM_EXE_REF      = GRGSM_EXE_REF
+    FIRMWARE_REF       = FIRMWARE_REF
     OSMO_WITH_GRGSM_EXE   = OSMO_WITH_GRGSM_EXE
     # libs follow the component that needs them
     OSMO_WITH_GNURADIO    = OSMO_WITH_GRGSM_EXE == "1" ? OSMO_WITH_GNURADIO : "0"

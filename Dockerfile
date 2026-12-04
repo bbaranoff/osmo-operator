@@ -650,7 +650,8 @@ COPY patches/osmocom-bb-mobile-lora-ptt.patch /tmp/osmocom-bb-mobile-lora-ptt.pa
 # libosmo-trx, so a clone of HEAD no longer produces src/host/trxcon/src/trxcon.
 # eac4eed1 is the bench tree the three patches are made against.
 ARG OSMOCOM_BB_REF=eac4eed1
-RUN if ! osmo-deb install osmocom-bb 0.git; then \
+# The package carries the pin (0.git.<ref>): moving OSMOCOM_BB_REF drops a cached osmocom-bb.
+RUN if ! osmo-deb install osmocom-bb "0.git.${OSMOCOM_BB_REF}"; then \
       cd ${ROOT} && \
       git clone https://gitea.osmocom.org/phone-side/osmocom-bb && \
       git -C ${ROOT}/osmocom-bb checkout -q ${OSMOCOM_BB_REF} && \
@@ -663,7 +664,7 @@ RUN if ! osmo-deb install osmocom-bb 0.git; then \
       # trxcon, virtphy, ccch_scan). The firmware is needed for PHY_MODE=qemu,
       # where QEMU emulates a Calypso and runs layer1.
       make nofirmware && \
-      osmo-deb snapshot osmocom-bb 0.git ${ROOT}/osmocom-bb; \
+      osmo-deb snapshot osmocom-bb "0.git.${OSMOCOM_BB_REF}" ${ROOT}/osmocom-bb; \
     fi
 
 # ── Firmware Calypso prebuild (layer1.highram.*) ─────────────────────────────
@@ -673,10 +674,16 @@ RUN if ! osmo-deb install osmocom-bb 0.git; then \
 # osmocom-bb tree above. GIT_TERMINAL_PROMPT=0 makes a login-prompting clone
 # fail fast with no terminal; --depth 1 fetches only the prebuilt binaries, not
 # the history.
-RUN if ! osmo-deb install calypso-firmware 0.git; then \
+# [2026-12-04] THE COMMIT IS IN THE VERSION (osmo-deb gitver): 0.git.<head of the repository>.
+# A cached package of another commit is not installed, the tree is cloned again. FIRMWARE_REF
+# (packaging/osmo-refs.sh, given by build.sh and the workflows) is that head: as a build
+# argument it also renews this layer when the repository moves; empty, osmo-deb reads the head.
+ARG FIRMWARE_REF=
+RUN v="$(osmo-deb gitver https://github.com/bbaranoff/firmware "$FIRMWARE_REF")"; \
+    if ! osmo-deb install calypso-firmware "$v"; then \
       GIT_TERMINAL_PROMPT=0 git clone --depth 1 \
         https://github.com/bbaranoff/firmware /opt/GSM/firmware \
-      && osmo-deb snapshot calypso-firmware 0.git /opt/GSM/firmware; \
+      && osmo-deb snapshot calypso-firmware "$v" /opt/GSM/firmware; \
     fi
 # The single firmware copy lives in /opt/GSM/firmware: that is what both QEMU
 # (-kernel .elf) and osmocon (romload .bin) are given (qemu paths.env knows only
@@ -783,9 +790,14 @@ ARG OSMO_DEB_REFRESH=0
 # The WHOLE qosmo tree is snapshotted, build/ included: QEMU_BIN points at
 # $OQC_ROOT/build/qemu-system-arm, and QEMU reads build/qemu-bundle to relocate
 # itself (see Dockerfile.lite).
-RUN if ! osmo-deb install qosmo 0.git; then \
+# [2026-12-04] qosmo 0.git.<commit> (osmo-deb gitver, see the firmware above): the head of the
+# repository, QOSMO_REF when build.sh or a workflow gives it. The clone is put ON that commit.
+ARG QOSMO_REF=
+RUN v="$(osmo-deb gitver https://github.com/bbaranoff/qosmO "$QOSMO_REF")"; \
+    if ! osmo-deb install qosmo "$v"; then \
       git clone https://github.com/bbaranoff/qosmO /opt/GSM/qosmo \
       && cd /opt/GSM/qosmo \
+      && osmo-deb checkout "$v" \
       && python3 -m venv /root/.venv-qemu \
       && . /root/.venv-qemu/bin/activate \
       && pip install --no-cache-dir tomli \
@@ -796,7 +808,7 @@ RUN if ! osmo-deb install qosmo 0.git; then \
       && make install \
       && cp /opt/GSM/qemu-install/bin/qemu-system-arm /usr/local/bin/qemu-system-arm \
       && cp /opt/GSM/qemu-install/bin/qosmo /usr/local/bin/qosmo \
-      && osmo-deb snapshot qosmo 0.git /opt/GSM/qosmo /opt/GSM/qemu-install \
+      && osmo-deb snapshot qosmo "$v" /opt/GSM/qosmo /opt/GSM/qemu-install \
              /root/.venv-qemu /usr/local/bin/qemu-system-arm /usr/local/bin/qosmo; \
     fi
 
@@ -832,9 +844,19 @@ RUN ldconfig
 # release into .deb-cache/fast/, never installed by the final glob): the
 # prebuilt tree, then the ROM the usual way, the whole cached as c54x-exe 0.git
 # like a compiled one. The TI mask ROM is never published.
+# [2026-12-04] c54x_exe IS REBUILT RIGHT AFTER qosmo. It compiles qosmo's own sources (QOSMO=,
+# the calypso_*.c of the ARM side): a c54x_exe kept from a cache next to a qosmo just rebuilt
+# is another program than its sources say. Its version carries BOTH commits -
+# 0.git.<c54x_exe>.q<qosmo of this image> - so it is recompiled when either moves, here, in the
+# stage that follows qemu. `make isa_test` goes with it: the ISA conformance binary
+# (./isa_test tools/isa_tests.txt, harvard.sh) is built from the same core, in the same package.
+# The --fast package (c54x-exe-norom_<same version>) is taken only when it is that very pair.
+ARG C54X_REF=
 RUN --mount=type=bind,source=.cache/freecalypso,target=/opt/GSM/.cache/freecalypso,rw \
-    norom=/var/cache/osmo-debs/fast/c54x-exe-norom_0.git~noble_amd64.deb; \
-    if osmo-deb install c54x-exe 0.git; then :; \
+    q="$(git -c safe.directory='*' -C /opt/GSM/qosmo rev-parse --short=7 HEAD 2>/dev/null || true)"; \
+    v="$(osmo-deb gitver https://github.com/bbaranoff/c54x_exe "$C54X_REF" ${q:+q$q})"; \
+    norom="/var/cache/osmo-debs/fast/c54x-exe-norom_${v}~noble_amd64.deb"; \
+    if osmo-deb install c54x-exe "$v"; then :; \
     elif [ -s "$norom" ] && [ "${OSMO_DEB_REFRESH:-0}" != 1 ]; then \
       dpkg-deb -x "$norom" / \
       && cd /opt/GSM/c54x_exe \
@@ -850,33 +872,42 @@ RUN --mount=type=bind,source=.cache/freecalypso,target=/opt/GSM/.cache/freecalyp
       && FREECALYPSO_URL=file:///opt/GSM/.cache/freecalypso bash rom/fetch-rom.sh --dest /opt/GSM --dest /opt/GSM/c54x_exe/rom \
       && cp /opt/GSM/.cache/freecalypso/dsp-rom-3606-dump.txt /opt/GSM/calypso_dsp.txt \
       && cp /opt/GSM/calypso_dsp.txt rom/calypso_dsp.txt \
-      && osmo-deb snapshot c54x-exe 0.git /opt/GSM/c54x_exe \
+      && osmo-deb snapshot c54x-exe "$v" /opt/GSM/c54x_exe \
              /opt/GSM/calypso_dsp.PROM0.bin /opt/GSM/calypso_dsp.PROM1.bin /opt/GSM/calypso_dsp.PROM2.bin \
              /opt/GSM/calypso_dsp.PROM3.bin /opt/GSM/calypso_dsp.DROM.bin /opt/GSM/calypso_dsp.PDROM.bin \
              /opt/GSM/calypso_dsp.Registers.bin /opt/GSM/calypso_dsp.txt \
-      && osmo-deb install c54x-exe 0.git; \
+      && osmo-deb install c54x-exe "$v"; \
     else \
       git clone https://github.com/bbaranoff/c54x_exe /opt/GSM/c54x_exe \
       && cd /opt/GSM/c54x_exe \
+      && osmo-deb checkout "$v" \
       && make QOSMO=/opt/GSM/qosmo \
              CFLAGS="-O3 -g -Wall -Werror=format -Werror=format-extra-args -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare" \
+      && make isa_test QOSMO=/opt/GSM/qosmo \
+             CFLAGS="-O3 -g -Wall -Werror=format -Werror=format-extra-args -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare" \
+      && test -x c54x_exe && test -x isa_test \
       && freecalypso-fetch --cache /opt/GSM/.cache/freecalypso dsp-rom-3606-dump.txt \
       && FREECALYPSO_URL=file:///opt/GSM/.cache/freecalypso bash rom/fetch-rom.sh --dest /opt/GSM --dest /opt/GSM/c54x_exe/rom \
       && cp /opt/GSM/.cache/freecalypso/dsp-rom-3606-dump.txt /opt/GSM/calypso_dsp.txt \
       && cp /opt/GSM/calypso_dsp.txt rom/calypso_dsp.txt \
-      && osmo-deb snapshot c54x-exe 0.git /opt/GSM/c54x_exe \
+      && osmo-deb snapshot c54x-exe "$v" /opt/GSM/c54x_exe \
              /opt/GSM/calypso_dsp.PROM0.bin /opt/GSM/calypso_dsp.PROM1.bin /opt/GSM/calypso_dsp.PROM2.bin \
              /opt/GSM/calypso_dsp.PROM3.bin /opt/GSM/calypso_dsp.DROM.bin /opt/GSM/calypso_dsp.PDROM.bin \
              /opt/GSM/calypso_dsp.Registers.bin /opt/GSM/calypso_dsp.txt; \
     fi
 
 ARG OSMO_WITH_GRGSM_EXE=1
-RUN if [ "$OSMO_WITH_GRGSM_EXE" != 1 ]; then echo "grgsm_exe : composant desactive"; \
-    elif ! osmo-deb install grgsm-exe 0.git; then \
+# grgsm_exe, as c54x_exe: built against qosmo, so 0.git.<grgsm_exe>.q<qosmo>, rebuilt with it.
+ARG GRGSM_EXE_REF=
+RUN if [ "$OSMO_WITH_GRGSM_EXE" != 1 ]; then echo "grgsm_exe : composant desactive"; exit 0; fi; \
+    q="$(git -c safe.directory='*' -C /opt/GSM/qosmo rev-parse --short=7 HEAD 2>/dev/null || true)"; \
+    v="$(osmo-deb gitver https://github.com/bbaranoff/grgsm_exE "$GRGSM_EXE_REF" ${q:+q$q})"; \
+    if ! osmo-deb install grgsm-exe "$v"; then \
       git clone https://github.com/bbaranoff/grgsm_exE /opt/GSM/grgsm_exe \
       && cd /opt/GSM/grgsm_exe \
+      && osmo-deb checkout "$v" \
       && make QOSMO=/opt/GSM/qosmo \
-      && osmo-deb snapshot grgsm-exe 0.git /opt/GSM/grgsm_exe; \
+      && osmo-deb snapshot grgsm-exe "$v" /opt/GSM/grgsm_exe; \
     fi
 
 # ────────────────────────────────────────────────────────────────────────────
@@ -1142,8 +1173,21 @@ COPY --from=lte-sel    /var/cache/osmo-debs/ /var/cache/osmo-debs/
 # --fast: no patched package (OBS stack, stage base).
 ARG OSMO_FAST=0
 # A group left out: its packages (possibly in the host cache) are not installed.
+# [2026-12-04] ONE VERSION PER PACKAGE BEFORE THE dpkg -i BY GLOB. The four COPY above merge
+# the caches of the stages; a stage that never touched a package still carries the version the
+# build context held (a qosmo of another commit, the former 0.git). osmo-deb wrote the version
+# each stage installed or built in .voulu/<name>: every other version of that name goes.
 RUN set -eux; \
     cd /var/cache/osmo-debs; \
+    for w in .voulu/*; do \
+        if [ -f "$w" ]; then \
+            n="$(basename "$w")"; k="$(cat "$w")"; \
+            for f in osmo-build-"$n"_*.deb; do \
+                if [ -e "$f" ] && [ "$f" != "$k" ]; then echo "paquet perime retire : $f (voulu : $k)"; rm -f "$f"; fi; \
+            done; \
+        fi; \
+    done; \
+    rm -rf .voulu; \
     [ "$OSMO_WITH_GRGSM_EXE" = 1 ]   || rm -f osmo-build-grgsm-exe_*.deb; \
     [ "$OSMO_WITH_GNURADIO" = 1 ]    || rm -f osmo-build-grgsm-venv_*.deb osmo-build-gnuradio_*.deb \
                                               osmo-build-gr-osmosdr_*.deb osmo-build-gr-gsm_*.deb; \

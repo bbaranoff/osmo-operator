@@ -114,6 +114,14 @@ jobs:
           KEY=$(git ls-files -- Dockerfile packaging configs scripts services \
                                 helpers tools patches \
                 | sort | xargs sha256sum | sha256sum | cut -c1-16)
+          # [2026-12-04] LES TETES DE qosmo, c54x_exe, grgsm_exe ET DU FIRMWARE ENTRENT
+          # DANS L EMPREINTE (packaging/osmo-refs.sh). Elle ne dependait que des
+          # fichiers de ce depot : un commit dans qosmo ou c54x_exe ne la changeait
+          # pas, l image et le cache .deb d avant etaient repris tels quels. Les memes
+          # tetes sont exportees : elles sont les arguments de build du Dockerfile.
+          REFS="$(bash packaging/osmo-refs.sh)"
+          echo "$REFS" | tee -a "$GITHUB_ENV"
+          KEY=$( { echo "$KEY"; echo "$REFS"; } | sha256sum | cut -c1-16)
           REPO='${{ steps.img.outputs.repo }}'
           echo "key=$KEY"                                              >> "$GITHUB_OUTPUT"
           echo "image=${REGISTRY}/${REPO}/osmocom-nitb:base-${KEY}"    >> "$GITHUB_OUTPUT"
@@ -299,8 +307,14 @@ jobs:
           # --cache-to inline : les metadonnees de cache voyagent DANS le
           # manifeste pousse, ce qui rend le --cache-from du prochain run
           # possible sans second depot de cache a gerer.
+          # the heads of the trees the image follows, in THIS job (packaging/osmo-refs.sh keeps
+          # the ones already in the environment): they are build arguments below
+          while IFS='=' read -r k v; do [ -n "$k" ] && export "$k=$v"; done < <(bash packaging/osmo-refs.sh)
+          echo "tetes : qosmo ${QOSMO_REF:-?} · c54x_exe ${C54X_REF:-?} · grgsm_exe ${GRGSM_EXE_REF:-?} · firmware ${FIRMWARE_REF:-?}"
           docker buildx build \
             --target osmocom-nitb \
+            --build-arg "QOSMO_REF=${QOSMO_REF:-}" --build-arg "C54X_REF=${C54X_REF:-}" \
+            --build-arg "GRGSM_EXE_REF=${GRGSM_EXE_REF:-}" --build-arg "FIRMWARE_REF=${FIRMWARE_REF:-}" \
             --cache-from "type=registry,ref=$CACHE" \
             --cache-to   type=inline \
             "${TAGS[@]+"${TAGS[@]}"}" "${OUT[@]}" \
@@ -314,10 +328,12 @@ jobs:
           rm -rf /tmp/debs-out && mkdir -p /tmp/debs-out
           docker buildx build \
             --target debs \
+            --build-arg "QOSMO_REF=${QOSMO_REF:-}" --build-arg "C54X_REF=${C54X_REF:-}" \
+            --build-arg "GRGSM_EXE_REF=${GRGSM_EXE_REF:-}" --build-arg "FIRMWARE_REF=${FIRMWARE_REF:-}" \
             --cache-from "type=registry,ref=$CACHE" \
             --output "type=local,dest=/tmp/debs-out" \
             -f Dockerfile .
-          cp -f /tmp/debs-out/osmo-build-*.deb /var/cache/osmo-debs/ 2>/dev/null || true
+          bash packaging/osmo-deb-rentrer.sh /tmp/debs-out /var/cache/osmo-debs
           rm -rf /tmp/debs-out .deb-cache/*.deb
           echo "cache .deb en sortie : $(find /var/cache/osmo-debs -name 'osmo-build-*.deb' | wc -l) paquets, $(du -sh /var/cache/osmo-debs | cut -f1)"
           df -h / /mnt

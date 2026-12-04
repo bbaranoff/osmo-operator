@@ -38,10 +38,30 @@
 #
 #    osmo-deb list
 #
+#    osmo-deb gitver <url> [<commit>] [<suffix>...]
+#        The version of a tree that FOLLOWS A BRANCH: prints `0.git.<commit>`
+#        (7 hex digits), the commit given, else the head of <url> (git
+#        ls-remote). Each <suffix> is appended (`.q<commit of qosmo>`: a tree
+#        compiled AGAINST another one is rebuilt when that one moves).
+#        [2026-12-04] Before, these packages were all `0.git`: a package left
+#        in a cache (host, actions/cache, a pulled image) was reinstalled as
+#        it was whatever the repository had become - the c54x_exe of 23
+#        November published on 3 December. With the commit in the version, a
+#        cached package of another commit simply is not the one asked for:
+#        it is recompiled, on every build path. Without network and without
+#        <commit>, prints `0.git` (the former behaviour) and says so.
+#
+#    osmo-deb checkout <version>
+#        In the current git tree: checks out the commit a gitver version
+#        names, so that what is compiled is what the package says.
+#
 #  The <version> is the caller's choice: the upstream version when pinned
-#  (1.12.1), `0.git` when following a branch. The Ubuntu suite name (noble,
-#  jammy) is added automatically: a package compiled on jammy is never
+#  (1.12.1), `osmo-deb gitver` when following a branch. The Ubuntu suite name
+#  (noble, jammy) is added automatically: a package compiled on jammy is never
 #  installed on a noble rootfs.
+#  ONE VERSION PER PACKAGE IN THE CACHE: writing a package removes the other
+#  versions of the same name (same suite, same architecture) - the cache is
+#  installed by glob in several places, two versions there would be a draw.
 #
 #  Variables: OSMO_DEB_CACHE (default /var/cache/osmo-debs)
 #             OSMO_DEB_REFRESH=1  ignores the cache, rebuilds and replaces
@@ -59,12 +79,20 @@ MAINT="osmo-operator <bastienbaranoff@gmail.com>"
 log() { echo "[osmo-deb] $*" >&2; }
 die() { log "ERREUR : $*"; exit 1; }
 
-usage() { sed -n '2,45p' "$0" | sed 's/^#\{1,2\} \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,66p' "$0" | sed 's/^#\{1,2\} \{0,1\}//'; exit "${1:-0}"; }
 
 check_name() {
     [[ "$1" =~ ^[a-z0-9][a-z0-9.+-]*$ ]] || die "nom de paquet invalide : '$1' (minuscules, chiffres, . + -)"
     [[ "$2" =~ ^[0-9][A-Za-z0-9.+~-]*$ ]] || die "version invalide : '$2' (doit commencer par un chiffre)"
 }
+
+# THE VERSION WANTED, said to the assembly. Each stage of the Dockerfile starts from the same
+# copy of the cache: a stage that never touches a package keeps whatever version the cache
+# held, and the final stage merges every stage's cache before installing it by glob - the
+# stale version next to the right one, and dpkg takes the last of the two. So what a stage
+# installs or builds is written in <cache>/.voulu/<name> (the package's file name); the
+# assembly removes every other version of that name before its dpkg -i.
+voulu() { mkdir -p "$CACHE/.voulu" && basename "$2" > "$CACHE/.voulu/$1"; }
 
 deb_path() { printf '%s/%s%s_%s~%s_%s.deb' "$CACHE" "$PREFIX" "$1" "$2" "$SUITE" "$ARCH"; }
 
@@ -94,6 +122,13 @@ CTL
         dpkg-deb --build --root-owner-group -Zxz "$stage" "$deb.tmp" >/dev/null
     fi
     mv -f "$deb.tmp" "$deb"
+    # one version per package: the others (another commit, the former `0.git`) go
+    local vieux
+    for vieux in "$CACHE/$PREFIX${name}_"*"~${SUITE}_${ARCH}.deb"; do
+        [ -e "$vieux" ] && [ "$vieux" != "$deb" ] || continue
+        rm -f "$vieux"; log "$name : $(basename "$vieux") retire du cache (autre version)"
+    done
+    voulu "$name" "$deb"
     log "$name $ver -> $deb ($(du -h "$deb" | cut -f1))"
 }
 
@@ -105,9 +140,16 @@ cmd_install() {
         log "$1 $2 : cache ignore (OSMO_DEB_REFRESH=1) -> compilation"; return 1
     fi
     if [ ! -s "$deb" ]; then
-        log "$1 $2 : pas en cache ($(basename "$deb")) -> compilation"; return 1
+        local autre; autre="$(ls "$CACHE/$PREFIX$1_"*"~${SUITE}_${ARCH}.deb" 2>/dev/null | head -1 || true)"
+        if [ -n "$autre" ]; then
+            log "$1 $2 : le cache porte une AUTRE version ($(basename "$autre")) -> compilation"
+        else
+            log "$1 $2 : pas en cache ($(basename "$deb")) -> compilation"
+        fi
+        return 1
     fi
     log "$1 $2 : installe depuis le cache ($(basename "$deb"))"
+    voulu "$1" "$deb"
     dpkg -i --force-overwrite "$deb" >/dev/null
     ldconfig 2>/dev/null || true
     return 0
@@ -158,6 +200,35 @@ cmd_snapshot() {
     rm -rf "$stage"
 }
 
+# gitver <url> [<commit>] [<suffix>...] - see the header.
+cmd_gitver() {
+    [ $# -ge 1 ] || usage 2
+    local url="$1" ref="${2:-}" v s; shift; [ $# -gt 0 ] && shift
+    if [ -z "$ref" ]; then
+        ref="$(GIT_TERMINAL_PROMPT=0 timeout 60 git ls-remote "$url" HEAD 2>/dev/null | cut -c1-40 | head -1 || true)"
+    fi
+    if [[ "$ref" =~ ^[0-9a-f]{7,40}$ ]]; then
+        v="0.git.${ref:0:7}"
+    else
+        log "gitver $url : tete illisible (reseau ?) -> 0.git, le cache est pris tel quel"
+        v="0.git"
+    fi
+    for s in "$@"; do [ -n "$s" ] && v="$v.$s"; done
+    printf '%s\n' "$v"
+}
+
+# checkout <version> - the commit a gitver version names, in the current tree.
+cmd_checkout() {
+    [ $# -eq 1 ] || usage 2
+    if [[ "$1" =~ ^0\.git\.([0-9a-f]{7})(\.|$) ]]; then
+        git checkout -q "${BASH_REMATCH[1]}" \
+            || die "checkout : le commit ${BASH_REMATCH[1]} n est pas dans $PWD"
+        log "checkout : $PWD sur ${BASH_REMATCH[1]}"
+    else
+        log "checkout : version sans commit ($1) -> tete du clone"
+    fi
+}
+
 cmd_list() {
     ls -1sh "$CACHE"/${PREFIX}*.deb 2>/dev/null || log "cache vide ($CACHE)"
 }
@@ -167,6 +238,8 @@ case "${1:-}" in
     pack)     shift; cmd_pack "$@" ;;
     snapshot) shift; cmd_snapshot "$@" ;;
     list)     cmd_list ;;
+    gitver)   shift; cmd_gitver "$@" ;;
+    checkout) shift; cmd_checkout "$@" ;;
     -h|--help|help|'') usage 0 ;;
-    *) die "verbe inconnu : $1 (install|pack|snapshot|list)" ;;
+    *) die "verbe inconnu : $1 (install|pack|snapshot|list|gitver|checkout)" ;;
 esac
