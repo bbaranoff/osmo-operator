@@ -832,7 +832,10 @@ RUN ldconfig
 
 # c54x_exe: its Makefile puts -march=native in CFLAGS, which would SIGILL at
 # startup on a CPU other than the build host's. We keep its flags without that
-# one. The ROM is also placed at /opt/GSM/calypso_dsp.*.bin, c54x_exe's default
+# one. [2026-12-04] On x86_64: plain x86-64 (runs on every x86-64 CPU) tuned with
+# -mtune=znver2 (instruction scheduling only). Measured in TCH on the bench (Ryzen 5500U,
+# DSP time per frame, budget 4.62 ms): native 4.22, x86-64-v3 4.35, x86-64 4.38 ms -
+# AVX2 brings almost nothing, the gap to native is the tuning. The ROM is also placed at /opt/GSM/calypso_dsp.*.bin, c54x_exe's default
 # --rom-dir. The ROM is not in the c54x_exe repo: rom/fetch-rom.sh downloads the
 # FreeCalypso 3606 dump, converts it to .bin and verifies SHA256SUMS.3606;
 # calypso_dsp.txt (the raw dump) is downloaded separately.
@@ -854,6 +857,7 @@ RUN ldconfig
 ARG C54X_REF=
 RUN --mount=type=bind,source=.cache/freecalypso,target=/opt/GSM/.cache/freecalypso,rw \
     q="$(git -c safe.directory='*' -C /opt/GSM/qosmo rev-parse --short=7 HEAD 2>/dev/null || true)"; \
+    cm="$(case "$(uname -m)" in x86_64) echo '-mtune=znver2' ;; esac)"; \
     v="$(osmo-deb gitver https://github.com/bbaranoff/c54x_exe "$C54X_REF" ${q:+q$q})"; \
     norom="/var/cache/osmo-debs/fast/c54x-exe-norom_${v}~noble_amd64.deb"; \
     if osmo-deb install c54x-exe "$v"; then :; \
@@ -882,9 +886,9 @@ RUN --mount=type=bind,source=.cache/freecalypso,target=/opt/GSM/.cache/freecalyp
       && cd /opt/GSM/c54x_exe \
       && osmo-deb checkout "$v" \
       && make QOSMO=/opt/GSM/qosmo \
-             CFLAGS="-O3 -g -Wall -Werror=format -Werror=format-extra-args -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare" \
+             CFLAGS="-O3 $cm -g -Wall -Werror=format -Werror=format-extra-args -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare" \
       && make isa_test QOSMO=/opt/GSM/qosmo \
-             CFLAGS="-O3 -g -Wall -Werror=format -Werror=format-extra-args -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare" \
+             CFLAGS="-O3 $cm -g -Wall -Werror=format -Werror=format-extra-args -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare" \
       && test -x c54x_exe && test -x isa_test \
       && freecalypso-fetch --cache /opt/GSM/.cache/freecalypso dsp-rom-3606-dump.txt \
       && FREECALYPSO_URL=file:///opt/GSM/.cache/freecalypso bash rom/fetch-rom.sh --dest /opt/GSM --dest /opt/GSM/c54x_exe/rom \
