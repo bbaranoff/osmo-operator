@@ -9,7 +9,27 @@
 # apt-fast-install (/usr/local/sbin, same installer as the Dockerfile) installs
 # aria2 and curl with apt-get, then downloads in parallel; it falls back to
 # apt-get if GitHub is unreachable.
-net_retry apt-get update -qq
+# [2026-12-04] A MIRROR IN THE MIDDLE OF A SYNC MUST NOT STOP THE ISO. The build of 2026-12-04
+# died here on mirrors.edge.kernel.org: "Sources.xz File has unexpected size ... Mirror sync
+# in progress?" on the deb-src indexes only (code 100, three tries, CRITIQUE). The Sources are
+# only needed by the gnuradio build-dep: on failure they are taken from the Ubuntu archive
+# itself (the sources are the same for every architecture), and if that fails too the ISO goes
+# on without deb-src (45-gnuradio.sh then skips its build-dep and says so in the status).
+if ! net_retry apt-get update -qq; then
+    _src=/etc/apt/sources.list.d/deb-src.list
+    if [ -s "$_src" ]; then
+        echo "  apt-get update en echec : index deb-src repris sur archive.ubuntu.com" >&2
+        sed -nE 's|^deb-src \S+ (\S+) (.*)|deb-src http://archive.ubuntu.com/ubuntu \1 \2|p' "$_src" | sort -u > "$_src.tmp"
+        mv "$_src.tmp" "$_src"
+        if ! net_retry apt-get update -qq; then
+            echo "  apt-get update toujours en echec : ISO construite SANS deb-src (pas de build-dep gnuradio)" >&2
+            rm -f "$_src"
+            net_retry apt-get update -qq
+        fi
+    else
+        exit 100
+    fi
+fi
 /usr/local/sbin/apt-fast-install
 
 # ── Single apt-get install ──────────────────────────────────────────────────
