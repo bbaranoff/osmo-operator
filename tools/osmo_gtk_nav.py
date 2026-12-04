@@ -60,7 +60,7 @@ RESUMES = {
     "Core": "les demons du coeur de reseau : etat, console VTY, journal",
     "Reseau": "le tunnel WAN (WireGuard) et la voix par LoRa entre les noeuds",
     "Trunk SIP": "le trunk SIP vers l exterieur",
-    "L23": "la couche 2/3 du mobile emule : demarrer, VTY, journal",
+    "L23": "la couche 2/3 de chaque MS : son programme, sa console VTY, son journal",
     "Mobile": "un telephone de plus sur le reseau : son firmware (seul ou avec sa couche 2/3), FreeCalypso Magnetite",
     "Telephones": "les vrais telephones du banc : invitation par QR code, comptes, ligne Bluetooth",
     "Network Monitor": "l application telephone du banc (sa propre fenetre)",

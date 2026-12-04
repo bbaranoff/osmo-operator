@@ -139,9 +139,12 @@ textview.osmo-journal, textview.osmo-journal text { background-color: %(fond)s; 
 .osmo-instrument { background-color: %(fond)s; color: %(encre)s; }
 .osmo-instrument viewport { background-color: %(fond)s; }
 
+/* the banner of a presentation (osmo_gtk_pilote.py) */
+.osmo-bandeau { background-color: %(fond)s; border-bottom: 2px solid %(ambre)s; }
+
 /* the strip under the pages: the 8 timeslots of the cell */
 .osmo-pied { padding: 3px 10px; border-top: 1px solid @borders; background-color: %(fond)s; }
-""" % {"fond": FOND_INSTRUMENT, "encre": ENCRE}).encode()
+""" % {"fond": FOND_INSTRUMENT, "encre": ENCRE, "ambre": AMBRE}).encode()
 
 _fait = False
 

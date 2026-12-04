@@ -5662,6 +5662,13 @@ def main():
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     GLib.set_prgname("osmo-ms-pont.py")
     f = Fenetre(a.demo)
+    # [2026-12-04] the window can be driven from outside: tools/osmo-gtk-presentation.py shows
+    # its pages one by one on the instance that runs (osmo_gtk_pilote.py, a socket per process)
+    try:
+        import osmo_gtk_pilote
+        f.pilote = osmo_gtk_pilote.Pilote(f)
+    except (ImportError, OSError) as e:
+        print("osmo-gtk : pas de pilotage de l exterieur (%s)" % e, file=sys.stderr)
     if a.onglet:
         # the identifier of the page or the name it shows; "Firmware" is the page Mobile (merged)
         i = f.onglets.trouver(a.onglet.lower().replace("firmware", "mobile"))
