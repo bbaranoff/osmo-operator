@@ -5,8 +5,8 @@
 #
 # Single source file:
 #   /opt/GSM/osmo-operator/operateur/tools/injecteur_bruit.py
-# (c54x_exe/run.sh takes it from there, with a fallback on
-# c54x_exe/tools/injecteur_bruit.py, a link to this file;
+# (c54x_exe/run.sh takes it from there, or from $OPERATEUR_TREE, or from the
+# osmo-operator clone next to c54x_exe - no link any more;
 # osmo-operator/operateur/run_modules/38-bruit.sh starts it for the qosmo plan).
 #
 # WHERE IT SITS
