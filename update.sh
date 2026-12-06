@@ -983,7 +983,7 @@ osmo_poser_journaux_lte
 # (`pactl list short sink-inputs`, two readings 1 s apart).
 osmo_poser_voix_forks() {
     [ "$(id -u)" -eq 0 ] || return 0
-    local s=/opt/GSM/scripts/voix-forks.sh
+    local s=/opt/GSM/qosmo/scripts/voix-forks.sh
     [ -x "$s" ] || return 0
     "$s" | sed 's/^  \[voix\]/[OK]/'
     return 0
@@ -1005,13 +1005,13 @@ osmo_poser_outils_banc() {
     [ "$(id -u)" -eq 0 ] || return 0
     local r=/opt/GSM/osmo-operator v
     [ -d "$r" ] || return 0
-    [ -f "${SCRIPTS_ROOT:-/opt/GSM/scripts}/osmo-gnuarm-profile.sh" ] \
-        && install -m644 "${SCRIPTS_ROOT:-/opt/GSM/scripts}/osmo-gnuarm-profile.sh" /etc/profile.d/97-osmo-gnuarm.sh
-    [ -f "${SCRIPTS_ROOT:-/opt/GSM/scripts}/osmo-banc-aliases.sh" ] \
-        && install -m644 "${SCRIPTS_ROOT:-/opt/GSM/scripts}/osmo-banc-aliases.sh" /etc/profile.d/98-osmo-banc-aliases.sh
+    [ -f "${CONFIGS_ROOT:-/opt/GSM/configs}/profile/osmo-gnuarm-profile.sh" ] \
+        && install -m644 "${CONFIGS_ROOT:-/opt/GSM/configs}/profile/osmo-gnuarm-profile.sh" /etc/profile.d/97-osmo-gnuarm.sh
+    [ -f "${CONFIGS_ROOT:-/opt/GSM/configs}/profile/osmo-banc-aliases.sh" ] \
+        && install -m644 "${CONFIGS_ROOT:-/opt/GSM/configs}/profile/osmo-banc-aliases.sh" /etc/profile.d/98-osmo-banc-aliases.sh
     # WAN WireGuard ("wg 1", "wg N ..."); the package itself needs apt: native install / ISO
-    [ -f "${SCRIPTS_ROOT:-/opt/GSM/scripts}/osmo-wg-profile.sh" ] \
-        && install -m644 "${SCRIPTS_ROOT:-/opt/GSM/scripts}/osmo-wg-profile.sh" /etc/profile.d/97-osmo-wg.sh \
+    [ -f "${CONFIGS_ROOT:-/opt/GSM/configs}/profile/osmo-wg-profile.sh" ] \
+        && install -m644 "${CONFIGS_ROOT:-/opt/GSM/configs}/profile/osmo-wg-profile.sh" /etc/profile.d/97-osmo-wg.sh \
         && ln -sf "$r/tools/osmo-wg.sh" /usr/local/bin/osmo-wg
     [ -x "$r/tools/osmo-banc-cmd.sh" ] && bash "$r/tools/osmo-banc-cmd.sh" --install /usr/local/bin >/dev/null
     # c123 / osmo-c123: the osmo-gtk repository installs them (make install)

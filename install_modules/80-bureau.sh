@@ -156,7 +156,7 @@ inst_bureau_run() {
     # used by c54x_exe/run.sh), operator/op_norf (operator), osmo-pmos* (pmos): each
     # neighbour repository installs its own commands.
     local _r
-    for _r in "${OSMO_GTK_ROOT:-/opt/GSM/osmo-gtk}" "${NO_RF_ROOT:-/opt/GSM/no_rf}" \
+    for _r in "${OSMO_GTK_ROOT:-/opt/GSM/osmo-gtk}" "${NO_RF_ROOT:-/opt/GSM/interface}" \
               "${OPERATOR_ROOT:-/opt/GSM/operator}" "${PMOS_ROOT:-/opt/GSM/pmos}"; do
         [ -f "$_r/Makefile" ] && make -s -C "$_r" install >/dev/null \
             || inst_hint "$_r : make install impossible (depot absent ?)"
@@ -164,16 +164,16 @@ inst_bureau_run() {
     # osmo-iso: the image builder in a GTK window (tools/osmo-iso-gtk.py)
     ln -sf "$INST_TREE/tools/osmo-iso-gtk.py" /usr/local/bin/osmo-iso
     # banc-rssi, banc-trx, c123-1...: profile.d aliases AND real commands (tools/osmo-banc-cmd.sh)
-    install -m644 "${SCRIPTS_ROOT:-/opt/GSM/scripts}/osmo-banc-aliases.sh" /etc/profile.d/98-osmo-banc-aliases.sh
+    install -m644 "${CONFIGS_ROOT:-/opt/GSM/configs}/profile/osmo-banc-aliases.sh" /etc/profile.d/98-osmo-banc-aliases.sh
     OSMO_BANC_TREE="$INST_TREE" bash "$INST_TREE/tools/osmo-banc-cmd.sh" --install /usr/local/bin >/dev/null
-    install -m644 "${SCRIPTS_ROOT:-/opt/GSM/scripts}/osmo-gnuarm-profile.sh" /etc/profile.d/97-osmo-gnuarm.sh   # gnuarm in the PATH, if installed
+    install -m644 "${CONFIGS_ROOT:-/opt/GSM/configs}/profile/osmo-gnuarm-profile.sh" /etc/profile.d/97-osmo-gnuarm.sh   # gnuarm in the PATH, if installed
     # gcc-9 and gcc-11 next to gcc-13, with their alternatives, as on the ISO
     # (iso_modules/80-chroot.sh): jolly/testing and burst_ind of osmocom-bb need gcc-9.
     apt-get install -y --no-install-recommends gcc-9 g++-9 gcc-11 g++-11 >/dev/null \
         || inst_hint "gcc-9 / gcc-11 non installes : alternatives limitees aux compilateurs presents"
     bash "$INST_TREE/tools/osmo-gcc-alternatives.sh"
     # WireGuard for the WAN: "wg 1" / "wg N ..." (tools/osmo-wg.sh), as on the ISO
-    install -m644 "${SCRIPTS_ROOT:-/opt/GSM/scripts}/osmo-wg-profile.sh" /etc/profile.d/97-osmo-wg.sh
+    install -m644 "${CONFIGS_ROOT:-/opt/GSM/configs}/profile/osmo-wg-profile.sh" /etc/profile.d/97-osmo-wg.sh
     ln -sf "$INST_TREE/tools/osmo-wg.sh" /usr/local/bin/osmo-wg
     command -v wg-quick >/dev/null 2>&1 \
         || apt-get install -y --no-install-recommends wireguard-tools >/dev/null \

@@ -53,7 +53,7 @@ path were checked. Tick each line once seen working.
 - [ ] `sudo ./install.sh`: 30-sources clones the eight, 70-configs from `operator`,
       80-bureau runs the make install of osmo-gtk, no_rf, operator, pmos.
 - [ ] `docker build` (Dockerfile): base clones the eight, osmo-core finds the network patches
-      in `/opt/GSM/operator/patches`, grgsm `/opt/GSM/scripts/build_gnuradio.sh`,
+      in `/opt/GSM/operator/patches`, grgsm `/opt/GSM/interface/scripts/build_gnuradio.sh`,
       pmbootstrap patch from `pmos`.
 - [ ] `build.sh --build-run` (Dockerfile.run): pull of the eight, copy from `operator`.
 - [ ] `build-iso.sh`: 70-scripts fills `/opt/GSM/<name>` in the image when missing,

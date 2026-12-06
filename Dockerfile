@@ -338,17 +338,15 @@ SHELL ["/bin/bash", "-c"]
 # has them under /opt/GSM/<name>, the same paths as a native install.
 # Not published yet (2026-12-06): pass --build-arg <NAME>_REPO=<url or local mirror>.
 ARG OPERATOR_REPO=https://github.com/bbaranoff/operator
-ARG NO_RF_REPO=https://github.com/bbaranoff/no_rf
 ARG OSMO_GTK_REPO=https://github.com/bbaranoff/osmo-gtk
 ARG PMOS_REPO=https://github.com/bbaranoff/pmos
-ARG SCRIPTS_REPO=https://github.com/bbaranoff/scripts
 ARG CONFIGS_REPO=https://github.com/bbaranoff/configs
 ARG CALAMARES_REPO=https://github.com/bbaranoff/calamares
 ARG ADDITION_REPO=https://github.com/bbaranoff/addition
 ARG PBX_REPO=https://github.com/bbaranoff/pbx
 ARG INTERFACE_REPO=https://github.com/bbaranoff/interface
-RUN set -e; for d in "operator $OPERATOR_REPO" "no_rf $NO_RF_REPO" "osmo-gtk $OSMO_GTK_REPO" \
-        "pmos $PMOS_REPO" "scripts $SCRIPTS_REPO" "configs $CONFIGS_REPO" \
+RUN set -e; for d in "operator $OPERATOR_REPO" "osmo-gtk $OSMO_GTK_REPO" \
+        "pmos $PMOS_REPO" "configs $CONFIGS_REPO" \
         "calamares $CALAMARES_REPO" "addition $ADDITION_REPO" \
         "pbx $PBX_REPO" "interface $INTERFACE_REPO"; do \
       set -- $d; git clone --depth 1 "$2" "/opt/GSM/$1"; \
@@ -997,7 +995,7 @@ ARG OSMO_DEB_REFRESH=0
 # /opt/GSM/{gnuradio,gr-osmosdr,gr-gsm} trees are not in the package - nothing
 # reads them at runtime (the venv carries its .so with an RPATH on /root/.env).
 COPY patches/grgsm-receiver-publish-bsic-fn.patch /tmp/grgsm-receiver-publish-bsic-fn.patch
-RUN cp /opt/GSM/scripts/build_gnuradio.sh /tmp/build_gnuradio.sh
+RUN cp /opt/GSM/interface/scripts/build_gnuradio.sh /tmp/build_gnuradio.sh
 # --fast: the three packages gnuradio / gr-osmosdr / gr-gsm of the release (our
 # builds, packaging/split-grgsm-venv.sh) are in the cache; the final stage
 # installs them with the other osmo-build-*.deb. Nothing to build here.

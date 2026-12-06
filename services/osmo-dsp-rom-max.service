@@ -1,8 +1,8 @@
 [Unit]
 Description=osmo-operator - workflow « la ROM fait le maximum » : profil ROM max, banc DSP, echelle de tests, bilan ROM/hote
-Documentation=file:/opt/GSM/scripts/dsp-rom-max.sh
+Documentation=file:/opt/GSM/c54x_exe/scripts/dsp-rom-max.sh
 After=network.target
-ConditionPathExists=/opt/GSM/scripts/dsp-rom-max.sh
+ConditionPathExists=/opt/GSM/c54x_exe/scripts/dsp-rom-max.sh
 
 [Service]
 # On demand (systemctl start): a test campaign has no business at boot. The
@@ -12,7 +12,7 @@ Type=oneshot
 WorkingDirectory=/opt/GSM/osmo-operator
 Environment=HOME=/root NO_COLOR=1
 EnvironmentFile=-/etc/default/osmo-dsp-rom-max
-ExecStart=/bin/bash /opt/GSM/scripts/dsp-rom-max.sh run $DSP_ROM_MAX_ARGS
+ExecStart=/bin/bash /opt/GSM/c54x_exe/scripts/dsp-rom-max.sh run $DSP_ROM_MAX_ARGS
 TimeoutStartSec=3600
 StandardOutput=journal
 StandardError=journal

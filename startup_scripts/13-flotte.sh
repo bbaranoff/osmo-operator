@@ -11,13 +11,13 @@
 export FLOTTE_VIRTPHY="${FLOTTE_VIRTPHY:-0}" FLOTTE_FAKETRX="${FLOTTE_FAKETRX:-0}"
 _fl_sudo=""; [ "$(id -u)" = 0 ] || _fl_sudo="sudo"
 if [ "$ACTION" = stop ]; then
-    $_fl_sudo bash "${SCRIPTS_ROOT:-/opt/GSM/scripts}/ms-flotte.sh" stop >/dev/null 2>&1 || true
+    $_fl_sudo bash "${OPERATOR_ROOT:-/opt/GSM/operator}/scripts/ms-flotte.sh" stop >/dev/null 2>&1 || true
 elif [ "$ACTION" = start ] && [ "$DRY" -eq 0 ]; then
     if [ "$FLOTTE_VIRTPHY" -gt 0 ] || [ "$FLOTTE_FAKETRX" -gt 0 ]; then
         mkdir -p /var/log/osmocom 2>/dev/null
         say_begin "MS supplementaires (virtphy $FLOTTE_VIRTPHY, faketrx $FLOTTE_FAKETRX)"
         $_fl_sudo setsid nohup env FLOTTE_VIRTPHY="$FLOTTE_VIRTPHY" FLOTTE_FAKETRX="$FLOTTE_FAKETRX" \
-            bash "${SCRIPTS_ROOT:-/opt/GSM/scripts}/ms-flotte.sh" start --wait 600 >>/var/log/osmocom/ms-flotte.log 2>&1 </dev/null &
+            bash "${OPERATOR_ROOT:-/opt/GSM/operator}/scripts/ms-flotte.sh" start --wait 600 >>/var/log/osmocom/ms-flotte.log 2>&1 </dev/null &
         say_end " OK " "$C_OK" "MS supplementaires (virtphy $FLOTTE_VIRTPHY, faketrx $FLOTTE_FAKETRX)" \
             "en arriere-plan apres le coeur ; journal /var/log/osmocom/ms-flotte.log"
     fi

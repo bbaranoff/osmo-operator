@@ -176,10 +176,10 @@ fi
 
 # ── pont ────────────────────────────────────────────────────────────────────
 if wanted pont; then
-    # [2026-12-06] the bridge is the no_rf repository
-    NO_RF_SRC="${NO_RF_ROOT:-$(dirname "$OSMO_OPERATOR_SRC")/no_rf}"
+    # [2026-12-06] the bridge is in the interface repository (pont/)
+    NO_RF_SRC="${NO_RF_ROOT:-$(dirname "$OSMO_OPERATOR_SRC")/interface}"
     V="$(tree_version "$NO_RF_SRC")"
-    P="$WORK/pont"; D="$P/opt/GSM/no_rf/pont"
+    P="$WORK/pont"; D="$P/opt/GSM/interface/pont"
     mkdir -p "$D" "$P/DEBIAN"
     install -m644 "$NO_RF_SRC"/pont/*.py "$D/"
     # The DSP bridge (pont_dsp.py -> pont.dsp.main).
@@ -187,7 +187,7 @@ if wanted pont; then
     install -m644 "$NO_RF_SRC"/pont/dsp/*.py "$D/dsp/"
     install -m644 "$NO_RF_SRC/pont/README.md" "$D/" 2>/dev/null || true
     chmod 755 "$D/pont.py" "$D/pont_dsp.py"
-    write_preinst_guard "$P/DEBIAN" /opt/GSM/no_rf
+    write_preinst_guard "$P/DEBIAN" /opt/GSM/interface
     write_control "$P/DEBIAN" <<CTL
 Package: pont
 Version: $V

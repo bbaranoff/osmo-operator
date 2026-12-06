@@ -118,7 +118,7 @@ fi
 # a line of qosmo.
 if [ "${AIR_MESH:-0}" = "1" ]; then
     _AIRMESH="${AIRMESH_PY:-${NO_RF_ROOT}/pont/airmesh.py}"
-    [ -f "$_AIRMESH" ] || _AIRMESH=/opt/GSM/no_rf/pont/airmesh.py
+    [ -f "$_AIRMESH" ] || _AIRMESH=/opt/GSM/interface/pont/airmesh.py
     if [ ! -f "$_AIRMESH" ]; then
         printf '  %sair-mesh%s : airmesh.py introuvable - maillage de bursts non lance\n' "${C_KO:-}" "${C_Z:-}"
     else

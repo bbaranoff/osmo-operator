@@ -8,10 +8,8 @@ osmo-gapk|https://gitea.osmocom.org/osmocom/gapk|
 gsup-smsc-proto|https://gitea.osmocom.org/themwi/gsup-smsc-proto|
 libosmo-dsp|https://gitea.osmocom.org/sdr/libosmo-dsp.git|
 operator|${OPERATOR_REPO:-https://github.com/bbaranoff/operator}|
-no_rf|${NO_RF_REPO:-https://github.com/bbaranoff/no_rf}|
 osmo-gtk|${OSMO_GTK_REPO:-https://github.com/bbaranoff/osmo-gtk}|
 pmos|${PMOS_REPO:-https://github.com/bbaranoff/pmos}|
-scripts|${SCRIPTS_REPO:-https://github.com/bbaranoff/scripts}|
 configs|${CONFIGS_REPO:-https://github.com/bbaranoff/configs}|
 calamares|${CALAMARES_REPO:-https://github.com/bbaranoff/calamares}|
 addition|${ADDITION_REPO:-https://github.com/bbaranoff/addition}|

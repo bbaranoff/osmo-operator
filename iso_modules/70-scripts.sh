@@ -22,7 +22,7 @@ fi
 # ── The neighbour repositories (2026-12-06) ──────────────────────────────
 # osmo-operator delegates to them; the image clones them next to it
 # (Dockerfile). Missing ones are filled from the build host, same rule as above.
-for _n in operator no_rf osmo-gtk pmos scripts configs calamares addition pbx interface; do
+for _n in operator osmo-gtk pmos configs calamares addition pbx interface; do
     [ -d "$ROOTFS/opt/GSM/$_n" ] && [ -n "$(ls -A "$ROOTFS/opt/GSM/$_n" 2>/dev/null)" ] && continue
     _v="$(echo "$_n" | tr 'a-z-' 'A-Z_')_ROOT"; _s="${!_v:-}"
     [ -n "$_s" ] || { [ -d "$DIR/../$_n" ] && _s="$DIR/../$_n" || _s="/opt/GSM/$_n"; }
@@ -80,11 +80,11 @@ unset _l
 ln -sf /opt/GSM/osmo-operator/tools/osmo-iso-gtk.py "$ROOTFS/usr/local/bin/osmo-iso" 2>/dev/null || true
 # Bench aliases (banc-rssi, banc-trx, banc-mobile, c123-1...): the profile.d
 # file for login shells, and the same names as real commands (tools/osmo-banc-cmd.sh).
-install -Dm644 "$ROOTFS/opt/GSM/scripts/osmo-banc-aliases.sh" "$ROOTFS/etc/profile.d/98-osmo-banc-aliases.sh"
+install -Dm644 "$ROOTFS/opt/GSM/configs/profile/osmo-banc-aliases.sh" "$ROOTFS/etc/profile.d/98-osmo-banc-aliases.sh"
 bash "$P/tools/osmo-banc-cmd.sh" --install "$ROOTFS/usr/local/bin" >/dev/null
 # Adds /opt/additions/gnuarm/install/bin to PATH when present (--gnuarm add-on);
 # inert while the toolchain is absent.
-install -Dm644 "$ROOTFS/opt/GSM/scripts/osmo-gnuarm-profile.sh" "$ROOTFS/etc/profile.d/97-osmo-gnuarm.sh"
+install -Dm644 "$ROOTFS/opt/GSM/configs/profile/osmo-gnuarm-profile.sh" "$ROOTFS/etc/profile.d/97-osmo-gnuarm.sh"
 # Apply the repo patches (patches/, via tools/osmo-patches-apply.sh) to the
 # rootfs trees, outside the chroot (GPRS layer1, osmocon...). With gnuarm,
 # "cd /opt/GSM/osmocom-bb/src && make" then builds the whole tree.
@@ -93,7 +93,7 @@ OSMO_PATCHES_QUIET=1 GSM_ROOT="$ROOTFS/opt/GSM" REPO="$P" bash "$P/tools/osmo-pa
 # a profile.d function that passes through to the real wg; osmo-wg for sudo and
 # scripts. Keys are generated on the machine at the first "wg N", NEVER in the
 # image (they would be shared).
-install -Dm644 "$ROOTFS/opt/GSM/scripts/osmo-wg-profile.sh" "$ROOTFS/etc/profile.d/97-osmo-wg.sh"
+install -Dm644 "$ROOTFS/opt/GSM/configs/profile/osmo-wg-profile.sh" "$ROOTFS/etc/profile.d/97-osmo-wg.sh"
 ln -sf /opt/GSM/osmo-operator/tools/osmo-wg.sh "$ROOTFS/usr/local/bin/osmo-wg" 2>/dev/null || true
 if [ -f "$DIR/launch/osmo-launch.sh" ]; then
     cp "$DIR/launch/osmo-launch.sh" "$ROOTFS/opt/osmo-launch.sh" && chmod +x "$ROOTFS/opt/osmo-launch.sh"
@@ -123,10 +123,10 @@ fi
 #   CALYPSO_PULSE_LATENCY_MSEC: the mobile writes one 20 ms GSM frame per
 #   snd_pcm_writei; a too-short buffer makes every write return -EPIPE and
 #   pq_alsa.c silently re-prepares the PulseAudio stream. Set to 320 ms.
-if [ -x "$ROOTFS/opt/GSM/scripts/voix-forks.sh" ]; then
+if [ -x "$ROOTFS/opt/GSM/qosmo/scripts/voix-forks.sh" ]; then
     # Do not put color codes in a sed replacement: GNU sed reads \0 in
     # '\033[0;32m' as "whole match". Lines are re-read and printed with echo -e.
-    "$ROOTFS/opt/GSM/scripts/voix-forks.sh" "$ROOTFS" | while IFS= read -r _l; do
+    "$ROOTFS/opt/GSM/qosmo/scripts/voix-forks.sh" "$ROOTFS" | while IFS= read -r _l; do
         case "$_l" in
             "  [voix]"*) echo -e "  ${GREEN}✓${NC}${_l#"  [voix]"}" ;;
             *)           echo "$_l" ;;

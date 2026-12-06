@@ -33,7 +33,7 @@ FROM ${BASE} AS osmocom-run
 # [2026-12-06] They come from the operator repository (cloned in the base image
 # at /opt/GSM/operator, pulled here), no longer from this build context.
 ARG QEMU_CACHE_BUST
-RUN : "${QEMU_CACHE_BUST:-}" && for d in operator no_rf osmo-gtk pmos scripts configs calamares addition pbx interface; do \
+RUN : "${QEMU_CACHE_BUST:-}" && for d in operator osmo-gtk pmos configs calamares addition pbx interface; do \
       [ -d "/opt/GSM/$d/.git" ] || { echo "[warn] /opt/GSM/$d absent de l image de base"; continue; }; \
       (cd "/opt/GSM/$d" && GIT_TERMINAL_PROMPT=0 git pull -q --ff-only) \
         || echo "[warn] git pull $d impossible (reseau du build) - on garde l arbre du clone de base"; \
@@ -48,7 +48,7 @@ RUN set -e; O=/opt/GSM/operator; mkdir -p /scripts /root/.osmocom/bb; \
 
 # ── Burst-level TRX bridge (CALYPSO_BRIDGE=pont) ──────────────────────────────
 # pont.py is NOT copied and no PONT_PY is exported: the repository tree under
-# /opt/GSM/no_rf is the single source. start-native.sh resolves
+# /opt/GSM/interface is the single source. start-native.sh resolves
 # $NO_RF_ROOT/pont/pont.py and c54x_exe/run.sh (MODE=dsp) picks pont_dsp.py;
 # each launcher has its own default.
 

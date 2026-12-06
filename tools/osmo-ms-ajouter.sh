@@ -178,7 +178,7 @@ l1_lancer() {   # l1_lancer X faketrx|virtphy : the layer 1, its socket up
         systemctl stop "osmo-flotte-mobile-faketrx-$k" "osmo-flotte-trxcon-$k" >/dev/null 2>&1
         unite "osmo-ms-l1-$x" "$(command -v trxcon || echo /usr/local/bin/trxcon)" -i 127.0.0.1 -b 127.0.0.1 -p "$port" -s "$sock" -C 1 -F 100 || return 1
     else
-        bash "${SCRIPTS_ROOT:-/opt/GSM/scripts}/egprs-dsp.sh" check >/dev/null 2>&1 || true
+        bash "${C54X_ROOT:-/opt/GSM/c54x_exe}/scripts/egprs-dsp.sh" check >/dev/null 2>&1 || true
         grep -q '^ bts 2$' /etc/osmocom/osmo-bsc.cfg 2>/dev/null \
             || { _err "pas de cellule virtuelle (BTS 2 absente de osmo-bsc.cfg : scripts/egprs-dsp.sh check)"; return 1; }
         systemctl is-active --quiet osmo-bts-virtual-gprs \

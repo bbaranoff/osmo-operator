@@ -180,8 +180,8 @@ if [ "$BUILD_DESKTOP" = yes ]; then
 fi
 
 # Bench aliases (banc-rssi, banc-trx, c123-1...): profile.d AND real commands, desktop or not
-if [ -f /opt/GSM/scripts/osmo-banc-aliases.sh ]; then
-    install -m644 /opt/GSM/scripts/osmo-banc-aliases.sh /etc/profile.d/98-osmo-banc-aliases.sh
+if [ -f /opt/GSM/configs/profile/osmo-banc-aliases.sh ]; then
+    install -m644 /opt/GSM/configs/profile/osmo-banc-aliases.sh /etc/profile.d/98-osmo-banc-aliases.sh
     bash /opt/GSM/osmo-operator/tools/osmo-banc-cmd.sh --install /usr/local/bin
 fi
 

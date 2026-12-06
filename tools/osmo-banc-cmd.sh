@@ -15,8 +15,8 @@
 #                                            $OSMO_BANC_TREE/tools (default: /opt/GSM/osmo-operator)
 REPO=/opt/GSM/osmo-operator
 SELF="$(readlink -f "${BASH_SOURCE[0]}")"
-ALIASES="${SCRIPTS_ROOT:-/opt/GSM/scripts}/osmo-banc-aliases.sh"   # [2026-12-06] the scripts repository
-[ -f "$ALIASES" ] || ALIASES="${SCRIPTS_ROOT:-/opt/GSM/scripts}/osmo-banc-aliases.sh"
+ALIASES="${CONFIGS_ROOT:-/opt/GSM/configs}/profile/osmo-banc-aliases.sh"   # [2026-12-06] the scripts repository
+[ -f "$ALIASES" ] || ALIASES="${CONFIGS_ROOT:-/opt/GSM/configs}/profile/osmo-banc-aliases.sh"
 
 noms() {
     sed -n -e 's/^alias \([a-z0-9-]*\)=.*/\1/p' -e 's/^function \([a-z0-9-]*\) .*/\1/p' "$ALIASES" \

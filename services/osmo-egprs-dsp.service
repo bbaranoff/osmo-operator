@@ -1,11 +1,11 @@
 [Unit]
 Description=osmo-operator - workflow EGPRS : cellule paquet virtuelle + modem GPRS, sur le banc DSP (ROM TI)
-Documentation=file:/opt/GSM/scripts/egprs-dsp.sh
+Documentation=file:/opt/GSM/c54x_exe/scripts/egprs-dsp.sh
 # The bench (core, BTS 0 on the C54x, SGSN/GGSN) must be there: Requires=, not
 # only Wants= - without it this workflow has nothing to attach to.
 Requires=osmo-banc.service
 After=osmo-banc.service network.target
-ConditionPathExists=/opt/GSM/scripts/egprs-dsp.sh
+ConditionPathExists=/opt/GSM/c54x_exe/scripts/egprs-dsp.sh
 
 [Service]
 # Oneshot + RemainAfterExit: the script starts the cell and the modem as
@@ -18,8 +18,8 @@ WorkingDirectory=/opt/GSM/osmo-operator
 Environment=HOME=/root NO_COLOR=1 EGPRS_BANC=1
 # EGPRS_L1=auto|virtphy|dsp, EGPRS_IMSI..., OSMOCOM_CFG: set them here.
 EnvironmentFile=-/etc/default/osmo-egprs-dsp
-ExecStart=/bin/bash /opt/GSM/scripts/egprs-dsp.sh start
-ExecStop=/bin/bash /opt/GSM/scripts/egprs-dsp.sh stop
+ExecStart=/bin/bash /opt/GSM/c54x_exe/scripts/egprs-dsp.sh start
+ExecStop=/bin/bash /opt/GSM/c54x_exe/scripts/egprs-dsp.sh stop
 # The bench is already up (Requires); here: BTS 2, PCU, attach, PDP.
 TimeoutStartSec=600
 TimeoutStopSec=30

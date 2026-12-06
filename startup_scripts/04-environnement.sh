@@ -22,7 +22,7 @@ else
         : "${OQC_ROOT:=$GSM_ROOT/$CALYPSO_FORK}"
     fi
     # [2026-12-06] the neighbour repositories this one delegates to (as paths.env)
-    for _r in operator:OPERATOR_ROOT no_rf:NO_RF_ROOT osmo-gtk:OSMO_GTK_ROOT pmos:PMOS_ROOT scripts:SCRIPTS_ROOT configs:CONFIGS_ROOT calamares:CALAMARES_ROOT addition:ADDITION_ROOT pbx:PBX_ROOT interface:INTERFACE_ROOT; do
+    for _r in operator:OPERATOR_ROOT osmo-gtk:OSMO_GTK_ROOT pmos:PMOS_ROOT configs:CONFIGS_ROOT calamares:CALAMARES_ROOT addition:ADDITION_ROOT pbx:PBX_ROOT interface:INTERFACE_ROOT; do
         _n="${_r%%:*}"; _v="${_r#*:}"
         [ -n "${!_v:-}" ] && continue
         if [ -d "$HERE/../$_n" ]; then printf -v "$_v" '%s' "$(cd "$HERE/../$_n" && pwd)"
