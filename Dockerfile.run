@@ -33,7 +33,7 @@ FROM ${BASE} AS osmocom-run
 # [2026-12-06] They come from the operator repository (cloned in the base image
 # at /opt/GSM/operator, pulled here), no longer from this build context.
 ARG QEMU_CACHE_BUST
-RUN : "${QEMU_CACHE_BUST:-}" && for d in operator no_rf osmo-gtk pmos scripts configs calamares addition; do \
+RUN : "${QEMU_CACHE_BUST:-}" && for d in operator no_rf osmo-gtk pmos scripts configs calamares addition pbx interface; do \
       [ -d "/opt/GSM/$d/.git" ] || { echo "[warn] /opt/GSM/$d absent de l image de base"; continue; }; \
       (cd "/opt/GSM/$d" && GIT_TERMINAL_PROMPT=0 git pull -q --ff-only) \
         || echo "[warn] git pull $d impossible (reseau du build) - on garde l arbre du clone de base"; \
@@ -43,7 +43,7 @@ RUN : "${QEMU_CACHE_BUST:-}" && for d in operator no_rf osmo-gtk pmos scripts co
 # start-docker.sh (apply_config_templates) and mounted as volumes.
 RUN set -e; O=/opt/GSM/operator; mkdir -p /scripts /root/.osmocom/bb; \
     cp $O/scripts/* /etc/osmocom/; cp $O/scripts/entrypoint.sh /scripts/; \
-    cp $O/configs/*.conf /etc/asterisk/; cp $O/configs/*.cfg $O/configs/sms-routing.conf /etc/osmocom/; \
+    cp $O/configs/*.conf /opt/GSM/pbx/configs/*.conf /etc/asterisk/; cp $O/configs/*.cfg $O/configs/sms-routing.conf /etc/osmocom/; \
     cp $O/configs/mobile.cfg /root/.osmocom/bb/mobile.cfg; cp $O/configs/asound.conf /etc/
 
 # ── Burst-level TRX bridge (CALYPSO_BRIDGE=pont) ──────────────────────────────

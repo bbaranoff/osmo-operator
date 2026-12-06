@@ -345,9 +345,12 @@ ARG SCRIPTS_REPO=https://github.com/bbaranoff/scripts
 ARG CONFIGS_REPO=https://github.com/bbaranoff/configs
 ARG CALAMARES_REPO=https://github.com/bbaranoff/calamares
 ARG ADDITION_REPO=https://github.com/bbaranoff/addition
+ARG PBX_REPO=https://github.com/bbaranoff/pbx
+ARG INTERFACE_REPO=https://github.com/bbaranoff/interface
 RUN set -e; for d in "operator $OPERATOR_REPO" "no_rf $NO_RF_REPO" "osmo-gtk $OSMO_GTK_REPO" \
         "pmos $PMOS_REPO" "scripts $SCRIPTS_REPO" "configs $CONFIGS_REPO" \
-        "calamares $CALAMARES_REPO" "addition $ADDITION_REPO"; do \
+        "calamares $CALAMARES_REPO" "addition $ADDITION_REPO" \
+        "pbx $PBX_REPO" "interface $INTERFACE_REPO"; do \
       set -- $d; git clone --depth 1 "$2" "/opt/GSM/$1"; \
     done
 RUN cp /opt/GSM/operator/configs/*conf /etc/asterisk/

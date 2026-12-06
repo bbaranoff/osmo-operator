@@ -36,7 +36,7 @@ GSM_ROOT="$(dirname "$HERE")"
 DIRS=("$HERE/configs" "${OSMOCOM_CFG:-/etc/osmocom}")
 BB_DIR="${MOBILE_BB_DIR:-/root/.osmocom/bb}"
 SIPC_CFGS=("$OPERATOR_ROOT/configs/osmo-sip-connector.cfg" "${OSMOCOM_CFG:-/etc/osmocom}/osmo-sip-connector.cfg")
-PJSIP_CFGS=("$OPERATOR_ROOT/configs/pjsip.conf" "${ASTERISK_CFG:-/etc/asterisk}/pjsip.conf")
+PJSIP_CFGS=("${PBX_ROOT:-${GSM_ROOT:-/opt/GSM}/pbx}/configs/pjsip.conf" "${ASTERISK_CFG:-/etc/asterisk}/pjsip.conf")
 
 # Toutes les configs de mobile qui portent une ligne " codec ...-speed".
 mobile_cfgs(){

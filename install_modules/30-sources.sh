@@ -14,7 +14,9 @@ pmos|${PMOS_REPO:-https://github.com/bbaranoff/pmos}|
 scripts|${SCRIPTS_REPO:-https://github.com/bbaranoff/scripts}|
 configs|${CONFIGS_REPO:-https://github.com/bbaranoff/configs}|
 calamares|${CALAMARES_REPO:-https://github.com/bbaranoff/calamares}|
-addition|${ADDITION_REPO:-https://github.com/bbaranoff/addition}|"
+addition|${ADDITION_REPO:-https://github.com/bbaranoff/addition}|
+pbx|${PBX_REPO:-https://github.com/bbaranoff/pbx}|
+interface|${INTERFACE_REPO:-https://github.com/bbaranoff/interface}|"
 # [2026-12-06] The last eight: the parts taken out of osmo-operator, which delegates to them
 # (environment/paths.env). Not published yet: set <NAME>_REPO to a URL or a local mirror.
 

@@ -22,7 +22,7 @@ fi
 # ── The neighbour repositories (2026-12-06) ──────────────────────────────
 # osmo-operator delegates to them; the image clones them next to it
 # (Dockerfile). Missing ones are filled from the build host, same rule as above.
-for _n in operator no_rf osmo-gtk pmos scripts configs calamares addition; do
+for _n in operator no_rf osmo-gtk pmos scripts configs calamares addition pbx interface; do
     [ -d "$ROOTFS/opt/GSM/$_n" ] && [ -n "$(ls -A "$ROOTFS/opt/GSM/$_n" 2>/dev/null)" ] && continue
     _v="$(echo "$_n" | tr 'a-z-' 'A-Z_')_ROOT"; _s="${!_v:-}"
     [ -n "$_s" ] || { [ -d "$DIR/../$_n" ] && _s="$DIR/../$_n" || _s="/opt/GSM/$_n"; }

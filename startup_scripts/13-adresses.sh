@@ -165,7 +165,7 @@ if [ "$ACTION" = "start" ] && [ "$DRY" -ne 1 ] && [ "${OSMO_RACCORD_MOBILE:-1}" 
         [ -f /etc/asterisk/manager.d/osmo.conf ] && ! grep -q '^write = .*message' /etc/asterisk/manager.d/osmo.conf \
             && sed -i 's/^write = .*/&,message/' /etc/asterisk/manager.d/osmo.conf
         if [ -d /etc/asterisk/manager.d ] && [ ! -f /etc/asterisk/manager.d/osmo.conf ]; then
-            install -m640 "$OPERATOR_ROOT/configs/manager-osmo.conf" \
+            install -m640 "${PBX_ROOT:-${GSM_ROOT:-/opt/GSM}/pbx}/configs/manager-osmo.conf" \
                 /etc/asterisk/manager.d/osmo.conf 2>/dev/null && \
                 { chown asterisk:asterisk /etc/asterisk/manager.d/osmo.conf 2>/dev/null || true; }
             asterisk -rx "manager reload" >/dev/null 2>&1 || true

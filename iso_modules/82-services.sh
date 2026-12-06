@@ -170,9 +170,9 @@ fi
 # la demarre a la demande (onglet « Telephones », systemctl start).
 if [ "$ISO_ROLE" != "interstp" ]; then
     # chan_mobile (Bluetooth HFP): BlueZ en mode compatible (-C) + socket SDP groupe asterisk
-    if [ -f "${OPERATOR_ROOT:-/opt/GSM/operator}/configs/bluetooth-chan-mobile.conf" ]; then
+    if [ -f "${PBX_ROOT:-/opt/GSM/pbx}/configs/bluetooth-chan-mobile.conf" ]; then
         mkdir -p "$ROOTFS/etc/systemd/system/bluetooth.service.d"
-        install -m644 "${OPERATOR_ROOT:-/opt/GSM/operator}/configs/bluetooth-chan-mobile.conf" \
+        install -m644 "${PBX_ROOT:-/opt/GSM/pbx}/configs/bluetooth-chan-mobile.conf" \
                 "$ROOTFS/etc/systemd/system/bluetooth.service.d/chan-mobile.conf"
         echo -e "  ${GREEN}✓${NC} bluetoothd -C / SDP pour chan_mobile"
     fi
