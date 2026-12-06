@@ -180,6 +180,8 @@ to osmo-operator (`environment/paths.env` resolves them; each root can be overri
 
 Each has `make install` for its commands; each command prints its role in yellow at start.
 
+What this split changed and is still to be checked for real: [TODO.md](TODO.md).
+
 ## Repository layout
 
 | Path | Purpose |
