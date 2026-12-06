@@ -1,4 +1,4 @@
-# osmo-gtk.desktop - Constellation (tools/osmo-ms-pont.py, also "constellation",
+# osmo-gtk.desktop - Constellation (osmo-gtk/tools/osmo-ms-pont.py, also "constellation",
 # "iq-visual", "osmo-gtk"): the bench in one GTK window - full start, air
 # (constellation, eye, I/Q, TDMA grid), core network, mobile L23, Kconfig menu,
 # tests, notebooks, wiki, infos, installation. Pinned in the dock.

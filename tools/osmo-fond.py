@@ -63,7 +63,7 @@ def dire(msg):
 
 def fichier_etat(nom):
     f = ETATS[nom][0]
-    for d in (BG_DIR, os.path.join(REPO, "configs")):
+    for d in (BG_DIR, (os.environ.get("CONFIGS_ROOT") or "/opt/GSM/configs")):
         p = os.path.join(d, f)
         if os.path.isfile(p):
             return p

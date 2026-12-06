@@ -64,9 +64,9 @@ if [ -f "$DIR/data/tutorial.html" ]; then
 fi
 # The help page (the dock "?" button) is served the same way; see
 # /usr/local/bin/osmo-info.
-if [ -f "$DIR/configs/info.html" ]; then
+if [ -f "${CONFIGS_ROOT:-/opt/GSM/configs}/info.html" ]; then
     mkdir -p "$WEB/web"
-    cp -f "$DIR/configs/info.html" "$WEB/web/info.html"
+    cp -f "${CONFIGS_ROOT:-/opt/GSM/configs}/info.html" "$WEB/web/info.html"
     echo -e "  ${GREEN}✓${NC} aide servie par le dashboard : ${CYAN}/info.html${NC}"
 fi
 

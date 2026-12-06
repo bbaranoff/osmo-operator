@@ -7,7 +7,7 @@
 #   1. THE osmo-bsc CONF: phys_chan_config of each timeslot (CCCH+SDCCH4,
 #      SDCCH8, TCH/F ...). Gives the TYPE, hence the label of each cell and
 #      whether a TCH can carry VOICE. Looked up in, whichever exists:
-#         $OSMO_BSC_CFG, /etc/osmocom/osmo-bsc.cfg, $OSMO_REPO/configs/osmo-bsc.cfg
+#         $OSMO_BSC_CFG, /etc/osmocom/osmo-bsc.cfg, $OPERATOR_ROOT/configs/osmo-bsc.cfg
 #   2. THE osmo-bsc VTY (telnet 127.0.0.1 4242, `show lchan summary`): which
 #      logical channels are ESTABLISHED, on which timeslot, of which type. An
 #      established TCH = voice -> the timeslot blinks. No VTY (bench stopped) ->
@@ -62,7 +62,7 @@ TRX_NR = int(os.environ.get("OSMO_TRX_NR", "0"))
 def cfg_path():
     for p in (os.environ.get("OSMO_BSC_CFG"),
               "/etc/osmocom/osmo-bsc.cfg",
-              os.path.join(REPO, "configs/osmo-bsc.cfg")):
+              os.path.join(os.environ.get("OPERATOR_ROOT") or "/opt/GSM/operator", "configs/osmo-bsc.cfg")):
         if p and os.path.exists(p):
             return p
     return None

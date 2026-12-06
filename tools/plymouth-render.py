@@ -166,8 +166,8 @@ def main():
     # It needs to know WHERE the band between the two antennas is; these
     # numbers were just computed above. Copying them by hand into the .script
     # would guarantee they diverge at the first adjustment.
-    tpl = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                       "..", "configs", "plymouth", "osmo-bts", "osmo-bts.script")
+    tpl = os.path.join(os.environ.get("CONFIGS_ROOT") or "/opt/GSM/configs",
+                       "plymouth", "osmo-bts", "osmo-bts.script")   # [2026-12-06] configs repository
     tpl = a.template or os.path.normpath(tpl)
     if os.path.isfile(tpl):
         with open(tpl, encoding="utf-8") as f:

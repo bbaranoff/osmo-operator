@@ -21,7 +21,7 @@ RENDER="$REPO/tools/wallpaper-render.py"
 # The file format is not fixed. The tower photo is shipped AS IS (a full
 # definition PNG): forcing .jpg would re-encode and degrade it to satisfy a
 # name. The first configs/wallpaper/tower.* that exists is used.
-TOWER="$(ls "$REPO"/configs/wallpaper/tower.* 2>/dev/null | head -1)"
+TOWER="$(ls "${CONFIGS_ROOT:-/opt/GSM/configs}"/wallpaper/tower.* 2>/dev/null | head -1)"
 OUT="${OSMO_WP_OUT:-/usr/share/backgrounds/gsm-lab-wallpaper.png}"
 DATED_DIR="${OSMO_WP_DATED_DIR:-/usr/share/backgrounds/osmo-lab}"
 CACHE="${OSMO_WP_CACHE:-/var/cache/osmo-wallpaper}"

@@ -80,8 +80,8 @@ fi
 # set by start-docker.sh in front of a container): a question without a
 # reader is a launch that freezes without saying so.
 # The plan and the parameters of the mobiles: one source, lib/ms-cfg.sh.
-# shellcheck source=lib/ms-cfg.sh
-. "$HERE/lib/ms-cfg.sh"
+# shellcheck source=/opt/GSM/operator/lib/ms-cfg.sh
+. "$OPERATOR_ROOT/lib/ms-cfg.sh"
 menu_interactif() {
     [ "${MENU_MODE:-0}" -eq 1 ] || return 0
     [ "${NO_MENU:-0}" = "1" ] && return 0
@@ -273,7 +273,7 @@ if [ -n "${L2_CLIENT_CHOISI:-}" ]; then
 fi
 export CALYPSO_L2_CLIENT="${CALYPSO_L2_CLIENT:-mobile}"
 # ── THE BUFFER OF THE `mobile` ALSA-PULSEAUDIO PLUGIN ───────────────────────
-# The mechanism is the one documented in osmo-operator/operateur/run_modules/70-l2.sh ("MUTE
+# The mechanism is the one documented in operator/operateur/run_modules/70-l2.sh ("MUTE
 # DOWNLINK"): the `mobile` writes one GSM frame (160 samples, 20 ms) per
 # `snd_pcm_writei`, and if the plugin buffer is too short each write returns
 # -EPIPE; pq_alsa.c answers with a silent `snd_pcm_prepare()`, which TEARS
@@ -352,9 +352,9 @@ mkdir -p "$BB_DIR"
 MS_TEMPLATE=""
 for t in \
     "${OQC_ROOT:-}/cfgs/mobile_group1.cfg" \
-    "$HERE/operateur/cfgs/mobile_group1.cfg" \
-    "$HERE/configs/mobile.cfg.template" \
-    "$HERE/configs/mobile.cfg" \
+    "$OPERATOR_ROOT/operateur/cfgs/mobile_group1.cfg" \
+    "$OPERATOR_ROOT/configs/mobile.cfg.template" \
+    "$OPERATOR_ROOT/configs/mobile.cfg" \
     "$BB_DIR/mobile_group1.cfg" \
     "$BB_DIR/mobile.cfg"
 do

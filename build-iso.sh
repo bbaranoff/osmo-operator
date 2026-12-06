@@ -56,6 +56,10 @@ ROOTFS="$WORK/rootfs"
 ISOROOT="$WORK/isoroot"
 LABEL="OSMO_EGPRS_V2"
 DIR="$(cd "$(dirname "$0")" && pwd)"
+# [2026-12-06] the neighbour repositories (operator, no_rf, osmo-gtk, pmos, scripts, configs,
+# calamares, addition): their roots, neighbour clone first, else $GSM_ROOT/<name>
+# shellcheck source=environment/paths.env
+. "$DIR/environment/paths.env"
 # The steps read configs/, scripts/... by RELATIVE path (apply_config_templates):
 # run from the repo whatever the caller's directory (osmo-iso starts us in the
 # output folder). The caller's directory is kept for the output files.

@@ -165,7 +165,7 @@ Recommends: pulseaudio, pulseaudio-utils, asterisk, wireshark
 Homepage: https://github.com/bbaranoff/osmo-operator
 Description: banc GSM/EGPRS Osmocom - lanceur, configurations, outils
  Le depot osmo-operator installe en /opt/GSM/osmo-operator : start-native.sh
- (lanceur natif : l operateur dans operateur/run.sh, puis qosmo et le DSP), les gabarits de
+ (lanceur natif : l operateur (depot operator), puis qosmo et le DSP), les gabarits de
  configuration Osmocom et Asterisk, les scripts reseau/WAN/SS7, les checks, le
  menu et les icones du bureau. Les demons Osmocom eux-memes (osmo-stp, hlr,
  msc, bsc, bts...) ne sont pas dans ce paquet : ils viennent du depot Osmocom
@@ -176,16 +176,18 @@ fi
 
 # ── pont ────────────────────────────────────────────────────────────────────
 if wanted pont; then
-    V="$(tree_version "$OSMO_OPERATOR_SRC")"
-    P="$WORK/pont"; D="$P/opt/GSM/osmo-operator/pont"
+    # [2026-12-06] the bridge is the no_rf repository
+    NO_RF_SRC="${NO_RF_ROOT:-$(dirname "$OSMO_OPERATOR_SRC")/no_rf}"
+    V="$(tree_version "$NO_RF_SRC")"
+    P="$WORK/pont"; D="$P/opt/GSM/no_rf/pont"
     mkdir -p "$D" "$P/DEBIAN"
-    install -m644 "$OSMO_OPERATOR_SRC"/pont/*.py "$D/"
+    install -m644 "$NO_RF_SRC"/pont/*.py "$D/"
     # The DSP bridge (pont_dsp.py -> pont.dsp.main).
     mkdir -p "$D/dsp"
-    install -m644 "$OSMO_OPERATOR_SRC"/pont/dsp/*.py "$D/dsp/"
-    install -m644 "$OSMO_OPERATOR_SRC/pont/README.md" "$D/" 2>/dev/null || true
+    install -m644 "$NO_RF_SRC"/pont/dsp/*.py "$D/dsp/"
+    install -m644 "$NO_RF_SRC/pont/README.md" "$D/" 2>/dev/null || true
     chmod 755 "$D/pont.py" "$D/pont_dsp.py"
-    write_preinst_guard "$P/DEBIAN" /opt/GSM/osmo-operator
+    write_preinst_guard "$P/DEBIAN" /opt/GSM/no_rf
     write_control "$P/DEBIAN" <<CTL
 Package: pont
 Version: $V

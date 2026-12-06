@@ -31,11 +31,12 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+: "${OPERATOR_ROOT:=$([ -d "$HERE/../operator/configs" ] && cd "$HERE/../operator" && pwd || echo "${GSM_ROOT:-/opt/GSM}/operator")}"   # [2026-12-06] the network templates
 GSM_ROOT="$(dirname "$HERE")"
 DIRS=("$HERE/configs" "${OSMOCOM_CFG:-/etc/osmocom}")
 BB_DIR="${MOBILE_BB_DIR:-/root/.osmocom/bb}"
-SIPC_CFGS=("$HERE/configs/osmo-sip-connector.cfg" "${OSMOCOM_CFG:-/etc/osmocom}/osmo-sip-connector.cfg")
-PJSIP_CFGS=("$HERE/configs/pjsip.conf" "${ASTERISK_CFG:-/etc/asterisk}/pjsip.conf")
+SIPC_CFGS=("$OPERATOR_ROOT/configs/osmo-sip-connector.cfg" "${OSMOCOM_CFG:-/etc/osmocom}/osmo-sip-connector.cfg")
+PJSIP_CFGS=("$OPERATOR_ROOT/configs/pjsip.conf" "${ASTERISK_CFG:-/etc/asterisk}/pjsip.conf")
 
 # Toutes les configs de mobile qui portent une ligne " codec ...-speed".
 mobile_cfgs(){

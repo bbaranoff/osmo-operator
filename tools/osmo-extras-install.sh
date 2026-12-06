@@ -183,7 +183,7 @@ import os, sys, gi
 gi.require_version("Gtk", "3.0"); gi.require_version("WebKit2", "4.1")
 from gi.repository import Gtk, GLib, WebKit2
 REPO = os.environ.get("OSMO_REPO", "/opt/GSM/osmo-operator")
-HTML = os.environ.get("OSMO_DINO_HTML", os.path.join(REPO, "configs/conky/dino.html"))
+HTML = os.environ.get("OSMO_DINO_HTML", os.path.join((os.environ.get("CONFIGS_ROOT") or "/opt/GSM/configs"), "conky/dino.html"))
 full = "--fullscreen" in sys.argv
 class W(Gtk.Window):
     def __init__(self):
@@ -251,11 +251,11 @@ OF
 
     # THE BENCH PHONE: the postmarketOS / Phosh VM. postmarketOS comes with
     # ModemManager, Calls and Chatty, and plugs onto the REAL bench modem
-    # (tools/osmo-phonesim-banc.py). tools/osmo-pmos.sh does the rest.
+    # (tools/osmo-phonesim-banc.py). pmos/tools/osmo-pmos.sh does the rest.
     cat > /usr/local/bin/osmo-pmos <<'PM'
 #!/bin/bash
-# osmo-pmos - the bench postmarketOS phone (see tools/osmo-pmos.sh).
-exec "${OSMO_REPO:-/opt/GSM/osmo-operator}/tools/osmo-pmos.sh" "$@"
+# osmo-pmos - the bench postmarketOS phone (see pmos/tools/osmo-pmos.sh).
+exec "${PMOS_ROOT:-/opt/GSM/pmos}/tools/osmo-pmos.sh" "$@"
 PM
     chmod 755 /usr/local/bin/osmo-pmos
 
@@ -372,8 +372,8 @@ PMD
     # and its format, then the modem and the voice.
     local ps
     for ps in qemu setup; do
-        [ -f "$OSMO_EXTRAS_REPO/tools/osmo-pmos-$ps.sh" ] \
-            && install -m 755 "$OSMO_EXTRAS_REPO/tools/osmo-pmos-$ps.sh" "/usr/local/bin/osmo-pmos-$ps"
+        [ -f "${PMOS_ROOT:-/opt/GSM/pmos}/tools/osmo-pmos-$ps.sh" ] \
+            && install -m 755 "${PMOS_ROOT:-/opt/GSM/pmos}/tools/osmo-pmos-$ps.sh" "/usr/local/bin/osmo-pmos-$ps"
     done
     # TWO FORMATS, TWO ICONS. Phosh lays itself out after the screen it is
     # given: tall and narrow is a phone; wide is a tablet - same image, same

@@ -40,6 +40,7 @@ set -euo pipefail
 
 GREEN='\033[0;32m'; CYAN='\033[0;36m'; YELLOW='\033[1;33m'; RED='\033[0;31m'; NC='\033[0m'
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+: "${OPERATOR_ROOT:=$([ -d "$HERE/../operator/configs" ] && cd "$HERE/../operator" && pwd || echo "${GSM_ROOT:-/opt/GSM}/operator")}"   # [2026-12-06] the network templates
 
 LINK="" DEV="" BAUD="9600" TX="" RX="" TXCMD="" RXCMD=""
 RECV_TIMEOUT="30" CONF="" DO_SELFTEST=0 DO_OFF=0 DO_EXAMPLES=0
@@ -124,10 +125,10 @@ write_block() {
 if [ "$DO_SELFTEST" = 1 ]; then
     echo -e "${CYAN}Autotest de la liaison payload ISM${NC}"
     case "$LINK" in
-        fifo)   python3 -I "$HERE/scripts/ism_payload.py" --selftest --link fifo \
+        fifo)   python3 -I "$OPERATOR_ROOT/scripts/ism_payload.py" --selftest --link fifo \
                     --tx "${TX:-/tmp/osmo_ism_tx}" --rx "${RX:-/tmp/osmo_ism_rx}" ;;
-        serial) python3 -I "$HERE/scripts/ism_payload.py" --selftest --link serial --serial "$DEV" ;;
-        *)      python3 -I "$HERE/scripts/ism_payload.py" --selftest ;;
+        serial) python3 -I "$OPERATOR_ROOT/scripts/ism_payload.py" --selftest --link serial --serial "$DEV" ;;
+        *)      python3 -I "$OPERATOR_ROOT/scripts/ism_payload.py" --selftest ;;
     esac
     exit $?
 fi

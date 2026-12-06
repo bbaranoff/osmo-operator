@@ -71,7 +71,7 @@ TYPE_HINT = Gdk.WindowTypeHint.NORMAL if (X11_FORCE or APP_MODE) else Gdk.Window
 KEEP_BELOW = (not APP_MODE) and ((not X11_FORCE) or os.environ.get("OSMO_DESKTOP_BELOW") == "1")
 
 REPO = os.environ.get("OSMO_REPO", "/opt/GSM/osmo-operator")
-HTML = os.environ.get("OSMO_DINO_HTML", os.path.join(REPO, "configs/conky/dino.html"))
+HTML = os.environ.get("OSMO_DINO_HTML", os.path.join((os.environ.get("CONFIGS_ROOT") or "/opt/GSM/configs"), "conky/dino.html"))
 WIN_W = int(os.environ.get("OSMO_DINO_W", "880" if APP_MODE else "400"))  # widget: the width of Conky
 WIN_H = int(os.environ.get("OSMO_DINO_H", "560" if APP_MODE else "260"))
 GAP_X = int(os.environ.get("OSMO_DINO_GAP_X", "24"))  # same gap_x as Conky

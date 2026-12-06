@@ -1,4 +1,4 @@
-# air-mesh.txt - who hears whom on the burst mesh (read by pont/airmesh.py).
+# air-mesh.txt - who hears whom on the burst mesh (read by no_rf/pont/airmesh.py).
 #
 # One edge per line:
 #     <node a> <node b> <attenuation dB> [uni]

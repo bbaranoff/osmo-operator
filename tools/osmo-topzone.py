@@ -68,7 +68,7 @@ TOP_BOX = (320, 60, 1110, 500)          # LAB GSM card (x,y,w,h) - the RENDERING
 # released; both are needed.
 INJECT_CSS = "#card{bottom:auto!important;height:auto!important}"
 REPO = os.environ.get("OSMO_REPO", "/opt/GSM/osmo-operator")
-HTML = os.environ.get("OSMO_LABGSM_HTML", os.path.join(REPO, "configs/conky/labgsm.html"))
+HTML = os.environ.get("OSMO_LABGSM_HTML", os.path.join((os.environ.get("CONFIGS_ROOT") or "/opt/GSM/configs"), "conky/labgsm.html"))
 FFT_RUN = os.environ.get("OSMO_FFT_DIR", "/run/osmo-fft")
 
 

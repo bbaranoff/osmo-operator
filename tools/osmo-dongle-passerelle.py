@@ -57,7 +57,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
-sys.path.insert(0, os.path.join(REPO, "scripts"))
+sys.path.insert(0, os.path.join(os.environ.get("OPERATOR_ROOT") or "/opt/GSM/operator", "scripts"))   # sms_notify.py: operator
 
 from sms_notify import notifier  # noqa: E402
 

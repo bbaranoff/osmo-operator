@@ -128,7 +128,7 @@ if [ "$BUILD_DESKTOP" = yes ]; then
     OVR=/usr/share/glib-2.0/schemas/99-osmo-live.gschema.override
     FOND=/usr/share/backgrounds/gsm-lab-ville.jpg
     for f in gsm-lab-ville.jpg gsm-lab-antenne.jpg gsm-lab-fond.jpg; do
-        [ -f "$REPO/configs/$f" ] && install -Dm644 "$REPO/configs/$f" "/usr/share/backgrounds/$f"
+        [ -f "${CONFIGS_ROOT:-/opt/GSM/configs}/$f" ] && install -Dm644 "${CONFIGS_ROOT:-/opt/GSM/configs}/$f" "/usr/share/backgrounds/$f"
     done
     [ -f "$FOND" ] || FOND=/usr/share/backgrounds/gsm-lab-fond.jpg
     printf "[org.gnome.desktop.session]\nidle-delay=uint32 0\n\n[org.gnome.desktop.screensaver]\nlock-enabled=false\nidle-activation-enabled=false\n\n[org.gnome.settings-daemon.plugins.power]\nsleep-inactive-ac-type='nothing'\nsleep-inactive-battery-type='nothing'\n\n[org.gnome.desktop.input-sources]\nsources=[('xkb','%s')]\n" \
@@ -163,9 +163,9 @@ if [ "$BUILD_DESKTOP" = yes ]; then
     ln -sf "$REPO/tools/osmo-op.sh"       /usr/local/bin/osmo-op
     ln -sf "$REPO/tools/osmo-drivers.sh"  /usr/local/bin/osmo-drivers
     ln -sf "$REPO/tools/overlay-draw.py"  /usr/local/bin/overlay-draw
-    ln -sf "$REPO/tools/osmo-c123-gtk.py" /usr/local/bin/c123
-    ln -sf "$REPO/tools/osmo-c123-gtk.py" /usr/local/bin/osmo-c123
-    for l in osmo-ms-pont osmo-gtk constellation iq-visual; do ln -sf "$REPO/tools/osmo-ms-pont.py" "/usr/local/bin/$l"; done
+    ln -sf "${OSMO_GTK_ROOT:-/opt/GSM/osmo-gtk}/tools/osmo-c123-gtk.py" /usr/local/bin/c123
+    ln -sf "${OSMO_GTK_ROOT:-/opt/GSM/osmo-gtk}/tools/osmo-c123-gtk.py" /usr/local/bin/osmo-c123
+    for l in osmo-ms-pont osmo-gtk constellation iq-visual; do ln -sf "${OSMO_GTK_ROOT:-/opt/GSM/osmo-gtk}/tools/osmo-ms-pont.py" "/usr/local/bin/$l"; done
 
     # Conky and the panel, kept alive for the whole session (same watchdog as the ISO)
     if [ -s "$OV/osmo-desktop-panel" ]; then
@@ -180,8 +180,8 @@ if [ "$BUILD_DESKTOP" = yes ]; then
 fi
 
 # Bench aliases (banc-rssi, banc-trx, c123-1...): profile.d AND real commands, desktop or not
-if [ -f /opt/GSM/osmo-operator/scripts/osmo-banc-aliases.sh ]; then
-    install -m644 /opt/GSM/osmo-operator/scripts/osmo-banc-aliases.sh /etc/profile.d/98-osmo-banc-aliases.sh
+if [ -f /opt/GSM/scripts/osmo-banc-aliases.sh ]; then
+    install -m644 /opt/GSM/scripts/osmo-banc-aliases.sh /etc/profile.d/98-osmo-banc-aliases.sh
     bash /opt/GSM/osmo-operator/tools/osmo-banc-cmd.sh --install /usr/local/bin
 fi
 

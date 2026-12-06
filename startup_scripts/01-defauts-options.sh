@@ -161,7 +161,7 @@ Usage : ./start-native.sh [options] [mode]
                         du layer1 osmocom-bb (c54x_exe/run.sh FIRMWARE_FLASH=...). Pile
                         L23 et interface dans le firmware : pas d'osmocon ni de mobile,
                         rvinterf decode les traces, ecran couleur du C139 dans
-                        tools/osmo-c123-gtk.py --modele c139. MAGNETITE_FLASH=<image>
+                        c123 --modele c139. MAGNETITE_FLASH=<image>
                         (defaut /opt/GSM/firmware/magnetite/c139-flash.img).
                             ./start-native.sh --bts --ms-magnetite   la BTS et le C139 Magnetite, par l'air
                             ./start-native.sh --ms-magnetite         le C139 Magnetite seul, par le pont
@@ -394,7 +394,7 @@ while [ $# -gt 0 ]; do
                        # would also reach instance 1 (the BTS radio), which would
                        # boot Magnetite instead of the trx firmware. It is only
                        # passed to the mobile (exec below).
-                       # MS_MAGNETITE IS exported: osmo-operator/operateur/run_modules/08-gabarits.sh
+                       # MS_MAGNETITE IS exported: operator/operateur/run_modules/08-gabarits.sh
                        # regenerates the templates in run.sh (another bash), and
                        # without it generate_configs.sh sets SDCCH8 on TS1
                        # (__TS1_PCHAN_BTS0__): IMM ASS on TS1, SABM of Magnetite

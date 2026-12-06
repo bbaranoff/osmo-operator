@@ -168,8 +168,8 @@ def main():
     for r in range(0, H, 2):
         s = "".join(cell(g[r][x], g[r + 1][x]) for x in range(W))
         out.append('"' + s + '  %s"')
-    dst = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                        "..", "configs", "screenfetch", "osmo-lab.sh"))
+    dst = os.path.join(os.environ.get("CONFIGS_ROOT") or "/opt/GSM/configs",
+                       "screenfetch", "osmo-lab.sh")   # [2026-12-06] configs repository
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     with open(dst, "w") as f:
         f.write(EN_TETE.replace("@W@", str(W + 2)) + "\n".join(out) + ")\n")

@@ -51,7 +51,7 @@
 # It generalises the vlc wrapper of step 8e (85-installeur-bureau.sh: xhost,
 # runuser, PULSE_SERVER, XDG_RUNTIME_DIR) to all applications holding secrets,
 # conditionally: if the disk is not unlocked the application runs as root.
-_CH_SRC="$DIR/configs/crypthome"
+_CH_SRC="${CONFIGS_ROOT:-/opt/GSM/configs}/crypthome"
 if [ ! -d "$_CH_SRC" ]; then
     echo -e "  ${YELLOW}!${NC} configs/crypthome absent - etape 8i sautee"
     return 0
@@ -210,7 +210,7 @@ install -m 0755 "$DIR/tools/unimatrix.py"          "$ROOTFS/usr/local/bin/unimat
 # the console font of that rain: the bench's 8x16 with the half-width katakana
 # in it (no font of console-setup has them) - osmo-rec loads it, then puts the
 # console's own font back
-install -D -m 0644 "$DIR/configs/console/osmo-matrix.psf.gz" "$ROOTFS/usr/local/share/osmo-operator/osmo-matrix.psf.gz"
+install -D -m 0644 "${CONFIGS_ROOT:-/opt/GSM/configs}/console/osmo-matrix.psf.gz" "$ROOTFS/usr/local/share/osmo-operator/osmo-matrix.psf.gz"
 install -m 0755 "$_CH_SRC/osmo-rec"               "$ROOTFS/usr/local/sbin/osmo-rec"
 install -m 0755 "$_CH_SRC/osmo-valider-session"   "$ROOTFS/usr/local/bin/osmo-valider-session"
 # the « Tout oublier ? » pseudo-neuralyzer (Yes: flash, wiped; No: passphrase).
@@ -321,7 +321,7 @@ install -m 0644 "$_CH_SRC/unlock-home.service"    "$ROOTFS/etc/systemd/system/un
 install -Dm0644 "$_CH_SRC/60-osmo-session.conf" "$ROOTFS/usr/local/share/osmo/60-osmo-session.conf"
 # /opt/log: all our logs in one flat directory, in the encrypted volume once
 # /home is open (unlock-home), never on the system disk
-install -D -m 0644 "$DIR/configs/tmpfiles/osmo-log.conf" "$ROOTFS/etc/tmpfiles.d/osmo-log.conf"
+install -D -m 0644 "${OPERATOR_ROOT:-/opt/GSM/operator}/configs/tmpfiles/osmo-log.conf" "$ROOTFS/etc/tmpfiles.d/osmo-log.conf"
 rmdir "$ROOTFS/var/log/osmocom" 2>/dev/null || true
 
 # Configuration: __OWNER__ is the only per-image setting. CRYPTHOME_UUID stays

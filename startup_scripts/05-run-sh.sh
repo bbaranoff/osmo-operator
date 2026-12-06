@@ -9,7 +9,7 @@ mkdir -p "$RUN_DIR" "$LOG_DIR" /root/.osmocom/bb 2>/dev/null || true
 if [ -d /opt/log ] && [ "$LOG_DIR" != /opt/log ]; then ln -sfn "$LOG_DIR" /opt/log/banc 2>/dev/null || true; fi
 # --- 2. path / binary detection -----------------------------------------------
 say_begin "Resolution des lanceurs"
-# RUN_SH (explicit, else osmo-operator/operateur/run.sh) brings up the OPERATOR: core,
+# RUN_SH (explicit, else operator/operateur/run.sh) brings up the OPERATOR: core,
 # BTS, side-car, tmux. The Calypso chain is never in its plan when start.sh runs it:
 #   DSP chain     DSP_MODULES_RETIRES (calypso, l2), then c54x_exe/run.sh --dsp, --qosmo, --norf
 #                 (14-demarrage.sh, phases 3 to 5)
@@ -47,11 +47,11 @@ if [ "$DSP_BANC" = 1 ]; then
 fi
 : "${CALYPSO_BRIDGE:=pont}"
 # [2026-12-04] THREE LAUNCHERS, one per repository, each for its own part:
-#   RUN_SH     osmo-operator/operateur/run.sh   the operator (core network, BTS, side-car, tmux)
+#   RUN_SH     operator/operateur/run.sh        the operator (core network, BTS, side-car, tmux)
 #   QOSMO_RUN  qosmo/run.sh                     qosmocon: QEMU -M calypso + firmware (gr-gsm chain)
 #   BANC_DSP   c54x_exe/run.sh                  --dsp (dspcon) --qosmo (qosmocon + mobile) --norf
 # RUN_ROOT stays the qosmo tree (its build/: qemu-system-arm, qosmocon).
-: "${RUN_SH:=$HERE/operateur/run.sh}"
+: "${RUN_SH:=$OPERATOR_ROOT/operateur/run.sh}"   # [2026-12-06] the operator repository
 : "${QOSMO_RUN:=${OQC_ROOT:-$GSM_ROOT/${CALYPSO_FORK:-qosmo}}/run.sh}"
 export QOSMO_RUN
 for _l in "$RUN_SH" "$QOSMO_RUN"; do
@@ -86,9 +86,9 @@ RUN_ROOT="$(dirname "$QOSMO_RUN")"
 # alleger_audio). audio-chain.sh is idempotent; AUDIO_ALLEGER=0 to leave
 # everything alone, AUDIO_AEC_METHOD=webrtc to keep the webrtc canceller.
 audio_start() {
-    [ -f "$HERE/scripts/audio-chain.sh" ] || return 0
+    [ -f "$OPERATOR_ROOT/scripts/audio-chain.sh" ] || return 0
     say_begin "Audio (PulseAudio allege)"
-    if bash "$HERE/scripts/audio-chain.sh" 5 >/opt/log/osmo-audio-chain.log 2>&1; then
+    if bash "$OPERATOR_ROOT/scripts/audio-chain.sh" 5 >/opt/log/osmo-audio-chain.log 2>&1; then
         say_end " OK " "$C_OK" "Audio (PulseAudio allege)" "journal /opt/log/osmo-audio-chain.log"
     else
         say_end " !! " "$C_KO" "Audio (PulseAudio allege)" "voir /opt/log/osmo-audio-chain.log"

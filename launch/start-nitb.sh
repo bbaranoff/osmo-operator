@@ -23,6 +23,8 @@ set -eu
 
 # Repository root (this script lives in launch/).
 HERE="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+# [2026-12-06] the network scripts (entrypoint.sh) are in the operator repository
+OPERATOR_ROOT="${OPERATOR_ROOT:-$([ -d "$HERE/../operator/scripts" ] && cd "$HERE/../operator" && pwd || echo "${GSM_ROOT:-/opt/GSM}/operator")}"
 IMAGE_NITB="${IMAGE_NITB:-osmocom-nitb}"
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; CYAN='\033[0;36m'; NC='\033[0m'
@@ -44,8 +46,8 @@ fi
 # Test PRESENCE, not the exec bit: the file is 644 in the repository; +x is
 # set downstream by generate_configs.sh (in the generated, mounted directory)
 # and by Dockerfile.run (`chmod +x /scripts/*.sh` in the image).
-if [ ! -s "${HERE}/scripts/entrypoint.sh" ]; then
-    echo -e "${RED}scripts/entrypoint.sh absent ou vide.${NC}"
+if [ ! -s "${OPERATOR_ROOT}/scripts/entrypoint.sh" ]; then
+    echo -e "${RED}${OPERATOR_ROOT}/scripts/entrypoint.sh absent ou vide.${NC}"
     echo -e "L'image ${IMAGE_NITB} a son entrypoint dans /etc/osmocom, que start-docker.sh"
     echo -e "recouvre par le dossier de config genere. Sans ce fichier, le"
     echo -e "conteneur demarrerait sans entrypoint - alors que l'image"

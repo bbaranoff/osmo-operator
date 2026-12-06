@@ -21,6 +21,15 @@ else
     else
         : "${OQC_ROOT:=$GSM_ROOT/$CALYPSO_FORK}"
     fi
+    # [2026-12-06] the neighbour repositories this one delegates to (as paths.env)
+    for _r in operator:OPERATOR_ROOT no_rf:NO_RF_ROOT osmo-gtk:OSMO_GTK_ROOT pmos:PMOS_ROOT scripts:SCRIPTS_ROOT configs:CONFIGS_ROOT calamares:CALAMARES_ROOT addition:ADDITION_ROOT; do
+        _n="${_r%%:*}"; _v="${_r#*:}"
+        [ -n "${!_v:-}" ] && continue
+        if [ -d "$HERE/../$_n" ]; then printf -v "$_v" '%s' "$(cd "$HERE/../$_n" && pwd)"
+        else printf -v "$_v" '%s' "$GSM_ROOT/$_n"; fi
+        export "${_v?}"
+    done; unset _r _n _v
+    export OSMO_OPERATOR_ROOT="${OSMO_OPERATOR_ROOT:-$HERE}"
     say_end " OK " "$C_OK" "Chargement de l'environnement" "fallback minimal"
 fi
 : "${RUN_DIR:=/run/osmo-direct}"

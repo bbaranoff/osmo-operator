@@ -49,8 +49,8 @@ if [ "${CALYPSO_BRIDGE:-}" = pont ]; then
     # pont/pont.py). PONT_PY remains available to try a variant, as an
     # explicit choice.
     # grgsm setup: its bridge is pont.py (pont_dsp.py is the DSP setup's,
-    # launched by c54x_exe/run.sh). See pont/pont.py.
-    _PONT="${PONT_PY:-$HERE/pont/pont.py}"
+    # launched by c54x_exe/run.sh). See no_rf/pont/pont.py.
+    _PONT="${PONT_PY:-$NO_RF_ROOT/pont/pont.py}"
 
     # ── THE BRIDGE MUST KNOW WHICH CELL IT WORKS ON ─────────────────────────
     # pont.py does the channel coding/decoding between the QEMU Calypso and
@@ -117,8 +117,8 @@ fi
 # transceiver slots are needed, and how they are obtained without modifying
 # a line of qosmo.
 if [ "${AIR_MESH:-0}" = "1" ]; then
-    _AIRMESH="${AIRMESH_PY:-${HERE}/pont/airmesh.py}"
-    [ -f "$_AIRMESH" ] || _AIRMESH=/opt/GSM/osmo-operator/pont/airmesh.py
+    _AIRMESH="${AIRMESH_PY:-${NO_RF_ROOT}/pont/airmesh.py}"
+    [ -f "$_AIRMESH" ] || _AIRMESH=/opt/GSM/no_rf/pont/airmesh.py
     if [ ! -f "$_AIRMESH" ]; then
         printf '  %sair-mesh%s : airmesh.py introuvable - maillage de bursts non lance\n' "${C_KO:-}" "${C_Z:-}"
     else

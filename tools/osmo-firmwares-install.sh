@@ -130,8 +130,8 @@ osmo_gnuarm_install() {
     fi
     # $GNUARM_DIR/install/bin in the PATH of every login shell
     # (scripts/osmo-gnuarm-profile.sh -> /etc/profile.d/97-osmo-gnuarm.sh)
-    if [ -f "${REPO:-/opt/GSM/osmo-operator}/scripts/osmo-gnuarm-profile.sh" ]; then
-        install -m644 "${REPO:-/opt/GSM/osmo-operator}/scripts/osmo-gnuarm-profile.sh" /etc/profile.d/97-osmo-gnuarm.sh \
+    if [ -f "${SCRIPTS_ROOT:-/opt/GSM/scripts}/osmo-gnuarm-profile.sh" ]; then
+        install -m644 "${SCRIPTS_ROOT:-/opt/GSM/scripts}/osmo-gnuarm-profile.sh" /etc/profile.d/97-osmo-gnuarm.sh \
             && _fw_ok "PATH : $GNUARM_DIR/install/bin (/etc/profile.d/97-osmo-gnuarm.sh, nouveaux shells)"
     fi
 }

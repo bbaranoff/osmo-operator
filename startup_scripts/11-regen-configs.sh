@@ -67,7 +67,9 @@ regen_configs_natif() {
         printf '  %ssauvegarde%s %s\n' "${C_DIM:-}" "${C_Z:-}" "$sav"
 
     (
-        cd "$HERE" || exit 1
+        # [2026-12-06] the templates (configs/, scripts/, generate_configs.sh) are read by
+        # relative path: from the operator repository.
+        cd "$OPERATOR_ROOT" || exit 1
         # BEFORE sourcing. lib/gabarits.sh pins ENCRYPTION to "a5 1" and
         # HOST_IP to 127.0.0.1 with ":=" when they are empty, and gc_load then
         # treats those values as the caller's choice.
@@ -90,8 +92,8 @@ regen_configs_natif() {
         [ -n "$hub" ] && export OSMO_HUB_IP="$hub"
         unset OSMO_NO_REGEN
 
-        # shellcheck source=lib/gabarits.sh
-        . "$HERE/lib/gabarits.sh" || exit 1
+        # shellcheck source=/opt/GSM/operator/lib/gabarits.sh
+        . "$OPERATOR_ROOT/lib/gabarits.sh" || exit 1
 
         apply_config_templates "$tmp" \
             "$core_ip" "$gw_ip" \

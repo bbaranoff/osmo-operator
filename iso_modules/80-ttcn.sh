@@ -10,8 +10,8 @@
 [ "$ISO_LITE" = 1 ] && { echo -e "  ${CYAN}[8b/9] TTCN-3 absent de l image lite${NC}"; return 0; }
 
 echo -e "${GREEN}[8b/9] TTCN-3 : eclipse-titan + osmo-ttcn3-hacks...${NC}"
-if bash "$DIR/scripts/ttcn.sh" --root "$ROOTFS" titan sources; then
-    echo -e "  ${GREEN}✓${NC} TTCN-3 pret : ${CYAN}sudo /opt/GSM/osmo-operator/scripts/ttcn.sh run hlr${NC}"
+if bash "${OPERATOR_ROOT:-/opt/GSM/operator}/scripts/ttcn.sh" --root "$ROOTFS" titan sources; then
+    echo -e "  ${GREEN}✓${NC} TTCN-3 pret : ${CYAN}sudo /opt/GSM/operator/scripts/ttcn.sh run hlr${NC}"
 else
     echo -e "  ${YELLOW}!${NC} TTCN-3 incomplet dans l image (voir ci-dessus), construction poursuivie"
 fi

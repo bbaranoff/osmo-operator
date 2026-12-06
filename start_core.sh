@@ -17,4 +17,4 @@
 # =============================================================================
 HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 PHASE=core
-. "$HERE/scripts/start-phase.sh"
+. "${SCRIPTS_ROOT:-/opt/GSM/scripts}/start-phase.sh"

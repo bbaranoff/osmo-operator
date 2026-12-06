@@ -55,6 +55,8 @@ import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+# [2026-12-06] osmo_gtk_style lives in the osmo-gtk repository
+sys.path.insert(0, os.path.join(os.environ.get("OSMO_GTK_ROOT") or os.path.join(os.environ.get("GSM_ROOT", "/opt/GSM"), "osmo-gtk"), "tools"))
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import osmo_gtk_style as style  # noqa: E402  (style.Molette: the wheel rule of every osmo-gtk view)
 
@@ -82,7 +84,7 @@ ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07|\r")
 REPO = os.environ.get("OSMO_REPO", "/opt/GSM/osmo-operator")
 INFO_PAGE = "file:///usr/share/osmo-operator/info.html"
 if not os.path.exists("/usr/share/osmo-operator/info.html"):
-    INFO_PAGE = "file://" + os.path.join(REPO, "configs/info.html")
+    INFO_PAGE = "file://" + os.path.join((os.environ.get("CONFIGS_ROOT") or "/opt/GSM/configs"), "info.html")
 
 CSS = b"""
 .osmo-launch { background: none; background-color: transparent; border: none;

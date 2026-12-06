@@ -37,6 +37,9 @@ MODDIR="$INST_TREE/install_modules"
 : "${GSM_ROOT:=/opt/GSM}"
 : "${OSMOCOM_HOME:=$HOME/.osmocom}"
 export INST_TREE GSM_ROOT OSMOCOM_HOME
+# [2026-12-06] the neighbour repositories this one delegates to (OPERATOR_ROOT, NO_RF_ROOT...)
+# shellcheck source=environment/paths.env
+. "$INST_TREE/environment/paths.env"
 
 # ── Options ──────────────────────────────────────────────────────────────────
 DRY=0 ONLY="" SKIP="" ACTION=install REINSTALL=0

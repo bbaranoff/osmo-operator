@@ -191,7 +191,7 @@ for i in $(seq 1 "$N_OPS"); do
     done
     # The relay must understand strip=: a correct config on a relay that
     # ignores it is just as broken as a config without strip.
-    if inside "$i" 'grep -q lookup_strip /opt/GSM/osmo-operator/scripts/sms-interop-relay.py 2>/dev/null || grep -q lookup_strip /etc/osmocom/sms-interop-relay.py 2>/dev/null || grep -rq lookup_strip /usr/local/bin 2>/dev/null'; then
+    if inside "$i" 'grep -q lookup_strip /opt/GSM/operator/scripts/sms-interop-relay.py 2>/dev/null || grep -q lookup_strip /etc/osmocom/sms-interop-relay.py 2>/dev/null || grep -rq lookup_strip /usr/local/bin 2>/dev/null'; then
         ok "op${i} : le relais SMS gere strip="
     else
         warn "op${i} : relais SMS sans lookup_strip - version anterieure, SMS WAN muets"

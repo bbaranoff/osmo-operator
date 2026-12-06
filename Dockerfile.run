@@ -28,23 +28,28 @@ FROM ${BASE} AS osmocom-run
 #                    image already has them, but at the state of ITS build;
 #                    this COPY refreshes osmo-start.sh / status.sh / check.sh /
 #                    audio-chain.sh too.
-# The repository tracks these files as 644: the +x bit is set AFTER all COPYs,
-# in the RUN further down. A COPY placed after that chmod would reset the mode.
-COPY scripts/* /etc/osmocom/
-COPY scripts/entrypoint.sh /scripts/
-
+# The repository tracks these files as 644: the +x bit is set AFTER all copies,
+# in the RUN further down. A copy placed after that chmod would reset the mode.
+# [2026-12-06] They come from the operator repository (cloned in the base image
+# at /opt/GSM/operator, pulled here), no longer from this build context.
+ARG QEMU_CACHE_BUST
+RUN : "${QEMU_CACHE_BUST:-}" && for d in operator no_rf osmo-gtk pmos scripts configs calamares addition; do \
+      [ -d "/opt/GSM/$d/.git" ] || { echo "[warn] /opt/GSM/$d absent de l image de base"; continue; }; \
+      (cd "/opt/GSM/$d" && GIT_TERMINAL_PROMPT=0 git pull -q --ff-only) \
+        || echo "[warn] git pull $d impossible (reseau du build) - on garde l arbre du clone de base"; \
+    done
 # ── Osmocom configs (templates with __XXX__ placeholders) ─────────────────────
 # All configs are copied; the real values are injected at start-up by
 # start-docker.sh (apply_config_templates) and mounted as volumes.
-COPY configs/*.conf /etc/asterisk/
-COPY configs/*.cfg configs/sms-routing.conf /etc/osmocom/
-COPY configs/mobile.cfg /root/.osmocom/bb/mobile.cfg
-COPY configs/asound.conf /etc/
+RUN set -e; O=/opt/GSM/operator; mkdir -p /scripts /root/.osmocom/bb; \
+    cp $O/scripts/* /etc/osmocom/; cp $O/scripts/entrypoint.sh /scripts/; \
+    cp $O/configs/*.conf /etc/asterisk/; cp $O/configs/*.cfg $O/configs/sms-routing.conf /etc/osmocom/; \
+    cp $O/configs/mobile.cfg /root/.osmocom/bb/mobile.cfg; cp $O/configs/asound.conf /etc/
 
 # ── Burst-level TRX bridge (CALYPSO_BRIDGE=pont) ──────────────────────────────
 # pont.py is NOT copied and no PONT_PY is exported: the repository tree under
-# /opt/GSM/osmo-operator is the single source. start-native.sh resolves
-# $NITB_ROOT/pont/pont.py and c54x_exe/run.sh (MODE=dsp) picks pont_dsp.py;
+# /opt/GSM/no_rf is the single source. start-native.sh resolves
+# $NO_RF_ROOT/pont/pont.py and c54x_exe/run.sh (MODE=dsp) picks pont_dsp.py;
 # each launcher has its own default.
 
 # Execute bits. MUST stay AFTER all the COPYs above.
@@ -72,7 +77,6 @@ RUN ln -sf /etc/osmocom/osmo-disclaimer.sh /etc/osmo-disclaimer.sh && \
 # start-docker.sh passes --build-arg QEMU_CACHE_BUST=$(date +%s). An ARG
 # invalidates the cache at its FIRST USE, not at its declaration: hence the
 # `: "${QEMU_CACHE_BUST:-}"` at the head of each RUN below, which consumes it.
-ARG QEMU_CACHE_BUST
 
 # The base image clone leaves HEAD on the default branch: a plain pull is
 # enough. The pull must never kill the build: the build network may fail

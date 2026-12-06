@@ -22,7 +22,9 @@
 set -uo pipefail
 cd "$(dirname "$(readlink -f "$0")")/.."
 MODE="${1:?build|start}"; OUT="${2:?fichier}"; BUILD_CONFIG="${3:-}"
-EX="globals.conf.example"; GC="globals.conf"
+# [2026-12-06] globals.conf and its model live in the operator repository
+_OP="${OPERATOR_ROOT:-$([ -d ../operator ] && cd ../operator && pwd || echo /opt/GSM/operator)}"
+EX="$_OP/globals.conf.example"; GC="$_OP/globals.conf"
 
 conf_val() {   # conf_val FILE VAR -> value or nothing (status 1)
     [ -r "$1" ] || return 1

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # osmo-firmware-seul.sh - ONE osmocom-bb firmware ALONE on one more emulated Calypso,
-# next to the running bench (the "Firmware" tab of osmo-gtk, tools/osmo-ms-pont.py).
+# next to the running bench (the "Firmware" tab of osmo-gtk).
 #
 # It does what `banc-rssi` does (scripts/osmo-banc-aliases.sh), for any firmware on
 # the disk: INSTANCE 4 of /opt/GSM/c54x_exe/run.sh (its own /dev/shm/calypso4, RUNDIR
@@ -18,7 +18,7 @@
 #   osmo-firmware-seul.sh start MODEL FILE.elf  (root) stops what runs in instance 4, then starts it
 #   osmo-firmware-seul.sh stop                  (root) = banc-rssi --stop
 #   osmo-firmware-seul.sh status                state of instance 4, without root
-#   the screen: /usr/bin/python3 tools/osmo-c123-gtk.py --instance 4   (alias c123-3)
+#   the screen: c123 --instance 4 (osmo-gtk)   (alias c123-3)
 #
 # WHAT run.sh CAN RUN, unmodified:
 #   - FIRMWARE_APP=<app> only takes board/compal_e88/<app>.highram.elf (run.sh:
@@ -46,8 +46,8 @@ INST="${OSMO_FW_INSTANCE:-4}"
 RUNDIR_I="/tmp/c54x-pont$INST"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # IMSI, Ki, ARFCN of each BTS and the writing of the mobile configs: lib/ms-cfg.sh
-# shellcheck source=../lib/ms-cfg.sh
-. "$HERE/../lib/ms-cfg.sh"
+# shellcheck source=/opt/GSM/operator/lib/ms-cfg.sh
+. "${OPERATOR_ROOT:-${GSM_ROOT:-/opt/GSM}/operator}/lib/ms-cfg.sh"
 APP_BOARD=compal_e88          # the only board FIRMWARE_APP knows (run.sh _FW)
 
 dire()  { printf '[firmware seul] %s\n' "$*"; }
@@ -149,7 +149,7 @@ etat() {
     done
     if pid_vivant air >/dev/null; then echo "  sur l air du banc (pont/air.py, vers l instance 1)"
     elif en_marche; then echo "  sans air.py (BTS classique : copie du pont ; ou AIR=0)"; fi
-    en_marche && echo "  journaux : $RUNDIR_I/*.log ; ecran : /usr/bin/python3 $HERE/osmo-c123-gtk.py --instance $INST"
+    en_marche && echo "  journaux : $RUNDIR_I/*.log ; ecran : c123 --instance $INST"
     return 0
 }
 
@@ -366,7 +366,7 @@ demarrer() {
     # the TS1 phone), and run.sh --stop of instance 1 takes them down with it. With this file in
     # the RUNDIR a bench relaunch spares the lone firmware there, as it always spared instance 4.
     mkdir -p "$RUNDIR_I" && printf '%s %s\n' "$modele" "$fichier" > "$RUNDIR_I/firmware-seul"    # read by the Mobile tab
-    dire "lance. Ecran : /usr/bin/python3 $HERE/osmo-c123-gtk.py --instance $INST ; arret : $0 stop"
+    dire "lance. Ecran : c123 --instance $INST ; arret : $0 stop"
 }
 
 case "${1:-}" in

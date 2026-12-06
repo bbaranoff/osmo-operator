@@ -99,7 +99,7 @@ How to run them (disposable container, VM, unattended `nbconvert`): [README-note
 
 ## Supplements
 
-What is not in the ISO installs with `sudo ./addition.sh` (a checklist window, or flags):
+What is not in the ISO installs with `sudo addition` (repository `addition`) (a checklist window, or flags):
 
 | Flag | Installs |
 |---|---|
@@ -160,6 +160,26 @@ What is not in the ISO installs with `sudo ./addition.sh` (a checklist window, o
 |---|---|
 | ![Constellation: constellation, eye diagram, burst I/Q, TDMA grid](doc/images/constellation.png) | ![osmo-iso: the image build form](doc/images/osmo-iso-gtk.png) |
 
+## The bench repositories
+
+Since 2026-12-06 osmo-operator is the orchestration (launchers, ISO, Docker, desktop, tools,
+checks) and delegates to neighbour repositories, each expected at `/opt/GSM/<name>` or next
+to osmo-operator (`environment/paths.env` resolves them; each root can be overridden):
+
+| repository | what | commands |
+|---|---|---|
+| `operator` (`OPERATOR_ROOT`) | the Osmocom network: templates (`configs/*.cfg`, Asterisk), network scripts, `lib/` (templates, `ms-cfg.sh`, `audio.sh`), `generate_configs.sh`, `globals.conf`, `operateur/run.sh`, `install.sh` of the Osmocom stack and its patches | `operator`, `op_norf` |
+| `no_rf` (`NO_RF_ROOT`) | the bridge to osmo-bts-trx and the air between the Calypsos (`pont/`), inspired by fixeria's fake_trx | `no_rf`, `norf` |
+| `osmo-gtk` (`OSMO_GTK_ROOT`) | the bench window, the emulated C123, the chips, the phone skins | `osmo-gtk`, `c123`, `IC-gtk` |
+| `pmos` (`PMOS_ROOT`) | the postmarketOS phone in QEMU | `osmo-pmos*` |
+| `scripts` (`SCRIPTS_ROOT`) | the bench scripts (start-phase, ms-flotte, dsp-rom-max, egprs-dsp, magnetite-c139, profiles) | |
+| `configs` (`CONFIGS_ROOT`) | desktop and system settings (conky, plymouth, crypthome, wallpapers), the 4G configs | |
+| `calamares` (`CALAMARES_ROOT`) | the ISO installer | |
+| `addition` (`ADDITION_ROOT`) | the supplements not shipped in the ISO | `addition` |
+| `qosmo`, `c54x_exe` | the Calypso phone: ARM side (QEMU) and DSP side | `qosmocon`, `dspcon` |
+
+Each has `make install` for its commands; each command prints its role in yellow at start.
+
 ## Repository layout
 
 | Path | Purpose |
@@ -168,26 +188,21 @@ What is not in the ISO installs with `sudo ./addition.sh` (a checklist window, o
 | `startup_scripts/` | the launcher's steps, sourced in order by `start.sh` (options, node identity, environment, DSP bench menu, mobile plan, config regeneration, start) |
 | `launch/` | the other launchers: `start-docker.sh` (containers, N operators), `start-interstp.sh` (the SS7 hub node), `start-multi.sh` (native + Docker operators), `start-nitb.sh`, `start-oqc.sh`, `osmo-launch.sh` |
 | `environment/` | `load.env`, `paths.env`, `modes.env`: variable precedence and path resolution ([README](environment/README.md)) |
-| `globals.conf`, `globals.conf.example`, `generate_configs.sh` | the network settings (ARFCN, PLMN, …) and the only script that substitutes them into the templates |
-| `configs/` | configuration templates for every daemon (`osmo-*.cfg`, Asterisk, open5gs, `gprs/`, `conky/`), wallpapers and screenshots |
-| `lib/` | `gabarits.sh` (template substitution), `audio.sh` (PulseAudio + GAPK chain) |
-| `pont/` | the radio bridges between the emulated Calypso and `osmo-bts-trx`: `pont.py` (gr-gsm), `pont_dsp.py` (DSP), `air.py`/`airmesh.py` (over-the-air between Calypsos), `dsp/` ([README](pont/README.md)) |
-| `scripts/` | run-time services and diagnostics: SMS relay (`sms-interop-relay.py`), audio (`gapk-start.sh`, `audio-diag.sh`), `call-diag.sh`, `banc-repro.sh`, `egprs-dsp.sh`, `magnetite-c139.sh`, the bench aliases, the Docker entrypoint and in-container `run.sh` |
 | `checks/` | read-only health checks of a running stack (`check_all.sh`, `ss7_check.sh`, `diag-*.sh`, `annuaire.sh`) |
 | `network/` | WAN table, mesh, firewall, VirtualBox interconnect, ISM payload, LoRa link (`setup-lora-link.sh`) and payload switch (`setup-lora-payload.sh`), IP plan, loopbacks |
 | `navigation/`, `ss7-console.py` | the SS7 console (MAP/TCAP/SCCP/M3UA, TUI, diagnostics); `ss7-console.py` at the root is a shortcut ([QUICKSTART](navigation/QUICKSTART.md)) |
 | `helpers/`, `set_stp_ip.sh` | inter-STP config generator, host preparation, SS7 addressing of a VM |
-| `tools/` | user tools: phone screens (`osmo-c123-gtk.py`), FFT viewers, `osmo-info`, `osmo-launcher.py`, settings page (`osmo-reglages.py`), LTE/pmOS/SIM installers, `osmo-patches-apply.sh`, `osmo-firmwares-install.sh`, documentation generators (`full_qmd.sh`, `full_text.sh`, `dockerfile-to-install-md.sh`) |
+| `tools/` | user tools: FFT viewers, `osmo-info`, `osmo-launcher.py`, settings page (`osmo-reglages.py`), LTE/pmOS/SIM installers, `osmo-patches-apply.sh`, `osmo-firmwares-install.sh`, documentation generators (`full_qmd.sh`, `full_text.sh`, `dockerfile-to-install-md.sh`) |
 | `patches/` | patches applied on top of the upstream trees under `/opt/GSM` by `tools/osmo-patches-apply.sh` (idempotent; used by `install_modules/40-patches.sh`, `iso_modules/70-scripts.sh`, `update.sh` and `addition.sh --calypso-fw`) |
 | `install.sh`, `install_modules/` | native installation by steps (`prereqs`, `deps`, `user`, `sources`, `patches`, `build`, `binaires`, `configs`, `bureau`, `verify`) |
-| `addition.sh`, `tools/osmo-*-install.sh` | the supplements above |
+| `tools/osmo-*-install.sh` | the supplements above (run by `addition`) |
 | `update.sh` | ISO session start: login animation and patch catch-up on an installed machine |
 | `Dockerfile`, `Dockerfile.lite`, `Dockerfile.run`, `Dockerfile.stp`, `build.sh`, `compose.sh`, `compose.yaml` | the Docker images and Compose topology ([README-docker](doc/README-docker.md)) |
 | `packaging/` | the `.deb` cache (`osmo-deb.sh`), standalone packages (`build-debs.sh`), apt mirror helpers |
-| `build-iso.sh`, `iso_modules/`, `installer/` | the live ISO, the SD image and the Calamares installer ([README-iso](doc/README-iso.md), [wiki/ISO](wiki/ISO.md)) |
+| `build-iso.sh`, `iso_modules/` | the live ISO and the SD image (the Calamares installer: `calamares` repository) ([README-iso](doc/README-iso.md), [wiki/ISO](wiki/ISO.md)) |
 | `armbian/` | the same arm64 image through the official armbian/build framework ([README-arm](doc/README-arm.md)) |
 | `services/` | shipped systemd units and the boot preset ([README](services/README.md)) |
-| `data/` | desktop entries, icons, phone photos and click zones (`c123*`, `c139*`), node/operator name tables |
+| `data/` | desktop entries, icons, node/operator name tables |
 | `instances/` | per-Calypso-instance settings (`instance-N.env`, written by the settings page) |
 | `web/`, `fft-web/` | the settings web page and the two-spectrum FFT web server (port 8081) |
 | `doc/` | topic READMEs, `magnetite.md`, step-by-step install guides, screenshots (`doc/images/`) |
@@ -214,7 +229,7 @@ What is not in the ISO installs with `sudo ./addition.sh` (a checklist window, o
 
 | Document | Subject |
 |---|---|
-| [`pont/README.md`](pont/README.md) | the radio bridge: A5 ciphering, Kc and SACCH |
+| `no_rf/pont/README.md` | the radio bridge: A5 ciphering, Kc and SACCH |
 | [`doc/magnetite.md`](doc/magnetite.md) | the TI firmware in qosmo: build, flash image, running, debugging |
 | [`environment/README.md`](environment/README.md) | environment variables and path resolution |
 | [`services/README.md`](services/README.md) | the systemd units shipped, and the boot policy |

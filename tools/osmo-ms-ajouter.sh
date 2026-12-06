@@ -69,8 +69,8 @@ node()   {   # as tools/osmo-sim.sh plan_node
     echo "$n"
 }
 # IMSI, Ki, VTY port, ARFCN of each BTS and the writing of the mobile configs: lib/ms-cfg.sh
-# shellcheck source=../lib/ms-cfg.sh
-. "$REPO/lib/ms-cfg.sh"
+# shellcheck source=/opt/GSM/operator/lib/ms-cfg.sh
+. "${OPERATOR_ROOT:-${GSM_ROOT:-/opt/GSM}/operator}/lib/ms-cfg.sh"
 export MS_OP_ID="$OP"
 imsi()   { ms_imsi "$1"; }
 msisdn() { printf '%d' $(( $(node) * 100000 + OP * 100 + $1 )); }
@@ -178,7 +178,7 @@ l1_lancer() {   # l1_lancer X faketrx|virtphy : the layer 1, its socket up
         systemctl stop "osmo-flotte-mobile-faketrx-$k" "osmo-flotte-trxcon-$k" >/dev/null 2>&1
         unite "osmo-ms-l1-$x" "$(command -v trxcon || echo /usr/local/bin/trxcon)" -i 127.0.0.1 -b 127.0.0.1 -p "$port" -s "$sock" -C 1 -F 100 || return 1
     else
-        bash "$REPO/scripts/egprs-dsp.sh" check >/dev/null 2>&1 || true
+        bash "${SCRIPTS_ROOT:-/opt/GSM/scripts}/egprs-dsp.sh" check >/dev/null 2>&1 || true
         grep -q '^ bts 2$' /etc/osmocom/osmo-bsc.cfg 2>/dev/null \
             || { _err "pas de cellule virtuelle (BTS 2 absente de osmo-bsc.cfg : scripts/egprs-dsp.sh check)"; return 1; }
         systemctl is-active --quiet osmo-bts-virtual-gprs \
@@ -457,9 +457,9 @@ ecran() {   # the window, as the user of the desktop when started through sudo
     local n="$1" u="${SUDO_USER:-}"
     [ -n "${DISPLAY:-}" ] || { _say "pas d ecran ici : osmo-c123-gtk.py --instance $n"; return 0; }
     if [ -n "$u" ] && [ "$u" != root ]; then
-        sudo -u "$u" env DISPLAY="$DISPLAY" XAUTHORITY="${XAUTHORITY:-}" setsid /usr/bin/python3 "$REPO/tools/osmo-c123-gtk.py" --instance "$n" >/dev/null 2>&1 &
+        sudo -u "$u" env DISPLAY="$DISPLAY" XAUTHORITY="${XAUTHORITY:-}" setsid /usr/bin/python3 "${OSMO_GTK_ROOT:-${GSM_ROOT:-/opt/GSM}/osmo-gtk}/tools/osmo-c123-gtk.py" --instance "$n" >/dev/null 2>&1 &
     else
-        setsid /usr/bin/python3 "$REPO/tools/osmo-c123-gtk.py" --instance "$n" >/dev/null 2>&1 &
+        setsid /usr/bin/python3 "${OSMO_GTK_ROOT:-${GSM_ROOT:-/opt/GSM}/osmo-gtk}/tools/osmo-c123-gtk.py" --instance "$n" >/dev/null 2>&1 &
     fi
 }
 

@@ -24,6 +24,12 @@ set -eu
 # Repository root. OSMO_REPO_DIR first: build-iso.sh (iso_modules/30-image-configs.sh)
 # sources a COPY of this file from $WORK, where BASH_SOURCE would point to /var/tmp.
 START_REPO="${OSMO_REPO_DIR:-$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)}"
+# [2026-12-06] The network (configs, scripts, generate_configs.sh) is the operator repository:
+# the neighbour clone, else $GSM_ROOT/operator.
+if [ -z "${OPERATOR_ROOT:-}" ]; then
+    if [ -d "$START_REPO/../operator/configs" ]; then OPERATOR_ROOT="$(cd "$START_REPO/../operator" && pwd)"
+    else OPERATOR_ROOT="${GSM_ROOT:-/opt/GSM}/operator"; fi
+fi
 
 # ── This is the HOST launcher: refuse to run inside the container ──
 # start-docker.sh drives docker (build, networks, docker run, volumes); start-native.sh
@@ -81,7 +87,7 @@ RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'
 CYAN='\033[0;36m'; NC='\033[0m'; BOLD='\033[1m'
 
 # ── SMS Routing ────────────────────────────────────────────────────────────────
-SMS_ROUTING_SCRIPT="$START_REPO/scripts/sms-routing-setup.sh"
+SMS_ROUTING_SCRIPT="$OPERATOR_ROOT/scripts/sms-routing-setup.sh"
 if [ -f "$SMS_ROUTING_SCRIPT" ]; then
     source "$SMS_ROUTING_SCRIPT"
 fi
@@ -393,7 +399,7 @@ disable_user_loopback() {
 
 build_alsa_args() {
     local alsa_args=""
-    local src_asound="$START_REPO/configs/asound.conf"
+    local src_asound="$OPERATOR_ROOT/configs/asound.conf"
     local host_asound="/tmp/osmocom-alsa/asound.conf"
     mkdir -p /tmp/osmocom-alsa
     # Docker creates a DIRECTORY when the source of a -v bind does not exist; a
@@ -458,7 +464,7 @@ build_alsa_args() {
 ensure_host_audio_relay() {
     [ -n "${HOST_AUDIO_RELAY_DONE:-}" ] && return 0
     HOST_AUDIO_RELAY_DONE=1
-    local bridge="$START_REPO/scripts/wslg-audio-bridge.sh"
+    local bridge="$OPERATOR_ROOT/scripts/wslg-audio-bridge.sh"
     [ -x "$bridge" ] || { echo -e "  ${YELLOW}[host-audio] $bridge introuvable${NC}" >&2; return 0; }
     if "$bridge" host-relay; then
         # Check that the port actually answers: `host-relay` returns 0 as soon as the
@@ -654,7 +660,7 @@ _generate_sms_routing_conf_fallback() {
 
 # ══════════════════════════════════════════════════════════════════════════════
 # ─────────────────────────────────────────────────────────────────────────────
-# Network configuration - delegated to ./generate_configs.sh
+# Network configuration - delegated to operator/generate_configs.sh
 #
 # generate_configs.sh creates globals.conf at the repo root if missing and never
 # overwrites it afterwards. Reset to factory values: ./generate_configs.sh --force
@@ -662,7 +668,7 @@ _generate_sms_routing_conf_fallback() {
 # OSMO_REPO_DIR lets the caller name the real repo root: build-iso.sh extracts
 # this file as a library ($WORK/start.lib.sh) and sources it, so BASH_SOURCE would
 # point to a copy in a work directory without generate_configs.sh.
-_GC_SH="${OSMO_REPO_DIR:-$START_REPO}/generate_configs.sh"
+_GC_SH="$OPERATOR_ROOT/generate_configs.sh"
 "$_GC_SH" >/dev/null || true
 . "$_GC_SH"
 
@@ -1232,7 +1238,7 @@ start_bridge_mode() {
         # "Containers start the full stack" below).
         PHY_MODE="faketrx"; BRIDGE_NO_PROCESS="${BRIDGE_NO_PROCESS:-0}"; BRIDGE_QEMU=1
         ENCRYPTION="${ENCRYPTION:-a5 1}"
-        echo -e "  ${CYAN}[PoC QEMU] 1 operateur · no-process + operateur/run.sh + qosmo/run.sh · ${ENCRYPTION}${NC}"
+        echo -e "  ${CYAN}[PoC QEMU] 1 operateur · no-process + operator + qosmo/run.sh · ${ENCRYPTION}${NC}"
     else
         # ── Interactive mode ────────────────────────────────────────────────────
         # Already answered in the WAN menu ("how many run HERE"): not asked again, two

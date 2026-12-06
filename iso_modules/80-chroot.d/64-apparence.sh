@@ -44,9 +44,9 @@
     # 85-installeur-bureau.sh reinstalls the files from the local repository; the
     # schema names the wallpaper regardless. The native install
     # (install_modules/80-bureau.sh) uses the same wallpaper.
-    _WP=/opt/GSM/osmo-operator/configs/gsm-lab-wallpaper.jpg
-    _FOND=/opt/GSM/osmo-operator/configs/gsm-lab-fond.jpg
-    _VILLE=/opt/GSM/osmo-operator/configs/gsm-lab-ville.jpg
+    _WP=/opt/GSM/configs/gsm-lab-wallpaper.jpg
+    _FOND=/opt/GSM/configs/gsm-lab-fond.jpg
+    _VILLE=/opt/GSM/configs/gsm-lab-ville.jpg
     [ -f "$_WP" ] && install -Dm644 "$_WP" /usr/share/backgrounds/gsm-lab-wallpaper.jpg
     [ -f "${_VILLE%ville.jpg}antenne.jpg" ] \
         && install -Dm644 "${_VILLE%ville.jpg}antenne.jpg" /usr/share/backgrounds/gsm-lab-antenne.jpg
@@ -58,7 +58,7 @@
     # The default is the DAY picture of the mast beacon (tools/osmo-balise.py,
     # placed with its variants by 85-installeur-bureau.sh): the beacon daemon
     # switches it to the evening while the bench runs.
-    _JOUR=/opt/GSM/osmo-operator/configs/osmo-balise-jour.png
+    _JOUR=/opt/GSM/configs/osmo-balise-jour.png
     if [ -f "$_VILLE" ]; then
         install -Dm644 "$_VILLE" /usr/share/backgrounds/gsm-lab-ville.jpg
         _DEFAUT=/usr/share/backgrounds/gsm-lab-ville.jpg

@@ -24,7 +24,9 @@
 import argparse, glob, os, re, shutil, time
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-GLOBALS = os.path.join(RACINE, "globals.conf")
+# [2026-12-06] globals.conf (and its .example) live in the operator repository, next to generate_configs.sh
+OPERATOR = os.environ.get("OPERATOR_ROOT") or os.path.join(os.environ.get("GSM_ROOT", "/opt/GSM"), "operator")
+GLOBALS = os.path.join(OPERATOR, "globals.conf")
 EXEMPLE = GLOBALS + ".example"
 INSTANCES = os.path.join(RACINE, "instances")
 EXEMPLE_INST = os.path.join(INSTANCES, "instance.env.example")

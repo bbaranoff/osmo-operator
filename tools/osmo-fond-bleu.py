@@ -26,7 +26,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 if len(sys.argv) == 1:
     outils = os.path.dirname(os.path.abspath(__file__))
-    configs = os.path.join(os.path.dirname(outils), "configs")
+    configs = os.environ.get("CONFIGS_ROOT") or "/opt/GSM/configs"   # [2026-12-06] configs repository
     with tempfile.TemporaryDirectory() as tmp:
         repos, bleu, mix, antenne = (os.path.join(tmp, n) for n in ("repos.png", "bleu.png", "mix.png", "antenne.png"))
         for script, src, dst, env in (("osmo-fond-repos.py", os.path.join(configs, "gsm-lab-source.png"), repos, {}),

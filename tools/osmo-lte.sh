@@ -249,9 +249,9 @@ _verifier_sib() {
 # The configs: those of ~/.config/srsran, else those of the repository, installed.
 _configs() {
     [ -f "$SRS_DIR/enb.conf" ] && [ -f "$SRS_DIR/ue.conf" ] && return 0
-    [ -d "$REPO/configs/srsran" ] || { _err "pas de configs srsRAN ($SRS_DIR, ni $REPO/configs/srsran)"; return 1; }
+    [ -d "${CONFIGS_ROOT:-/opt/GSM/configs}/srsran" ] || { _err "pas de configs srsRAN ($SRS_DIR, ni ${CONFIGS_ROOT:-/opt/GSM/configs}/srsran)"; return 1; }
     mkdir -p "$SRS_DIR"
-    cp -n "$REPO/configs/srsran/"* "$SRS_DIR/"
+    cp -n "${CONFIGS_ROOT:-/opt/GSM/configs}/srsran/"* "$SRS_DIR/"
     _ok "configs srsRAN posees depuis le depot dans $SRS_DIR"
 }
 

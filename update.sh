@@ -146,10 +146,10 @@ osmo_corriger_multi_natif
 # The instance 1 mobile reads c54x_exe/mobile_pont.cfg as is. A stick on no
 # BTS of the plan (old template: 514) never finds its cell: it is put back on
 # BTS 0. A stick already on a BTS of the plan (--ms-bts) is a choice: kept.
-# lib/ms-cfg.sh writes it (and the band). Idempotent.
+# operator/lib/ms-cfg.sh writes it (and the band). Idempotent.
 osmo_aligner_arfcn_qemu() {
     local lib cfg s
-    lib="$(dirname "$(readlink -f "$0")")/lib/ms-cfg.sh"
+    lib="${OPERATOR_ROOT:-/opt/GSM/operator}/lib/ms-cfg.sh"   # [2026-12-06] the operator repository
     for cfg in /opt/GSM/c54x_exe/mobile_pont.cfg; do
         [ -w "$cfg" ] && [ -r "$lib" ] || continue
         s="$(bash "$lib" lire "$cfg" stick)"
@@ -192,19 +192,19 @@ osmo_poser_peinture() {
 osmo_poser_peinture
 
 # ── THE postmarketOS PHONE ON ALREADY INSTALLED MACHINES ────────────────────
-# The bench phone is a postmarketOS/Phosh VM (tools/osmo-pmos.sh). The ISO and
+# The bench phone is a postmarketOS/Phosh VM (pmos/tools/osmo-pmos.sh). The ISO and
 # addition.sh (through tools/osmo-extras-install.sh) install its launcher and
 # icon; this replays it on installed machines and removes the obsolete
 # Waydroid launcher. Idempotent.
 osmo_poser_pmos() {
     [ "$(id -u)" -eq 0 ] || return 0
-    local d=/opt/GSM/osmo-operator
-    [ -f "$d/tools/osmo-pmos.sh" ] || return 0
-    chmod 755 "$d/tools/osmo-pmos.sh" 2>/dev/null || true
+    local d="${PMOS_ROOT:-/opt/GSM/pmos}"     # [2026-12-06] the pmos repository
+    [ -f "${PMOS_ROOT:-/opt/GSM/pmos}/tools/osmo-pmos.sh" ] || return 0
+    chmod 755 "${PMOS_ROOT:-/opt/GSM/pmos}/tools/osmo-pmos.sh" 2>/dev/null || true
     cat > /usr/local/bin/osmo-pmos <<'PM'
 #!/bin/bash
-# osmo-pmos - the bench's postmarketOS phone (see tools/osmo-pmos.sh).
-exec "${OSMO_REPO:-/opt/GSM/osmo-operator}/tools/osmo-pmos.sh" "$@"
+# osmo-pmos - the bench's postmarketOS phone (see pmos/tools/osmo-pmos.sh).
+exec "${PMOS_ROOT:-/opt/GSM/pmos}/tools/osmo-pmos.sh" "$@"
 PM
     chmod 755 /usr/local/bin/osmo-pmos 2>/dev/null || true
     cat > /usr/share/applications/osmo-pmos.desktop <<'PMD'
@@ -331,9 +331,9 @@ osmo_poser_lte() {
         DIR="$d" . "$d/tools/osmo-lte-install.sh"
         osmo_lte_install --debs --configs --launchers 2>&1 | sed 's/^/  [4G]/'
     fi
-    if [ -f "$d/tools/osmo-pmos-install.sh" ]; then
-        # shellcheck source=tools/osmo-pmos-install.sh
-        DIR="$d" . "$d/tools/osmo-pmos-install.sh"
+    if [ -f "${PMOS_ROOT:-/opt/GSM/pmos}/tools/osmo-pmos-install.sh" ]; then
+        # shellcheck source=/opt/GSM/pmos/tools/osmo-pmos-install.sh
+        DIR="${PMOS_ROOT:-/opt/GSM/pmos}" . "${PMOS_ROOT:-/opt/GSM/pmos}/tools/osmo-pmos-install.sh"
         osmo_pmos_install 2>&1 | sed 's/^/  [telephone]/'
     fi
 }
@@ -453,10 +453,10 @@ osmo_politique_telecom_boot
 osmo_poser_aide() {
     [ "$(id -u)" -eq 0 ] || return 0
     local R=/opt/GSM/osmo-operator u uid bus
-    [ -f "$R/configs/info.html" ] || return 0
+    [ -f "${CONFIGS_ROOT:-/opt/GSM/configs}/info.html" ] || return 0
     install -m755 "$R/tools/osmo-info" /usr/local/bin/osmo-info 2>/dev/null || true
-    install -D -m644 "$R/configs/info.html" /usr/share/osmo-operator/info.html
-    [ -d /opt/GSM/osmo-egprs-web/web ] && cp -f "$R/configs/info.html" /opt/GSM/osmo-egprs-web/web/info.html
+    install -D -m644 "${CONFIGS_ROOT:-/opt/GSM/configs}/info.html" /usr/share/osmo-operator/info.html
+    [ -d /opt/GSM/osmo-egprs-web/web ] && cp -f "${CONFIGS_ROOT:-/opt/GSM/configs}/info.html" /opt/GSM/osmo-egprs-web/web/info.html
     install -m644 "$R/data/desktop/osmo-info.desktop" /usr/share/applications/osmo-info.desktop
     update-desktop-database /usr/share/applications 2>/dev/null || true
     for u in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $2}'); do
@@ -476,14 +476,14 @@ PY
 osmo_poser_aide
 
 # ── osmo-gtk: Constellation, the bench in one GTK window, pinned in the dock ──
-# tools/osmo-ms-pont.py under four names (osmo-gtk, constellation, iq-visual,
-# osmo-ms-pont), its icon, data/desktop/osmo-gtk.desktop, and the dock favorite
+# osmo-gtk/tools/osmo-ms-pont.py under four names (osmo-gtk, constellation, iq-visual,
+# osmo-ms-pont: `make install` of the osmo-gtk repository), its icon, data/desktop/osmo-gtk.desktop, and the dock favorite
 # right after "Lancer le banc" in every open GNOME session.
 osmo_poser_gtk() {
     [ "$(id -u)" -eq 0 ] || return 0
-    local R=/opt/GSM/osmo-operator l u uid bus
-    [ -f "$R/tools/osmo-ms-pont.py" ] && [ -f "$R/data/desktop/osmo-gtk.desktop" ] || return 0
-    for l in osmo-gtk constellation iq-visual osmo-ms-pont; do ln -sf "$R/tools/osmo-ms-pont.py" "/usr/local/bin/$l"; done
+    local R=/opt/GSM/osmo-operator G="${OSMO_GTK_ROOT:-/opt/GSM/osmo-gtk}" l u uid bus
+    [ -f "$G/tools/osmo-ms-pont.py" ] && [ -f "$R/data/desktop/osmo-gtk.desktop" ] || return 0
+    make -s -C "$G" install >/dev/null
     install -D -m644 "$R/data/osmo-gtk.svg" /usr/share/osmo-operator/icons/osmo-gtk.svg
     install -D -m644 "$R/data/osmo-gtk.svg" /usr/share/icons/hicolor/scalable/apps/osmo-gtk.svg
     install -m644 "$R/data/desktop/osmo-gtk.desktop" /usr/share/applications/osmo-gtk.desktop
@@ -528,7 +528,7 @@ osmo_poser_iso
 osmo_poser_balise() {
     [ "$(id -u)" -eq 0 ] || return 0
     local R=/opt/GSM/osmo-operator
-    [ -f "$R/tools/osmo-balise-pose.sh" ] && [ -f "$R/configs/osmo-balise-jour.png" ] || return 0
+    [ -f "$R/tools/osmo-balise-pose.sh" ] && [ -f "${CONFIGS_ROOT:-/opt/GSM/configs}/osmo-balise-jour.png" ] || return 0
     OSMO_REPO="$R" bash "$R/tools/osmo-balise-pose.sh" / 2>&1 | sed 's/^/  [bureau] /'
     # only the beacon backgrounds stay on offer (clair, sombre, ondes, lumiere rouge)
     [ -f "$R/tools/osmo-fonds-menage.sh" ] && bash "$R/tools/osmo-fonds-menage.sh" / 2>&1 | sed 's/^/  [bureau] /'
@@ -543,8 +543,8 @@ osmo_poser_balise
 osmo_poser_invite() {
     [ "$(id -u)" -eq 0 ] || return 0
     local R=/opt/GSM/osmo-operator h
-    [ -f "$R/configs/bash/osmo-invite.bash" ] || return 0
-    install -m644 "$R/configs/bash/osmo-invite.bash" /etc/osmo-invite.bash
+    [ -f "${CONFIGS_ROOT:-/opt/GSM/configs}/bash/osmo-invite.bash" ] || return 0
+    install -m644 "${CONFIGS_ROOT:-/opt/GSM/configs}/bash/osmo-invite.bash" /etc/osmo-invite.bash
     for h in /root /etc/skel $(getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 {print $6}'); do
         [ -f "$h/.bashrc" ] || continue
         grep -q 'osmo-invite.bash' "$h/.bashrc" 2>/dev/null && continue
@@ -658,7 +658,7 @@ while osmo_display_vivant; do
     fi
     if [ "${OSMO_CONKY:-0}" = 1 ] && command -v conky >/dev/null 2>&1; then
         osmo_vivant -x conky || \
-            conky --daemonize -c "$REPO/configs/conky/osmo-conky.conf" >>/opt/log/osmo-conky.log 2>&1
+            conky --daemonize -c "${CONFIGS_ROOT:-/opt/GSM/configs}/conky/osmo-conky.conf" >>/opt/log/osmo-conky.log 2>&1
     fi
     sleep 5
 done
@@ -833,11 +833,11 @@ osmo_poser_correctif_audio() {
     [ "$(id -u)" -eq 0 ] || return 0
     # NB: two separate 'local' statements: under 'set -u', bash evaluates all
     # right-hand sides of one 'local' before assigning the first one.
-    local d=/opt/GSM/osmo-operator
-    local src="$d/scripts/gapk-start.sh" dst=/etc/osmocom/gapk-start.sh
+    local d="${OPERATOR_ROOT:-/opt/GSM/operator}"     # [2026-12-06] the network scripts
+    local src="${OPERATOR_ROOT:-/opt/GSM/operator}/scripts/gapk-start.sh" dst=/etc/osmocom/gapk-start.sh
     [ -f "$src" ] || return 0
     if [ -d /etc/osmocom ] && ! cmp -s "$src" "$dst"; then
-        install -m 755 "$src" "$dst" && echo "[OK] $dst repose depuis scripts/ (emetteur RTP en doublon retire)"
+        install -m 755 "$src" "$dst" && echo "[OK] $dst repose depuis operator/scripts/ (emetteur RTP en doublon retire)"
     fi
     # A running osmo-gapk is the old TX (the mobile never starts one): stop it.
     pkill -x osmo-gapk 2>/dev/null && echo "[OK] osmo-gapk en doublon arrete"
@@ -983,7 +983,7 @@ osmo_poser_journaux_lte
 # (`pactl list short sink-inputs`, two readings 1 s apart).
 osmo_poser_voix_forks() {
     [ "$(id -u)" -eq 0 ] || return 0
-    local s=/opt/GSM/osmo-operator/scripts/voix-forks.sh
+    local s=/opt/GSM/scripts/voix-forks.sh
     [ -x "$s" ] || return 0
     "$s" | sed 's/^  \[voix\]/[OK]/'
     return 0
@@ -1005,19 +1005,17 @@ osmo_poser_outils_banc() {
     [ "$(id -u)" -eq 0 ] || return 0
     local r=/opt/GSM/osmo-operator v
     [ -d "$r" ] || return 0
-    [ -f "$r/scripts/osmo-gnuarm-profile.sh" ] \
-        && install -m644 "$r/scripts/osmo-gnuarm-profile.sh" /etc/profile.d/97-osmo-gnuarm.sh
-    [ -f "$r/scripts/osmo-banc-aliases.sh" ] \
-        && install -m644 "$r/scripts/osmo-banc-aliases.sh" /etc/profile.d/98-osmo-banc-aliases.sh
+    [ -f "${SCRIPTS_ROOT:-/opt/GSM/scripts}/osmo-gnuarm-profile.sh" ] \
+        && install -m644 "${SCRIPTS_ROOT:-/opt/GSM/scripts}/osmo-gnuarm-profile.sh" /etc/profile.d/97-osmo-gnuarm.sh
+    [ -f "${SCRIPTS_ROOT:-/opt/GSM/scripts}/osmo-banc-aliases.sh" ] \
+        && install -m644 "${SCRIPTS_ROOT:-/opt/GSM/scripts}/osmo-banc-aliases.sh" /etc/profile.d/98-osmo-banc-aliases.sh
     # WAN WireGuard ("wg 1", "wg N ..."); the package itself needs apt: native install / ISO
-    [ -f "$r/scripts/osmo-wg-profile.sh" ] \
-        && install -m644 "$r/scripts/osmo-wg-profile.sh" /etc/profile.d/97-osmo-wg.sh \
+    [ -f "${SCRIPTS_ROOT:-/opt/GSM/scripts}/osmo-wg-profile.sh" ] \
+        && install -m644 "${SCRIPTS_ROOT:-/opt/GSM/scripts}/osmo-wg-profile.sh" /etc/profile.d/97-osmo-wg.sh \
         && ln -sf "$r/tools/osmo-wg.sh" /usr/local/bin/osmo-wg
     [ -x "$r/tools/osmo-banc-cmd.sh" ] && bash "$r/tools/osmo-banc-cmd.sh" --install /usr/local/bin >/dev/null
-    for v in c123 osmo-c123; do
-        [ "$(readlink "/usr/local/bin/$v" 2>/dev/null)" = "$r/tools/osmo-c123-gtk.py" ] \
-            || ln -sf "$r/tools/osmo-c123-gtk.py" "/usr/local/bin/$v"
-    done
+    # c123 / osmo-c123: the osmo-gtk repository installs them (make install)
+    [ -f "${OSMO_GTK_ROOT:-/opt/GSM/osmo-gtk}/Makefile" ] && make -s -C "${OSMO_GTK_ROOT:-/opt/GSM/osmo-gtk}" install >/dev/null
     # gcc-9 / gcc-11 / gcc-13 alternatives (single definition: tools/osmo-gcc-alternatives.sh)
     [ -x "$r/tools/osmo-gcc-alternatives.sh" ] && bash "$r/tools/osmo-gcc-alternatives.sh"
     return 0

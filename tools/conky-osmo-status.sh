@@ -436,8 +436,7 @@ lte)
     # (root), the repo one otherwise: it is the source of the copy.
     _cfg=""
     for f in "${OSMO_SRSRAN_DIR:-/root/.config/srsran}/enb.conf" \
-             "${DIR:-/opt/GSM/osmo-operator}/configs/srsran/enb.conf" \
-             /opt/GSM/osmo-operator/configs/srsran/enb.conf; do
+                  /opt/GSM/configs/srsran/enb.conf; do
         [ -r "$f" ] && { _cfg="$f"; break; }
     done
     mcc=""; mnc=""; earfcn=""; prb=""

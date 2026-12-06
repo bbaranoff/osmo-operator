@@ -76,22 +76,27 @@ install -d "$ROOTFS/run/systemd/resolve"
 } > "$ROOTFS/run/systemd/resolve/stub-resolv.conf"
 
 _rt="$ROOTFS/opt/GSM/osmo-operator"
-install -d "$_rt/tools" "$_rt/configs/srsran" "$_rt/configs/open5gs" "$_rt/configs/pmos" "$_rt/patches" "$_rt/packaging"
+install -d "$_rt/tools" "$ROOTFS/opt/GSM/configs/srsran" "$ROOTFS/opt/GSM/configs/open5gs" "$_rt/packaging"
 # The local repository is authoritative (same rule as 85-installeur-bureau.sh).
-for _f in osmo-lte.sh osmo-epc.sh osmo-lte-install.sh osmo-pmos.sh osmo-pmos-qemu.sh osmo-pmos-setup.sh \
-          osmo-pmos-build.sh osmo-pmos-install.sh osmo-phonesim-banc.py at-cmd.py; do
+for _f in osmo-lte.sh osmo-epc.sh osmo-lte-install.sh osmo-phonesim-banc.py at-cmd.py; do
     [ -f "$DIR/tools/$_f" ] && install -m755 "$DIR/tools/$_f" "$_rt/tools/"
 done
-install -m644 "$DIR"/configs/srsran/* "$_rt/configs/srsran/"
-install -m644 "$DIR"/configs/open5gs/*.yaml "$DIR"/configs/open5gs/*.json "$_rt/configs/open5gs/" 2>/dev/null || true
-[ -d "$DIR/configs/open5gs/dump" ] && cp -a "$DIR/configs/open5gs/dump" "$_rt/configs/open5gs/"
+install -m644 "${CONFIGS_ROOT:-/opt/GSM/configs}"/srsran/* "$ROOTFS/opt/GSM/configs/srsran/"
+install -m644 "${CONFIGS_ROOT:-/opt/GSM/configs}"/open5gs/*.yaml "${CONFIGS_ROOT:-/opt/GSM/configs}"/open5gs/*.json "$ROOTFS/opt/GSM/configs/open5gs/" 2>/dev/null || true
+[ -d "${CONFIGS_ROOT:-/opt/GSM/configs}/open5gs/dump" ] && cp -a "${CONFIGS_ROOT:-/opt/GSM/configs}/open5gs/dump" "$ROOTFS/opt/GSM/configs/open5gs/"
 # freeDiameter .conf files come from the repo (the Open5GS .deb has none).
-[ -d "$DIR/configs/open5gs/freeDiameter" ] && cp -a "$DIR/configs/open5gs/freeDiameter" "$_rt/configs/open5gs/"
-install -m644 "$DIR"/configs/pmos/* "$_rt/configs/pmos/"
-for _f in pmbootstrap-osmo-bench-qemu.patch pmaports-linux-postmarketos-stable-ppp.patch linux-objtool-sigaltstack.patch; do
-    [ -f "$DIR/patches/$_f" ] && install -m644 "$DIR/patches/$_f" "$_rt/patches/"
-done
-for _f in build-pmos-kernel-deb.sh snapshot-lte-debs.sh osmo-deb.sh; do
+[ -d "${CONFIGS_ROOT:-/opt/GSM/configs}/open5gs/freeDiameter" ] && cp -a "${CONFIGS_ROOT:-/opt/GSM/configs}/open5gs/freeDiameter" "$ROOTFS/opt/GSM/configs/open5gs/"
+# [2026-12-06] postmarketOS (osmo-pmos*, its config, patches and kernel packaging): the pmos repository
+_pm="${PMOS_ROOT:-/opt/GSM/pmos}"
+if [ -d "$_pm/tools" ]; then
+    install -d "$ROOTFS/opt/GSM/pmos"
+    tar -C "$_pm" -cf - . | tar -C "$ROOTFS/opt/GSM/pmos" -xf -
+    chmod 755 "$ROOTFS/opt/GSM/pmos"/tools/*.sh "$ROOTFS/opt/GSM/pmos"/packaging/*.sh 2>/dev/null || true
+else
+    echo -e "  ${YELLOW}!${NC} depot pmos absent ($_pm) : telephone postmarketOS non pose"
+fi
+unset _pm
+for _f in snapshot-lte-debs.sh osmo-deb.sh; do
     [ -f "$DIR/packaging/$_f" ] && install -m755 "$DIR/packaging/$_f" "$_rt/packaging/"
 done
 unset _f
@@ -194,7 +199,7 @@ fi
 chroot "$ROOTFS" env OSMO_REPO=/opt/GSM/osmo-operator \
     bash /opt/GSM/osmo-operator/tools/osmo-lte-install.sh --configs --launchers 2>&1 | sed 's/^/  /'
 chroot "$ROOTFS" env OSMO_REPO=/opt/GSM/osmo-operator \
-    bash /opt/GSM/osmo-operator/tools/osmo-pmos-install.sh 2>&1 | sed 's/^/  /'
+    bash /opt/GSM/pmos/tools/osmo-pmos-install.sh 2>&1 | sed 's/^/  /'
 
 # ── The 4G subscriber console (Open5GS WebUI, :8999) ───────────────────────
 # open5gs-webui.service is enabled by 82-services.sh but only starts on a
@@ -393,7 +398,7 @@ unset _pc _pb
 # (shellprocess-osmo.conf fills in the paths of their home).
 chroot "$ROOTFS" chmod -R a+rX /opt/user_interface 2>/dev/null || true
 install -d "$ROOTFS/etc/skel/.config"
-install -m644 "$DIR/configs/pmos/pmbootstrap_v3.cfg" "$ROOTFS/etc/skel/.config/pmbootstrap_v3.cfg.osmo"
+install -m644 "${PMOS_ROOT:-/opt/GSM/pmos}/configs/pmos/pmbootstrap_v3.cfg" "$ROOTFS/etc/skel/.config/pmbootstrap_v3.cfg.osmo"
 # Existing accounts too: root and osmocom are created by 84-comptes.sh before
 # this module, so /etc/skel does not apply. Same substitution as
 # shellprocess-osmo.conf (work dir ~/.local/var/pmbootstrap).
@@ -402,7 +407,7 @@ for _h in /root /home/osmocom; do
     [ -s "$ROOTFS$_h/.config/pmbootstrap_v3.cfg" ] && continue
     install -d "$ROOTFS$_h/.config"
     sed "s#@WORK@#$_h/.local/var/pmbootstrap#g; s#@APORTS@#$_h/.local/var/pmbootstrap/cache_git/pmaports#g" \
-        "$DIR/configs/pmos/pmbootstrap_v3.cfg" > "$ROOTFS$_h/.config/pmbootstrap_v3.cfg"
+        "${PMOS_ROOT:-/opt/GSM/pmos}/configs/pmos/pmbootstrap_v3.cfg" > "$ROOTFS$_h/.config/pmbootstrap_v3.cfg"
 done
 chroot "$ROOTFS" chown -R osmocom:osmocom /home/osmocom/.config 2>/dev/null || true
 unset _h
@@ -484,10 +489,10 @@ _chk "4G  osmo-lte / osmo-epc"                             bash -c 'test -x /usr
 # Phone data path: docker sets FORWARD to DROP; the DOCKER-USER rules from
 # osmo-epc (setup_forward), osmo-pmos-qemu (pmos_forward) and the bench modem
 # (PPP session) are required for traffic to leave the host.
-_chk "4G  FORWARD ogstun : osmo-epc, osmo-pmos-qemu, phonesim" bash -c 'grep -q "^setup_forward()" /opt/GSM/osmo-operator/tools/osmo-epc.sh && grep -q "^pmos_forward()" /opt/GSM/osmo-operator/tools/osmo-pmos-qemu.sh && grep -q "DOCKER-USER" /opt/GSM/osmo-operator/tools/osmo-phonesim-banc.py'
+_chk "4G  FORWARD ogstun : osmo-epc, osmo-pmos-qemu, phonesim" bash -c 'grep -q "^setup_forward()" /opt/GSM/osmo-operator/tools/osmo-epc.sh && grep -q "^pmos_forward()" /opt/GSM/pmos/tools/osmo-pmos-qemu.sh && grep -q "DOCKER-USER" /opt/GSM/osmo-operator/tools/osmo-phonesim-banc.py'
 _chk "4G  osmo-lte.service + osmo-lte.desktop"             bash -c 'test -s /etc/systemd/system/osmo-lte.service && test -s /usr/share/applications/osmo-lte.desktop'
 _chk "4G  mongod + mongosh + mongorestore (abonnes HSS)"   bash -c 'command -v mongod && command -v mongosh && command -v mongorestore'
-_chk "4G  abonnes du depot (dump mongo + subscribers.json)" bash -c 'test -s /opt/GSM/osmo-operator/configs/open5gs/dump/open5gs/subscribers.bson && test -s /opt/GSM/osmo-operator/configs/open5gs/subscribers.json'
+_chk "4G  abonnes du depot (dump mongo + subscribers.json)" bash -c 'test -s /opt/GSM/configs/open5gs/dump/open5gs/subscribers.bson && test -s /opt/GSM/configs/open5gs/subscribers.json'
 # Phone: patched pmbootstrap, PPP kernel, launcher and icon
 _chk "pmOS pmbootstrap (/opt/user_interface/pmos)"         test -s /opt/user_interface/pmos/pmbootstrap/pmbootstrap.py
 _chk "pmOS noyau PPP (APKINDEX)"                           test -s /opt/user_interface/kernel/pmos/APKINDEX.tar.gz

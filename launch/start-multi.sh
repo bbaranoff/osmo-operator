@@ -128,7 +128,7 @@ echo -e "${NC}"
 # answer "command not found".
 manque() {
     echo -e "  ${RED}✗ $1${NC}"
-    echo -e "    ${CYAN}→ sudo ${DIR}/addition.sh${NC}  (ou l icone ${BOLD}Supplements${NC} du bureau)"
+    echo -e "    ${CYAN}→ sudo ${ADDITION_ROOT:-/opt/GSM/addition}/addition.sh${NC}  (ou l icone ${BOLD}Supplements${NC} du bureau)"
     exit 1
 }
 command -v docker >/dev/null 2>&1 || manque "docker n est pas installe"

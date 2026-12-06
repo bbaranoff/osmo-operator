@@ -6,7 +6,17 @@ INST_DEPS[sources]="prereqs"
 _SRC_REPOS="osmocom-bb|https://gitea.osmocom.org/phone-side/osmocom-bb|
 osmo-gapk|https://gitea.osmocom.org/osmocom/gapk|
 gsup-smsc-proto|https://gitea.osmocom.org/themwi/gsup-smsc-proto|
-libosmo-dsp|https://gitea.osmocom.org/sdr/libosmo-dsp.git|"
+libosmo-dsp|https://gitea.osmocom.org/sdr/libosmo-dsp.git|
+operator|${OPERATOR_REPO:-https://github.com/bbaranoff/operator}|
+no_rf|${NO_RF_REPO:-https://github.com/bbaranoff/no_rf}|
+osmo-gtk|${OSMO_GTK_REPO:-https://github.com/bbaranoff/osmo-gtk}|
+pmos|${PMOS_REPO:-https://github.com/bbaranoff/pmos}|
+scripts|${SCRIPTS_REPO:-https://github.com/bbaranoff/scripts}|
+configs|${CONFIGS_REPO:-https://github.com/bbaranoff/configs}|
+calamares|${CALAMARES_REPO:-https://github.com/bbaranoff/calamares}|
+addition|${ADDITION_REPO:-https://github.com/bbaranoff/addition}|"
+# [2026-12-06] The last eight: the parts taken out of osmo-operator, which delegates to them
+# (environment/paths.env). Not published yet: set <NAME>_REPO to a URL or a local mirror.
 
 inst_sources_done() {
     local l; while IFS='|' read -r dir url br; do

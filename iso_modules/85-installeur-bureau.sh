@@ -10,7 +10,7 @@ if [ "${ISO_ARCH:-amd64}" = "arm64" ]; then return 0; fi
 # ── INSTALLER ───────────────────────────────────────────────────────────────
 # The configuration lives in the repository (installer/calamares/) rather than
 # in heredocs here: versioned, and checkable outside a build (plain YAML).
-_CAL_SRC="$DIR/installer/calamares"
+_CAL_SRC="${CALAMARES_ROOT:-/opt/GSM/calamares}"
 if [ "${ISO_DESKTOP:-0}" = "1" ] && [ -d "$_CAL_SRC" ]; then
     install -d "$ROOTFS/etc/calamares"
     cp -a "$_CAL_SRC/settings.conf" "$ROOTFS/etc/calamares/"
@@ -19,7 +19,7 @@ if [ "${ISO_DESKTOP:-0}" = "1" ] && [ -d "$_CAL_SRC" ]; then
 
     # Branding images: reuse the wallpaper frozen at build time instead of
     # adding binaries to the repository. Calamares scales them.
-    _WPI="$DIR/configs/gsm-lab-wallpaper.png"
+    _WPI="${CONFIGS_ROOT:-/opt/GSM/configs}/gsm-lab-wallpaper.png"
     if [ -f "$_WPI" ]; then
         cp "$_WPI" "$ROOTFS/etc/calamares/branding/osmo/logo.png"
     else
@@ -32,8 +32,8 @@ if [ "${ISO_DESKTOP:-0}" = "1" ] && [ -d "$_CAL_SRC" ]; then
     # background (gsm-lab-ville.jpg), the same as the live desktop.
     # The DAY picture of the mast beacon first (the default wallpaper of the
     # installed system), the city otherwise.
-    _VILLE="$DIR/configs/osmo-balise-jour.png"
-    [ -f "$_VILLE" ] || _VILLE="$DIR/configs/gsm-lab-ville.jpg"
+    _VILLE="${CONFIGS_ROOT:-/opt/GSM/configs}/osmo-balise-jour.png"
+    [ -f "$_VILLE" ] || _VILLE="${CONFIGS_ROOT:-/opt/GSM/configs}/gsm-lab-ville.jpg"
     if [ -f "$_VILLE" ]; then
         cp "$_VILLE" "$ROOTFS/etc/calamares/branding/osmo/welcome.jpg"
     else
@@ -415,7 +415,7 @@ while osmo_display_vivant; do
     fi
     if [ "${OSMO_CONKY:-0}" = 1 ] && command -v conky >/dev/null 2>&1; then
         osmo_vivant -x conky || \
-            conky --daemonize -c "$REPO/configs/conky/osmo-conky.conf" >>/opt/log/osmo-conky.log 2>&1
+            conky --daemonize -c "/opt/GSM/configs/conky/osmo-conky.conf" >>/opt/log/osmo-conky.log 2>&1
     fi
     sleep 5
 done
@@ -552,7 +552,7 @@ TUTO
 # (osmo-gtk-run --root).
 set -u
 REPO=/opt/GSM/osmo-operator
-SCRIPT=$REPO/addition.sh
+SCRIPT=/opt/GSM/addition/addition.sh   # [2026-12-06] the addition repository
 if [ ! -x "$SCRIPT" ]; then
     command -v zenity >/dev/null 2>&1 && \
         zenity --error --text="addition.sh introuvable : $SCRIPT" 2>/dev/null
@@ -576,7 +576,7 @@ ADDGUI
     # The Info page (English): every bench module, by icon, launch bar or CLI,
     # with the code behind it. Icon in the favorites.
     install -d "$ROOTFS/usr/share/osmo-operator"
-    install -m644 "$DIR/configs/info.html" "$ROOTFS/usr/share/osmo-operator/info.html"
+    install -m644 "${CONFIGS_ROOT:-/opt/GSM/configs}/info.html" "$ROOTFS/usr/share/osmo-operator/info.html"
     install -d "$ROOTFS/usr/share/osmo-operator/icons"
     install -m644 "$DIR/data/osmo-info.svg" "$ROOTFS/usr/share/osmo-operator/icons/osmo-info.svg"
     install -m644 "$DIR/data/desktop/osmo-info.desktop" "$ROOTFS/usr/share/applications/osmo-info.desktop"
@@ -593,7 +593,7 @@ ADDGUI
 set -u
 exec python3 /opt/GSM/osmo-operator/tools/osmo-gtk-run.py --tty --title "Claude" -- bash -lc '
 if ! command -v claude >/dev/null 2>&1; then
-    ADD=/opt/GSM/osmo-operator/addition.sh
+    ADD=/opt/GSM/addition/addition.sh
     if [ -x "$ADD" ]; then
         if [ "$(id -u)" -ne 0 ] && command -v pkexec >/dev/null 2>&1; then
             pkexec env DISPLAY="${DISPLAY:-}" XAUTHORITY="${XAUTHORITY:-}" "$ADD" --claude
@@ -709,7 +709,7 @@ if [ "${ISO_DESKTOP:-0}" = "1" ]; then
     # in Docker: what the wallpaper and spectra use is also installed from THIS
     # repository, so the build does not depend on a push for those files.
     _rt="$ROOTFS/opt/GSM/osmo-operator"
-    install -d "$_rt/tools" "$_rt/configs/wallpaper" "$_rt/configs/conky"
+    install -d "$_rt/tools" "$ROOTFS/opt/GSM/configs/wallpaper" "$ROOTFS/opt/GSM/configs/conky"
     # conky-osmo-status.sh is in the list: it reports whether the HLR runs.
     # Same rule for all: the local repository is authoritative.
     install -m755 "$DIR/tools/wallpaper-render.py" "$DIR/tools/osmo-fft-snap.py" "$DIR/tools/osmo-panel.py" "$DIR/tools/osmo-wallpaper.sh" "$DIR/tools/conky-osmo-status.sh" "$_rt/tools/"
@@ -728,43 +728,43 @@ if [ "${ISO_DESKTOP:-0}" = "1" ]; then
     unset _f
     # tower.* and not tower.jpg: the photo travels in its original format
     # (full-definition PNG), without re-encoding.
-    for _tw in "$DIR"/configs/wallpaper/tower.*; do
-        [ -f "$_tw" ] && install -m644 "$_tw" "$_rt/configs/wallpaper/"
+    for _tw in "${CONFIGS_ROOT:-/opt/GSM/configs}"/wallpaper/tower.*; do
+        [ -f "$_tw" ] && install -m644 "$_tw" "$ROOTFS/opt/GSM/configs/wallpaper/"
     done
     unset _tw
-    install -m644 "$DIR/configs/conky/osmo-conky.conf" "$_rt/configs/conky/"
+    install -m644 "${CONFIGS_ROOT:-/opt/GSM/configs}/conky/osmo-conky.conf" "$ROOTFS/opt/GSM/configs/conky/"
     # The conky plate (Cairo), loaded by osmo-conky.conf
-    [ -f "$DIR/configs/conky/osmo-conky.lua" ] && install -m644 "$DIR/configs/conky/osmo-conky.lua" "$_rt/configs/conky/"
+    [ -f "${CONFIGS_ROOT:-/opt/GSM/configs}/conky/osmo-conky.lua" ] && install -m644 "${CONFIGS_ROOT:-/opt/GSM/configs}/conky/osmo-conky.lua" "$ROOTFS/opt/GSM/configs/conky/"
     # The live LAB GSM banner and the dino html (rendered by WebKit)
     for _h in labgsm.html dino.html; do
-        [ -f "$DIR/configs/conky/$_h" ] && install -m644 "$DIR/configs/conky/$_h" "$_rt/configs/conky/"
+        [ -f "${CONFIGS_ROOT:-/opt/GSM/configs}/conky/$_h" ] && install -m644 "${CONFIGS_ROOT:-/opt/GSM/configs}/conky/$_h" "$ROOTFS/opt/GSM/configs/conky/"
     done
     unset _h
-    install -m644 "$DIR/configs/gsm-lab-wallpaper.png" "$_rt/configs/gsm-lab-wallpaper.png"
+    install -m644 "${CONFIGS_ROOT:-/opt/GSM/configs}/gsm-lab-wallpaper.png" "$ROOTFS/opt/GSM/configs/gsm-lab-wallpaper.png"
     # 80-chroot.sh copied the wallpaper from the GitHub clone (before this
     # module): put THIS repository's one back, the render of tools/wallpaper-render.py.
-    install -m644 "$DIR/configs/gsm-lab-wallpaper.png" "$ROOTFS/usr/share/backgrounds/gsm-lab-wallpaper.png"
+    install -m644 "${CONFIGS_ROOT:-/opt/GSM/configs}/gsm-lab-wallpaper.png" "$ROOTFS/usr/share/backgrounds/gsm-lab-wallpaper.png"
     # The DEFAULT wallpaper is the raw illustration (80-chroot.sh); the composed
     # render above stays installed for osmo-wallpaper run by hand.
-    install -m644 "$DIR/configs/gsm-lab-wallpaper.jpg" "$_rt/configs/gsm-lab-wallpaper.jpg"
-    install -m644 "$DIR/configs/gsm-lab-wallpaper.jpg" "$ROOTFS/usr/share/backgrounds/gsm-lab-wallpaper.jpg"
+    install -m644 "${CONFIGS_ROOT:-/opt/GSM/configs}/gsm-lab-wallpaper.jpg" "$ROOTFS/opt/GSM/configs/gsm-lab-wallpaper.jpg"
+    install -m644 "${CONFIGS_ROOT:-/opt/GSM/configs}/gsm-lab-wallpaper.jpg" "$ROOTFS/usr/share/backgrounds/gsm-lab-wallpaper.jpg"
     # The default GNOME wallpaper is configs/gsm-lab-fond.jpg (named by the
     # 80-chroot.sh schema); the illustration above remains for the inset, which
     # shows it whole in the middle. Both are rendered together by
     # tools/paysage-render.py (same scene: bare background, inset with the
     # pylons), then retouched by hand: the repository holds the chosen version.
-    if [ -f "$DIR/configs/gsm-lab-fond.jpg" ]; then
-        install -m644 "$DIR/configs/gsm-lab-fond.jpg" "$_rt/configs/gsm-lab-fond.jpg"
-        install -m644 "$DIR/configs/gsm-lab-fond.jpg" "$ROOTFS/usr/share/backgrounds/gsm-lab-fond.jpg"
+    if [ -f "${CONFIGS_ROOT:-/opt/GSM/configs}/gsm-lab-fond.jpg" ]; then
+        install -m644 "${CONFIGS_ROOT:-/opt/GSM/configs}/gsm-lab-fond.jpg" "$ROOTFS/opt/GSM/configs/gsm-lab-fond.jpg"
+        install -m644 "${CONFIGS_ROOT:-/opt/GSM/configs}/gsm-lab-fond.jpg" "$ROOTFS/usr/share/backgrounds/gsm-lab-fond.jpg"
     else
         echo -e "  ${YELLOW}!${NC} configs/gsm-lab-fond.jpg absent - le fond GNOME retombe sur l illustration"
-        install -m644 "$DIR/configs/gsm-lab-wallpaper.jpg" "$ROOTFS/usr/share/backgrounds/gsm-lab-fond.jpg"
+        install -m644 "${CONFIGS_ROOT:-/opt/GSM/configs}/gsm-lab-wallpaper.jpg" "$ROOTFS/usr/share/backgrounds/gsm-lab-fond.jpg"
     fi
     # The mast beacon (tools/osmo-balise.py): the day and evening pictures,
     # their 4 variants built here (host numpy), osmo-balise in /usr/local/bin
     # and its GNOME autostart. The DAY picture is the default wallpaper
     # (80-chroot.sh schema): the beacon turns it to the evening on a start.
-    install -m644 "$DIR/configs/osmo-balise-soir.png" "$DIR/configs/osmo-balise-jour.png" "$_rt/configs/" 2>/dev/null || true
+    install -m644 "${CONFIGS_ROOT:-/opt/GSM/configs}/osmo-balise-soir.png" "${CONFIGS_ROOT:-/opt/GSM/configs}/osmo-balise-jour.png" "$_rt/configs/" 2>/dev/null || true
     if OSMO_REPO="$DIR" bash "$DIR/tools/osmo-balise-pose.sh" "$ROOTFS" 2>&1 | sed 's/^/  /'; then
         echo -e "  ${GREEN}✓${NC} osmo-balise : fond jour au repos, soir + balise rouge/verte quand le banc tourne"
     fi

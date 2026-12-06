@@ -170,9 +170,9 @@ fi
 # la demarre a la demande (onglet « Telephones », systemctl start).
 if [ "$ISO_ROLE" != "interstp" ]; then
     # chan_mobile (Bluetooth HFP): BlueZ en mode compatible (-C) + socket SDP groupe asterisk
-    if [ -f "$DIR/configs/bluetooth-chan-mobile.conf" ]; then
+    if [ -f "${OPERATOR_ROOT:-/opt/GSM/operator}/configs/bluetooth-chan-mobile.conf" ]; then
         mkdir -p "$ROOTFS/etc/systemd/system/bluetooth.service.d"
-        install -m644 "$DIR/configs/bluetooth-chan-mobile.conf" \
+        install -m644 "${OPERATOR_ROOT:-/opt/GSM/operator}/configs/bluetooth-chan-mobile.conf" \
                 "$ROOTFS/etc/systemd/system/bluetooth.service.d/chan-mobile.conf"
         echo -e "  ${GREEN}✓${NC} bluetoothd -C / SDP pour chan_mobile"
     fi
@@ -253,8 +253,8 @@ if [ -f "$ROOTFS/etc/pulse/system.pa" ]; then
 fi
 # /etc/asound.conf defines the gsm_out/gsm_in PCMs opened by `mobile`;
 # without it TCH voice never reaches gsm_audio.
-if [ -f "$DIR/configs/asound.conf" ]; then
-    cp -f "$DIR/configs/asound.conf" "$ROOTFS/etc/asound.conf"
+if [ -f "${OPERATOR_ROOT:-/opt/GSM/operator}/configs/asound.conf" ]; then
+    cp -f "${OPERATOR_ROOT:-/opt/GSM/operator}/configs/asound.conf" "$ROOTFS/etc/asound.conf"
     echo -e "  ${GREEN}✓${NC} /etc/asound.conf (PCM gsm_out/gsm_in → sinks PulseAudio)"
 fi
 cat > "$ROOTFS/usr/local/sbin/osmo-audio-chain.sh" <<'ACHAIN'
@@ -269,7 +269,7 @@ cat > "$ROOTFS/usr/local/sbin/osmo-audio-chain.sh" <<'ACHAIN'
 # stack. AUDIO=0 or AUDIO_LOCAL_LOOPBACK=0 disable it.
 set -u
 for r in /opt/GSM/osmo-operator /etc/osmocom/osmo-operator; do
-    [ -x "$r/scripts/audio-chain.sh" ] && exec "$r/scripts/audio-chain.sh" "${1:-30}"
+    [ -x "${OPERATOR_ROOT:-/opt/GSM/operator}/scripts/audio-chain.sh" ] && exec "${OPERATOR_ROOT:-/opt/GSM/operator}/scripts/audio-chain.sh" "${1:-30}"
 done
 exit 0
 ACHAIN

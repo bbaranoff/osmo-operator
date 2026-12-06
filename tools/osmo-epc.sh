@@ -78,7 +78,7 @@ _mongod() {
 epc_subscribers() {
     _root subscribers || return 1
     _mongod || return 1
-    local dump="$REPO/configs/open5gs/dump/open5gs" j="$REPO/configs/open5gs/subscribers.json" n
+    local dump="${CONFIGS_ROOT:-/opt/GSM/configs}/open5gs/dump/open5gs" j="${CONFIGS_ROOT:-/opt/GSM/configs}/open5gs/subscribers.json" n
     command -v mongosh >/dev/null 2>&1 || { _warn "mongosh absent : abonnes non poses"; return 0; }
     n="$(mongosh --quiet open5gs --eval 'print(db.subscribers.countDocuments())' 2>/dev/null | tail -1)"
     # Empty database and a mongodump in the repository (configs/open5gs/dump:

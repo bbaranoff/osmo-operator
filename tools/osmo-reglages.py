@@ -12,7 +12,7 @@
 #   Demons    : running-config of each daemon read through the VTY, each line editable
 #               live (configure terminal + node path + line), "no", add, write memory,
 #               free VTY console
-#   Fichiers  : raw editing of configs/*.cfg and /etc/osmocom/*.cfg (backup)
+#   Fichiers  : raw editing of operator/configs/*.cfg and /etc/osmocom/*.cfg (backup)
 #   Etat      : osmo-* processes, ports, useful counters
 # Nothing is restarted: VTY changes are immediate, globals.conf and the files are
 # used by the next run. Listens on 127.0.0.1 only: the VTY console executes anything.
@@ -25,7 +25,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-GLOBALS = os.path.join(RACINE, "globals.conf")
+# [2026-12-06] globals.conf (and its .example) live in the operator repository, next to generate_configs.sh
+OPERATOR = os.environ.get("OPERATOR_ROOT") or os.path.join(os.environ.get("GSM_ROOT", "/opt/GSM"), "operator")
+GLOBALS = os.path.join(OPERATOR, "globals.conf")
 EXEMPLE = GLOBALS + ".example"
 WEB = os.path.join(RACINE, "web")
 TYPES = {".html": "text/html", ".css": "text/css", ".js": "application/javascript", ".svg": "image/svg+xml", ".png": "image/png"}
@@ -376,7 +378,7 @@ def configs_osmo():
     r = []
     for p in sorted(glob.glob("/etc/osmocom/osmo-*.cfg")):
         nom = os.path.basename(p)
-        gab = os.path.join(RACINE, "configs", nom)
+        gab = os.path.join(OPERATOR, "configs", nom)
         st = os.stat(p)
         pid = next((c.split(None, 1)[0] for c in cmds
                     if re.search(r"(^|\s)-c\s+" + re.escape(p) + r"(\s|$)", c.split(None, 1)[-1])), None)

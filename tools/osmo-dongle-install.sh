@@ -2,7 +2,7 @@
 # osmo-dongle-install.sh - chan_dongle for the bench Asterisk (Huawei voice dongle).
 #
 # Builds the out-of-tree module against the INSTALLED Asterisk, installs it,
-# installs configs/dongle.conf, gives Asterisk the serial ports and loads it.
+# installs operator/configs/dongle.conf, gives Asterisk the serial ports and loads it.
 #
 #   sudo tools/osmo-dongle-install.sh            # build + install + load
 #   sudo tools/osmo-dongle-install.sh --dongle   # same, then TRUNK_EXT=dongle
@@ -42,7 +42,7 @@ cd / && rm -rf "$WORK"
 
 # The configuration: never overwrite a dongle.conf already adapted by hand.
 [ -f /etc/asterisk/dongle.conf ] || install -m640 -o asterisk -g asterisk \
-    "$REPO/configs/dongle.conf" /etc/asterisk/dongle.conf
+    "${OPERATOR_ROOT:-${GSM_ROOT:-/opt/GSM}/operator}/configs/dongle.conf" /etc/asterisk/dongle.conf
 
 # The serial ports belong to dialout.
 usermod -aG dialout asterisk 2>/dev/null || true

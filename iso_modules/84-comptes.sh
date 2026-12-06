@@ -103,13 +103,13 @@ fi
 # while it runs never sends REGISTER (Asterisk shows the endpoint
 # "Unavailable" with no 401). Details of both pitfalls (live reload, presence
 # publish) are in the header of configs/linphonerc.
-if [ "${ISO_DESKTOP:-0}" = "1" ] && [ -f "$DIR/configs/linphonerc" ]; then
+if [ "${ISO_DESKTOP:-0}" = "1" ] && [ -f "${OPERATOR_ROOT:-/opt/GSM/operator}/configs/linphonerc" ]; then
     # Both accounts plus /etc/skel: the session opens as root (gdm3 above),
     # osmocom stays available after logout, and skel covers accounts created by
     # the installer on the target system.
     for _lh in "$ROOTFS/root" "$ROOTFS/home/osmocom" "$ROOTFS/etc/skel"; do
         install -d "$_lh/.config/linphone"
-        cp -a "$DIR/configs/linphonerc" "$_lh/.config/linphone/linphonerc"
+        cp -a "${OPERATOR_ROOT:-/opt/GSM/operator}/configs/linphonerc" "$_lh/.config/linphone/linphonerc"
     done
     chroot "$ROOTFS" chown -R osmocom:osmocom /home/osmocom 2>/dev/null || true
     echo -e "  ${GREEN}✓${NC} linphone : compte ${CYAN}linphone_A${NC} pre-provisionne (poste ${CYAN}100${NC}, UDP vers 127.0.0.1:5060)"

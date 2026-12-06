@@ -329,14 +329,35 @@ RUN --mount=type=cache,id=osmo-apt-archives,target=/var/cache/apt/archives,shari
 RUN git config --global http.postBuffer 524288000
 
 SHELL ["/bin/bash", "-c"]
-COPY configs/*conf /etc/asterisk/
+# ── The neighbour repositories (2026-12-06) ─────────────────────────────────
+# osmo-operator delegates to them: operator (the Osmocom network: configs,
+# scripts, template engine, network patches), no_rf (the bridge and the air),
+# osmo-gtk (the bench window, C123), pmos (postmarketOS), scripts (the bench
+# scripts), configs (desktop and system settings, LTE), calamares (the ISO
+# installer), addition (supplements). Cloned here, in base, so every stage
+# has them under /opt/GSM/<name>, the same paths as a native install.
+# Not published yet (2026-12-06): pass --build-arg <NAME>_REPO=<url or local mirror>.
+ARG OPERATOR_REPO=https://github.com/bbaranoff/operator
+ARG NO_RF_REPO=https://github.com/bbaranoff/no_rf
+ARG OSMO_GTK_REPO=https://github.com/bbaranoff/osmo-gtk
+ARG PMOS_REPO=https://github.com/bbaranoff/pmos
+ARG SCRIPTS_REPO=https://github.com/bbaranoff/scripts
+ARG CONFIGS_REPO=https://github.com/bbaranoff/configs
+ARG CALAMARES_REPO=https://github.com/bbaranoff/calamares
+ARG ADDITION_REPO=https://github.com/bbaranoff/addition
+RUN set -e; for d in "operator $OPERATOR_REPO" "no_rf $NO_RF_REPO" "osmo-gtk $OSMO_GTK_REPO" \
+        "pmos $PMOS_REPO" "scripts $SCRIPTS_REPO" "configs $CONFIGS_REPO" \
+        "calamares $CALAMARES_REPO" "addition $ADDITION_REPO"; do \
+      set -- $d; git clone --depth 1 "$2" "/opt/GSM/$1"; \
+    done
+RUN cp /opt/GSM/operator/configs/*conf /etc/asterisk/
 # asound.conf must ALSO be at the root. The COPY above puts it in /etc/asterisk/,
 # which ALSA never reads: ALSA reads /etc/asound.conf (or ~/.asoundrc). Without
 # this second copy, `aplay -D gsm_out` returns "Unknown PCM gsm_out" and the
 # container mobile is silent. start-docker.sh mounts the host copy
 # (-v ...:/etc/asound.conf), but a container started otherwise (plain docker
 # run, diagnostics) has none.
-COPY configs/asound.conf /etc/asound.conf
+RUN cp /opt/GSM/operator/configs/asound.conf /etc/asound.conf
 
 WORKDIR ${ROOT}
 
@@ -436,8 +457,8 @@ RUN if [ "$OSMO_FAST" = 1 ]; then echo "--fast : pile Osmocom en paquets OBS, ri
 # the reference for the real RA. Also adds the RACH-DET logs (Transceiver.cpp)
 # and the libosmocoding link in COMMON_LDADD (Makefile.am, required for
 # gsm0503_rach_ext_encode). Touches Makefile.am -> autoreconf+configure needed.
-COPY patches/osmo-trx-ipc-ts-frame-align.patch /tmp/osmo-trx-ipc-ts-frame-align.patch
-COPY patches/osmo-trx-rach-per-ra-table.patch /tmp/osmo-trx-rach-per-ra-table.patch
+RUN cp /opt/GSM/operator/patches/osmo-trx-ipc-ts-frame-align.patch /tmp/osmo-trx-ipc-ts-frame-align.patch
+RUN cp /opt/GSM/operator/patches/osmo-trx-rach-per-ra-table.patch /tmp/osmo-trx-rach-per-ra-table.patch
 # Same package name as in the loop (osmo-trx), version 1.7.2+ipc: dpkg does an
 # upgrade. If the loop was served from the cache the source tree does not exist,
 # so it is re-cloned before applying the patches.
@@ -465,7 +486,7 @@ RUN if [ "$OSMO_FAST" = 1 ]; then echo "--fast : osmo-trx OBS, sans patch"; \
 # Touches only rsl.c (no Makefile.am), but autoreconf/configure is still run
 # because a re-cloned tree has no ./configure. Same package name (osmo-bts),
 # version 1.10.0+rand: dpkg upgrades. Maintained in patches/.
-COPY patches/osmo-bts-force-rand-toy.patch /tmp/osmo-bts-force-rand-toy.patch
+RUN cp /opt/GSM/operator/patches/osmo-bts-force-rand-toy.patch /tmp/osmo-bts-force-rand-toy.patch
 RUN if [ "$OSMO_FAST" = 1 ]; then echo "--fast : osmo-bts OBS, sans patch"; \
     elif ! osmo-deb install osmo-bts 1.10.0+rand; then \
       { [ -d ${ROOT}/osmo-bts ] || { cd ${ROOT} \
@@ -488,7 +509,7 @@ RUN if [ "$OSMO_FAST" = 1 ]; then echo "--fast : osmo-bts OBS, sans patch"; \
 # network. No Makefile.am touched; autoreconf/configure still run (re-cloned
 # tree has no ./configure). Same package name (osmo-hlr), version 1.9.2+rand:
 # dpkg upgrades. Maintained in patches/.
-COPY patches/osmo-hlr-force-rand-toy.patch /tmp/osmo-hlr-force-rand-toy.patch
+RUN cp /opt/GSM/operator/patches/osmo-hlr-force-rand-toy.patch /tmp/osmo-hlr-force-rand-toy.patch
 RUN if [ "$OSMO_FAST" = 1 ]; then echo "--fast : osmo-hlr OBS, sans patch"; \
     elif ! osmo-deb install osmo-hlr 1.9.2+rand; then \
       { [ -d ${ROOT}/osmo-hlr ] || { cd ${ROOT} \
@@ -511,7 +532,7 @@ RUN if [ "$OSMO_FAST" = 1 ]; then echo "--fast : osmo-hlr OBS, sans patch"; \
 # autoreconf/configure still run (re-cloned tree has no ./configure). Same
 # package name (osmo-msc), version 1.15.0+rand: dpkg upgrades. Maintained in
 # patches/.
-COPY patches/osmo-msc-force-rand-toy.patch /tmp/osmo-msc-force-rand-toy.patch
+RUN cp /opt/GSM/operator/patches/osmo-msc-force-rand-toy.patch /tmp/osmo-msc-force-rand-toy.patch
 RUN if [ "$OSMO_FAST" = 1 ]; then echo "--fast : osmo-msc OBS, sans patch"; \
     elif ! osmo-deb install osmo-msc 1.15.0+rand; then \
       { [ -d ${ROOT}/osmo-msc ] || { cd ${ROOT} \
@@ -973,7 +994,7 @@ ARG OSMO_DEB_REFRESH=0
 # /opt/GSM/{gnuradio,gr-osmosdr,gr-gsm} trees are not in the package - nothing
 # reads them at runtime (the venv carries its .so with an RPATH on /root/.env).
 COPY patches/grgsm-receiver-publish-bsic-fn.patch /tmp/grgsm-receiver-publish-bsic-fn.patch
-COPY scripts/build_gnuradio.sh /tmp/build_gnuradio.sh
+RUN cp /opt/GSM/scripts/build_gnuradio.sh /tmp/build_gnuradio.sh
 # --fast: the three packages gnuradio / gr-osmosdr / gr-gsm of the release (our
 # builds, packaging/split-grgsm-venv.sh) are in the cache; the final stage
 # installs them with the other osmo-build-*.deb. Nothing to build here.
@@ -1091,7 +1112,7 @@ RUN git clone https://github.com/bbaranoff/osmo-operator /opt/GSM/osmo-operator
 # Configs and launchers too (`--configs --launchers`, at the end of the RUN):
 # the container runs as root and /root/.config/srsran is what srsenb/srsue
 # read. The Open5GS .deb carries no yaml; the repo configs (from the
-# /opt/GSM/osmo-operator clone above) are the only source. Subscribers
+# /opt/GSM/configs clone of the base stage) are the only source. Subscribers
 # (configs/open5gs/dump, subscribers.json) are not installed at build time:
 # `osmo-epc start` restores them into MongoDB.
 #
@@ -1129,7 +1150,7 @@ RUN --mount=type=cache,id=osmo-apt-archives,target=/var/cache/apt/archives,shari
 # here (pmbootstrap needs non-root and loop mounts): it comes from
 # osmo-build-pmos-kernel (packaging/build-pmos-kernel-deb.sh, or GitHub
 # bbaranoff/pmos_ppp_kernel), installed by 88-lte-pmos.sh.
-COPY patches/pmbootstrap-osmo-bench-qemu.patch /tmp/pmbootstrap-osmo-bench-qemu.patch
+RUN cp /opt/GSM/pmos/patches/pmbootstrap-osmo-bench-qemu.patch /tmp/pmbootstrap-osmo-bench-qemu.patch
 RUN if [ "$OSMO_WITH_PMBOOTSTRAP" != 1 ]; then echo "pmbootstrap : composant desactive"; exit 0; fi; \
     if ! osmo-deb install pmbootstrap 0.git; then \
         mkdir -p /opt/user_interface/pmos && \
@@ -1339,10 +1360,10 @@ RUN update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-9 90 \
 
 # ── 3. Project files ────────────────────────────────────────────────────────
 WORKDIR /etc/osmocom
-COPY scripts/. /etc/osmocom/
-COPY configs/*cfg /etc/osmocom/
+# [2026-12-06] the network scripts and templates: operator repository (cloned in base)
+RUN cp -a /opt/GSM/operator/scripts/. /etc/osmocom/ && cp /opt/GSM/operator/configs/*cfg /etc/osmocom/
 RUN mv /etc/osmocom/run.sh /root/run.sh
-# gapk-start.sh (copied by `COPY scripts/.` above): symlink + state directory.
+# gapk-start.sh (copied from operator/scripts above): symlink + state directory.
 RUN chmod +x /etc/osmocom/gapk-start.sh && \
     ln -sf /etc/osmocom/gapk-start.sh /usr/local/bin/gapk-start.sh && \
     mkdir -p /var/lib/gapk
@@ -1389,7 +1410,7 @@ RUN printf '%s\n' '' \
     '### calypso-prompt ###' \
     "export PS1='\[\033[1;31m\]\u\[\033[0m\]@\[\033[1;34m\]\h\[\033[0m\]:\[\033[1;32m\]\w\[\033[0m\]☎️# '" \
     '### end calypso-prompt ###' >> /root/.bashrc
-COPY configs/mobile.cfg /root/.osmocom/bb/mobile.cfg
+RUN mkdir -p /root/.osmocom/bb && cp /opt/GSM/operator/configs/mobile.cfg /root/.osmocom/bb/mobile.cfg
 RUN chmod +x /root/run.sh
 
 # proto-SMSC directories + Asterisk tree.

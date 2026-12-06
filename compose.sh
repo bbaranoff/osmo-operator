@@ -110,10 +110,10 @@ cmd_up() {
     bash "$DIR/helpers/create_interop.sh" 1 "$CDIR/hub/osmo-stp-interop.cfg" >/dev/null \
         || die "generation de la config du hub echouee"
     for f in extensions.conf pjsip.conf rtp.conf modules.conf annuaire.conf; do
-        [ -f "$CDIR/op1/asterisk/$f" ] || { [ -f "$DIR/configs/$f" ] && cp "$DIR/configs/$f" "$CDIR/op1/asterisk/$f" || : > "$CDIR/op1/asterisk/$f"; }
+        [ -f "$CDIR/op1/asterisk/$f" ] || { [ -f "${OPERATOR_ROOT:-/opt/GSM/operator}/configs/$f" ] && cp "${OPERATOR_ROOT:-/opt/GSM/operator}/configs/$f" "$CDIR/op1/asterisk/$f" || : > "$CDIR/op1/asterisk/$f"; }
     done
-    [ -f "$CDIR/op1/bb/mobile.cfg" ] || cp "$DIR/configs/mobile.cfg" "$CDIR/op1/bb/mobile.cfg"
-    cp -f "$DIR/configs/asound.conf" "$CDIR/asound.conf"
+    [ -f "$CDIR/op1/bb/mobile.cfg" ] || cp "${OPERATOR_ROOT:-/opt/GSM/operator}/configs/mobile.cfg" "$CDIR/op1/bb/mobile.cfg"
+    cp -f "${OPERATOR_ROOT:-/opt/GSM/operator}/configs/asound.conf" "$CDIR/asound.conf"
     chmod +x "$CDIR/op1/osmocom"/*.sh 2>/dev/null || true
     echo -e "  ${GREEN}✓${NC} configs dans ${CDIR}"
 

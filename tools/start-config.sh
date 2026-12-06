@@ -9,7 +9,7 @@
 #   RUN_SKIP         run.sh modules left out (--skip)
 #   FLOTTE_VIRTPHY / FLOTTE_FAKETRX   scripts/ms-flotte.sh
 #   FIRMWARE_APP     an app alone on the ARM (c54x_exe/run.sh)
-#   C123_WINDOW      tools/osmo-c123-gtk.py --modele <skin> once the bench is up
+#   C123_WINDOW      c123 (osmo-gtk) --modele <skin> once the bench is up
 #   LORA_MODE, LORA_PTT
 # =============================================================================
 set -uo pipefail

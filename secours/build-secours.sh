@@ -125,7 +125,7 @@ if find "$MD" -name '*.ko*' | grep -qE '/(drivers/net|net)/'; then mourir "il re
 dire "outils du poste securise (depot $(git -C "$DEPOT" rev-parse --short HEAD 2>/dev/null || echo ?))"
 install -d "$R/usr/local/sbin" "$R/etc/osmo-secours"
 for t in osmo-empreinte osmo-total osmo-diffs; do
-    install -m 0755 "$DEPOT/configs/crypthome/$t" "$R/usr/local/sbin/$t"
+    install -m 0755 "${CONFIGS_ROOT:-/opt/GSM/configs}/crypthome/$t" "$R/usr/local/sbin/$t"
 done
 install -m 0755 "$S/osmo-secours" "$R/usr/local/sbin/osmo-secours"
 install -D -m 0644 "$S/osmo-secours-controle.py" "$R/usr/local/lib/osmo-secours-controle.py"

@@ -37,7 +37,7 @@ env CALYPSO_PROFILE="$CALYPSO_PROFILE" bash "$RUN_SH" "${_l2_args[@]}" || exit 1
 phase_banc 5 "NORF" "norf pont --grgsm : osmo-bts-trx <-> couche 1 gr-gsm"
 if [ -n "${PONT_GRGSM:-}" ]; then
     pkill -f "$PONT_GRGSM" 2>/dev/null; sleep 1
-    ( exec setsid env PONT_PY="$PONT_GRGSM" PYTHONUNBUFFERED=1 "$HERE/pont/norf.py" pont --grgsm ) >/dev/shm/pont.log 2>&1 &
+    ( exec setsid env PONT_PY="$PONT_GRGSM" PYTHONUNBUFFERED=1 "$NO_RF_ROOT/pont/norf.py" pont --grgsm ) >/dev/shm/pont.log 2>&1 &
     disown $! 2>/dev/null || true
     say_begin "Pont gr-gsm"
     say_end " OK " "$C_OK" "Pont gr-gsm" "pid $! ; journal /dev/shm/pont.log"

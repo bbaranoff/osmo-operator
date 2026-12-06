@@ -94,7 +94,7 @@ kconf = if $(MAKE) -s -C $(KLINUX) $(1) >/dev/null 2>&1; then $(KENV) $(KLINUX)/
         else echo "(outils du noyau non compiles : gcc / libncurses-dev ? repli kconfiglib)" >&2; $(KENV) $(PYTHON) $(3); fi
 
 $(KGEN): tools/features.conf tools/features.sh kconfig/gen-features.sh kconfig/gen-params.sh \
-         globals.conf.example $(wildcard iso_modules/*.sh) $(wildcard install_modules/*.sh)
+         $(wildcard $(OPERATOR_ROOT)/globals.conf.example) $(wildcard iso_modules/*.sh) $(wildcard install_modules/*.sh)
 	@bash kconfig/gen-features.sh
 	@bash kconfig/gen-params.sh build kconfig/generated/Kconfig.params
 kconfig-gen: ; @bash kconfig/gen-features.sh && bash kconfig/gen-params.sh build kconfig/generated/Kconfig.params

@@ -370,8 +370,8 @@ fi
 # scripts/voix-forks.sh reapplies the fork voice settings that
 # "git reset --hard FETCH_HEAD" wipes ("io-tch-format rtp" in
 # cfgs/mobile_group1.cfg and CALYPSO_PULSE_LATENCY_MSEC); see that script.
-[ -x /opt/GSM/osmo-operator/scripts/voix-forks.sh ] \
-    && /opt/GSM/osmo-operator/scripts/voix-forks.sh
+[ -x /opt/GSM/scripts/voix-forks.sh ] \
+    && /opt/GSM/scripts/voix-forks.sh
 
 for f in $forks_moved; do
     # [2026-12-04] the launcher is built by qosmo's meson (tools/qosmo): install it from build/

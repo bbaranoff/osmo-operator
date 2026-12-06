@@ -10,13 +10,13 @@
 #   tools/osmo-banc-cmd.sh --install [DIR]   install the links (default /usr/local/bin; DIR
 #                                            may be a $ROOTFS/usr/local/bin) for each banc-*
 #                                            and c123-* of the file (c123 itself is a direct
-#                                            link to tools/osmo-c123-gtk.py, without
+#                                            link to osmo-gtk/tools/osmo-c123-gtk.py, without
 #                                            --instance). The links point to
 #                                            $OSMO_BANC_TREE/tools (default: /opt/GSM/osmo-operator)
 REPO=/opt/GSM/osmo-operator
 SELF="$(readlink -f "${BASH_SOURCE[0]}")"
-ALIASES="$(dirname "$SELF")/../scripts/osmo-banc-aliases.sh"
-[ -f "$ALIASES" ] || ALIASES="$REPO/scripts/osmo-banc-aliases.sh"
+ALIASES="${SCRIPTS_ROOT:-/opt/GSM/scripts}/osmo-banc-aliases.sh"   # [2026-12-06] the scripts repository
+[ -f "$ALIASES" ] || ALIASES="${SCRIPTS_ROOT:-/opt/GSM/scripts}/osmo-banc-aliases.sh"
 
 noms() {
     sed -n -e 's/^alias \([a-z0-9-]*\)=.*/\1/p' -e 's/^function \([a-z0-9-]*\) .*/\1/p' "$ALIASES" \

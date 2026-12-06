@@ -54,21 +54,21 @@ _BUREAU_SCHEMA=/usr/share/glib-2.0/schemas/99-osmo-fond.gschema.override
 # session reads the latter). Without glib-compile-schemas (no GNOME here),
 # the file is installed and nothing more.
 _bureau_fond() {
-    local src="$INST_TREE/configs/gsm-lab-ville.jpg" sec f
+    local src="${CONFIGS_ROOT:-/opt/GSM/configs}/gsm-lab-ville.jpg" sec f
     for f in $_BUREAU_FONDS; do
-        [ -f "$INST_TREE/configs/$f" ] && install -Dm644 "$INST_TREE/configs/$f" "/usr/share/backgrounds/$f"
+        [ -f "${CONFIGS_ROOT:-/opt/GSM/configs}/$f" ] && install -Dm644 "${CONFIGS_ROOT:-/opt/GSM/configs}/$f" "/usr/share/backgrounds/$f"
     done
     ln -sf "$INST_TREE/tools/osmo-fond.py" /usr/local/bin/osmo-fond
     # The mast beacon (tools/osmo-balise.py): day picture at rest = the default
     # wallpaper, evening + red/green beacon while the bench runs.
-    if [ -f "$INST_TREE/configs/osmo-balise-jour.png" ] \
+    if [ -f "${CONFIGS_ROOT:-/opt/GSM/configs}/osmo-balise-jour.png" ] \
        && OSMO_REPO="$INST_TREE" OSMO_BALISE_LIEN="$INST_TREE/tools/osmo-balise.py" \
             bash "$INST_TREE/tools/osmo-balise-pose.sh" / >/dev/null 2>&1; then
         _BUREAU_FOND=/usr/share/backgrounds/osmo-balise/jour.png
         inst_say "osmo-balise : fond jour au repos, soir + balise quand le banc tourne"
         src="$_BUREAU_FOND"
     fi
-    [ -f "$src" ] || { inst_hint "configs/gsm-lab-ville.jpg absent : fond GNOME inchange"; return 0; }
+    [ -f "$src" ] || { inst_hint "configs/gsm-lab-ville.jpg (depot configs) absent : fond GNOME inchange"; return 0; }
     [ "$src" = "$_BUREAU_FOND" ] || install -Dm644 "$src" "$_BUREAU_FOND" || { inst_hint "fond non pose : $_BUREAU_FOND"; return 0; }
     [ -d /usr/share/glib-2.0/schemas ] || { inst_say "fond : $_BUREAU_FOND (pas de schemas GNOME ici)"; return 0; }
     : > "$_BUREAU_SCHEMA"
@@ -151,28 +151,29 @@ inst_bureau_run() {
     # only as a login-shell alias. It runs under the SYSTEM python3: PyGObject
     # + GTK3 + cairo (python3-gi-cairo for Gdk.cairo_set_source_pixbuf) come
     # from apt, not from pip.
-    ln -sf "$INST_TREE/tools/osmo-c123-gtk.py" /usr/local/bin/c123
-    ln -sf "$INST_TREE/tools/osmo-c123-gtk.py" /usr/local/bin/osmo-c123
-    # norf: the air, the bridge and the voice port of the bench without RF (pont/norf.py),
-    # used by c54x_exe/run.sh (step 5), the gr-gsm bridge and pont/graine.py
-    ln -sf "$INST_TREE/pont/norf.py" /usr/local/bin/norf
-    # osmo-ms-pont: the chain without the mobile + its air (tools/osmo-ms-pont.py)
-    ln -sf "$INST_TREE/tools/osmo-ms-pont.py" /usr/local/bin/osmo-ms-pont
-    # osmo-gtk / constellation / iq-visual: the same window (menu entry osmo-gtk.desktop)
-    for e in osmo-gtk constellation iq-visual; do ln -sf "$INST_TREE/tools/osmo-ms-pont.py" "/usr/local/bin/$e"; done
+    # [2026-12-06] c123/osmo-c123, osmo-gtk/constellation/iq-visual/osmo-ms-pont (osmo-gtk),
+    # no_rf/norf (no_rf: the air, the bridge and the voice port of the bench without RF,
+    # used by c54x_exe/run.sh), operator/op_norf (operator), osmo-pmos* (pmos): each
+    # neighbour repository installs its own commands.
+    local _r
+    for _r in "${OSMO_GTK_ROOT:-/opt/GSM/osmo-gtk}" "${NO_RF_ROOT:-/opt/GSM/no_rf}" \
+              "${OPERATOR_ROOT:-/opt/GSM/operator}" "${PMOS_ROOT:-/opt/GSM/pmos}"; do
+        [ -f "$_r/Makefile" ] && make -s -C "$_r" install >/dev/null \
+            || inst_hint "$_r : make install impossible (depot absent ?)"
+    done
     # osmo-iso: the image builder in a GTK window (tools/osmo-iso-gtk.py)
     ln -sf "$INST_TREE/tools/osmo-iso-gtk.py" /usr/local/bin/osmo-iso
     # banc-rssi, banc-trx, c123-1...: profile.d aliases AND real commands (tools/osmo-banc-cmd.sh)
-    install -m644 "$INST_TREE/scripts/osmo-banc-aliases.sh" /etc/profile.d/98-osmo-banc-aliases.sh
+    install -m644 "${SCRIPTS_ROOT:-/opt/GSM/scripts}/osmo-banc-aliases.sh" /etc/profile.d/98-osmo-banc-aliases.sh
     OSMO_BANC_TREE="$INST_TREE" bash "$INST_TREE/tools/osmo-banc-cmd.sh" --install /usr/local/bin >/dev/null
-    install -m644 "$INST_TREE/scripts/osmo-gnuarm-profile.sh" /etc/profile.d/97-osmo-gnuarm.sh   # gnuarm in the PATH, if installed
+    install -m644 "${SCRIPTS_ROOT:-/opt/GSM/scripts}/osmo-gnuarm-profile.sh" /etc/profile.d/97-osmo-gnuarm.sh   # gnuarm in the PATH, if installed
     # gcc-9 and gcc-11 next to gcc-13, with their alternatives, as on the ISO
     # (iso_modules/80-chroot.sh): jolly/testing and burst_ind of osmocom-bb need gcc-9.
     apt-get install -y --no-install-recommends gcc-9 g++-9 gcc-11 g++-11 >/dev/null \
         || inst_hint "gcc-9 / gcc-11 non installes : alternatives limitees aux compilateurs presents"
     bash "$INST_TREE/tools/osmo-gcc-alternatives.sh"
     # WireGuard for the WAN: "wg 1" / "wg N ..." (tools/osmo-wg.sh), as on the ISO
-    install -m644 "$INST_TREE/scripts/osmo-wg-profile.sh" /etc/profile.d/97-osmo-wg.sh
+    install -m644 "${SCRIPTS_ROOT:-/opt/GSM/scripts}/osmo-wg-profile.sh" /etc/profile.d/97-osmo-wg.sh
     ln -sf "$INST_TREE/tools/osmo-wg.sh" /usr/local/bin/osmo-wg
     command -v wg-quick >/dev/null 2>&1 \
         || apt-get install -y --no-install-recommends wireguard-tools >/dev/null \

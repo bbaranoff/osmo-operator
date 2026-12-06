@@ -107,6 +107,6 @@ fi
 # ── The postmarketOS PPP kernel ──────────────────────────────────────────────
 if [ "$PMOS" = 1 ]; then
     say "noyau postmarketOS (PPP)"
-    bash "$REPO/packaging/build-pmos-kernel-deb.sh" "${OSMO_PMB_WORK:-}" || warn "noyau pmOS non empaquete (voir ci-dessus)"
+    bash "${PMOS_ROOT:-/opt/GSM/pmos}/packaging/build-pmos-kernel-deb.sh" "${OSMO_PMB_WORK:-}" || warn "noyau pmOS non empaquete (voir ci-dessus)"
 fi
 echo; bash "$OSMODEB" list 2>/dev/null | grep -E 'libzmq|srsgui|srsran|open5gs|pmos-kernel' || true

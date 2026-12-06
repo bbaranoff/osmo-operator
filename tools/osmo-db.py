@@ -29,8 +29,10 @@ Read paths: see CHEMINS below; $OSMO_DB_CHEMINS (':'-separated globs) adds some.
 import datetime, glob, hashlib, json, os, re, sqlite3, sys
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-GLOBALS = os.environ.get("OSMO_GLOBALS") or os.path.join(RACINE, "globals.conf")
-EXEMPLE = os.path.join(RACINE, "globals.conf.example")
+# [2026-12-06] globals.conf (and its .example) live in the operator repository, next to generate_configs.sh
+OPERATOR = os.environ.get("OPERATOR_ROOT") or os.path.join(os.environ.get("GSM_ROOT", "/opt/GSM"), "operator")
+GLOBALS = os.environ.get("OSMO_GLOBALS") or os.path.join(OPERATOR, "globals.conf")
+EXEMPLE = os.path.join(OPERATOR, "globals.conf.example")
 
 
 def chemin_base():

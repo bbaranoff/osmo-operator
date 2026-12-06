@@ -106,7 +106,7 @@ echo -e "  ${GREEN}✓${NC} Chromium retire ; ${CYAN}Firefox${NC} seul navigateu
 # The theme ALSO handles the LUKS passphrase prompt (SetDisplayPasswordFunction):
 # on an encrypted install the screen would otherwise look frozen while the
 # machine waits for a passphrase.
-_PLY_SRC="$DIR/configs/plymouth/osmo-bts"
+_PLY_SRC="${CONFIGS_ROOT:-/opt/GSM/configs}/plymouth/osmo-bts"
 _PLY_DST="$ROOTFS/usr/share/plymouth/themes/osmo-bts"
 # plymouthd lives in /usr/sbin on noble (not /usr/bin), and the theme is of
 # type "script": without the script.so plugin plymouthd ignores the theme and
@@ -175,12 +175,12 @@ fi
 # the travelling is the default. Plymouth only draws a theme when the kernel
 # line says « splash »: the live entries carry it (90-iso.sh), the installed
 # GRUB has it by default.
-_TRV_SRC="$DIR/configs/plymouth/travelling"
+_TRV_SRC="${CONFIGS_ROOT:-/opt/GSM/configs}/plymouth/travelling"
 _TRV_DST="$ROOTFS/usr/share/plymouth/themes/travelling"
 _TRV_OK=0
-_CHR_SRC="$DIR/configs/plymouth/chrome"
+_CHR_SRC="${CONFIGS_ROOT:-/opt/GSM/configs}/plymouth/chrome"
 _CHR_DST="$ROOTFS/usr/share/plymouth/themes/chrome"
-_PMOS_SRC="$DIR/configs/plymouth/pmos-spin"
+_PMOS_SRC="${CONFIGS_ROOT:-/opt/GSM/configs}/plymouth/pmos-spin"
 _PMOS_DST="$ROOTFS/usr/share/plymouth/themes/pmos-spin"
 if [ -d "$_CHR_SRC" ] && [ -d "$_PMOS_SRC" ] \
    && [ -x "$ROOTFS/usr/sbin/plymouthd" ] && [ -n "$_PLY_SO" ]; then
@@ -361,7 +361,7 @@ BASHRC
     grep -q 'osmo-invite.bash' "$_h/.bashrc" 2>/dev/null || \
         printf '\n# The bench prompt: green telephone off the hook for root, red hung up otherwise\n[ -f /etc/osmo-invite.bash ] && . /etc/osmo-invite.bash\n' >> "$_h/.bashrc"
 done
-install -Dm644 "$DIR/configs/bash/osmo-invite.bash" "$ROOTFS/etc/osmo-invite.bash"
+install -Dm644 "${CONFIGS_ROOT:-/opt/GSM/configs}/bash/osmo-invite.bash" "$ROOTFS/etc/osmo-invite.bash"
 chroot "$ROOTFS" chown -R osmocom:osmocom /home/osmocom 2>/dev/null || true
 echo -e "  ${GREEN}✓${NC} banniere de terminal : ${CYAN}screenfetch${NC} (logo pixel art du banc) + une phrase"
 

@@ -339,7 +339,7 @@ lte_tls() {
 lte_configs() {
     local force="${1:-0}" f dst
     mkdir -p "$SRS_DIR"
-    for f in "$REPO"/configs/srsran/*; do
+    for f in "${CONFIGS_ROOT:-/opt/GSM/configs}"/srsran/*; do
         [ -f "$f" ] || continue
         dst="$SRS_DIR/$(basename "$f")"
         if [ -f "$dst" ] && [ "$force" != "1" ]; then continue; fi
@@ -353,7 +353,7 @@ lte_configs() {
     # etc/ directory is created here.
     if [ -x "$O5GS_PREFIX/bin/open5gs-mmed" ] || [ -d "$O5GS_PREFIX/etc/open5gs" ] || [ "$force" = "1" ]; then
         mkdir -p "$O5GS_PREFIX/etc/open5gs" "$O5GS_PREFIX/var/log/open5gs"
-        for f in "$REPO"/configs/open5gs/*.yaml; do
+        for f in "${CONFIGS_ROOT:-/opt/GSM/configs}"/open5gs/*.yaml; do
             [ -f "$f" ] || continue
             dst="$O5GS_PREFIX/etc/open5gs/$(basename "$f")"
             # The yaml files carry the /opt/LTE/open5gs/install prefix: another
@@ -373,7 +373,7 @@ lte_configs() {
         local fdd fdlib
         fdd="$O5GS_PREFIX/etc/freeDiameter"; mkdir -p "$fdd"
         fdlib="$(ls -d "$O5GS_PREFIX"/lib/*/freeDiameter "$O5GS_PREFIX"/lib/freeDiameter 2>/dev/null | head -1)"
-        for f in "$REPO"/configs/open5gs/freeDiameter/*.conf; do
+        for f in "${CONFIGS_ROOT:-/opt/GSM/configs}"/open5gs/freeDiameter/*.conf; do
             [ -f "$f" ] || continue
             dst="$fdd/$(basename "$f")"
             if [ -f "$dst" ] && [ "$force" != "1" ] && grep -q 'osmo-operator' "$dst" 2>/dev/null; then continue; fi

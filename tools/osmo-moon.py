@@ -63,7 +63,7 @@ KEEP_BELOW = (not X11_FORCE) or os.environ.get("OSMO_DESKTOP_BELOW") == "1"
 import cairo  # noqa: E402
 
 REPO = os.environ.get("OSMO_REPO", "/opt/GSM/osmo-operator")
-GIF = os.environ.get("OSMO_MOON_GIF", os.path.join(REPO, "configs/conky/cavalier_lune.gif"))
+GIF = os.environ.get("OSMO_MOON_GIF", os.path.join((os.environ.get("CONFIGS_ROOT") or "/opt/GSM/configs"), "conky/cavalier_lune.gif"))
 WIN_W = int(os.environ.get("OSMO_MOON_W", "400"))     # same width as Conky
 GAP_X = int(os.environ.get("OSMO_MOON_GAP_X", "24"))  # same gap_x as Conky
 GAP_Y = int(os.environ.get("OSMO_MOON_GAP_Y", "600")) # under Conky (to adjust)

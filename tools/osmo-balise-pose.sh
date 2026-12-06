@@ -25,11 +25,11 @@ SYS=/usr/share/backgrounds/osmo-balise
 DST="$RACINE$SYS"
 
 for f in soir jour; do
-    [ -f "$REPO/configs/osmo-balise-$f.png" ] || { echo "osmo-balise : configs/osmo-balise-$f.png absent - rien a poser" >&2; exit 0; }
+    [ -f "${CONFIGS_ROOT:-/opt/GSM/configs}/osmo-balise-$f.png" ] || { echo "osmo-balise : configs/osmo-balise-$f.png absent - rien a poser" >&2; exit 0; }
 done
 install -d "$DST"
-install -m644 "$REPO/configs/osmo-balise-soir.png" "$DST/soir.png"
-install -m644 "$REPO/configs/osmo-balise-jour.png" "$DST/jour.png"
+install -m644 "${CONFIGS_ROOT:-/opt/GSM/configs}/osmo-balise-soir.png" "$DST/soir.png"
+install -m644 "${CONFIGS_ROOT:-/opt/GSM/configs}/osmo-balise-jour.png" "$DST/jour.png"
 
 # The variants: written straight into the target, no personal config touched.
 if python3 -c 'import numpy, PIL' 2>/dev/null; then

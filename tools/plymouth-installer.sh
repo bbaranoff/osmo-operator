@@ -22,7 +22,7 @@
 set -eu
 [ "$(id -u)" = 0 ] || { echo "root requis : sudo $0" >&2; exit 1; }
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-SRC="$REPO/configs/plymouth/travelling"
+SRC="${CONFIGS_ROOT:-/opt/GSM/configs}/plymouth/travelling"
 DST=/usr/share/plymouth/themes/travelling
 PY=/usr/bin/python3
 if [ "${1:-}" = --voir ]; then

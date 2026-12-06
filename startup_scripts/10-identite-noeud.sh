@@ -127,7 +127,7 @@ case "$ACTION" in
             for f in "$(dirname "$BANC_DSP")/c54x_exe" "$GSM_ROOT/qosmo/build/qemu-system-arm" \
                      "${FIRMWARE_ELF:-$GSM_ROOT/firmware/board/compal_e88/$([ "${OSMO_TRX:-0}" = 1 ] && echo trx || echo layer1).highram.elf}" \
                      "$GSM_ROOT/osmocom-bb/src/host/osmocon/osmocon" \
-                     "$([ "${OSMO_TRX:-0}" = 1 ] && echo "$GSM_ROOT/osmocom-bb-transceiver/src/host/layer23/src/transceiver/transceiver" || echo "$HERE/pont/pont_dsp.py")"; do
+                     "$([ "${OSMO_TRX:-0}" = 1 ] && echo "$GSM_ROOT/osmocom-bb-transceiver/src/host/layer23/src/transceiver/transceiver" || echo "$NO_RF_ROOT/pont/pont_dsp.py")"; do
                 [ -e "$f" ] && printf '   OK   %s\n' "$f" || printf '   KO   %s (absent)\n' "$f"
             done
             printf '\n'

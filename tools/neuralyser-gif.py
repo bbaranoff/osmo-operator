@@ -21,7 +21,7 @@ import cairo
 from PIL import Image
 
 ICI = os.path.dirname(os.path.abspath(__file__))
-SRC = os.path.join(ICI, "..", "configs", "crypthome", "osmo-flash")
+SRC = os.path.join(os.environ.get("CONFIGS_ROOT") or "/opt/GSM/configs", "crypthome", "osmo-flash")
 COTE, PAS_MS, CHARGE, ECLAT_N = 480, 50, 60, 8
 
 # the drawing functions of osmo-flash, without its window
