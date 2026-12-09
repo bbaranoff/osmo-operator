@@ -312,8 +312,20 @@ _osmo_unites_user_session() {
     for _d in /var/log/osmocom /var/lib/osmocom /run/osmocom; do
         [ -e "$_d" ] && chown -R "$u:$grp" "$_d" 2>/dev/null || true
     done
+    # [2026-12-09] as in update.sh: the packaged .cfg belonged to the vanished
+    # osmocom account (mode 660, unreadable -> status=254), and /var/log/osmocom
+    # can be a symlink chown -R does not follow (-> status=234): the orphan .cfg
+    # and the log files the daemons declare go to the session account.
+    find /etc/osmocom -maxdepth 1 -nouser -exec chown "$u:$grp" {} + 2>/dev/null || true
+    local _f
+    for _f in $(awk '$1=="log" && $2=="file" {print $3}' /etc/osmocom/osmo-*.cfg 2>/dev/null | sort -u); do
+        mkdir -p "$(dirname "$_f")" 2>/dev/null || true
+        [ -e "$_f" ] || : > "$_f" 2>/dev/null || true
+        chown "$u:$grp" "$_f" 2>/dev/null || true
+    done
     # break any running crash-loop: restart the units that were running/looping
-    for base in osmo-msc osmo-bsc osmo-bts-trx osmo-bts-virtual; do
+    # (osmo-hlr too: its package sets User=osmocom as well)
+    for base in osmo-hlr osmo-msc osmo-bsc osmo-bts-trx osmo-bts-virtual; do
         systemctl cat "$base" >/dev/null 2>&1 || continue
         systemctl reset-failed "$base" 2>/dev/null || true
         systemctl try-restart "$base" 2>/dev/null || true
