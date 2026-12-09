@@ -292,7 +292,7 @@ BTS0 Cell ID 6001 BSIC 7, BTS1 Cell ID 6012 BSIC 8), subscribers `100101` and `1
 
 - Components: osmo-stp, osmo-bsc, osmo-msc, osmo-hlr, osmo-sgsn, osmo-ggsn (GTPv1), osmo-pcu
   (GPRS/EDGE), osmo-mgw, Asterisk (MNCC voice via osmo-sip-connector, SIP :5060), SMSC
-  (SMS-over-GSUP, SMPP :2775, inter-operator relay :7890). A3A8 auth with deterministic RAND.
+  (SMS-over-GSUP, SMPP :2775, inter-operator relay :7890). A3A8 auth.
   Live GSMTAP :4729 for Wireshark.
 - Start: red icon **"Lancer le banc GSM"** (`launch.sh`, which starts `osmo-banc.service` and
   reports it by notification); `sudo ./start.sh` in the foreground; `systemctl start osmo-banc`.

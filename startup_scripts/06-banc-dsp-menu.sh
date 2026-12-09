@@ -229,42 +229,6 @@ esac
 export CALYPSO_PROFILE MODE
 export RUN_NO_PROCESS="${RUN_NO_PROCESS:-0}"
 export ENCRYPTION MS_COUNT HOST_IP
-# RAND set as a prefix (e.g. `RAND=0 ./start-native.sh`) forces the
-# authentication challenge, through the getenv("RAND") gate of the osmo-hlr +
-# osmo-msc patches. RAND must reach BOTH processes: osmo-hlr draws it in the
-# vector (SRES/Kc computed on RAND=0 -> LU accepted) and osmo-msc sends it.
-# RAND set on osmo-msc ALONE -> mismatch -> LU reject. RAND absent -> normal
-# network. core_svc_start (run.sh) starts these daemons in two ways, both
-# are covered:
-#   - direct child (setsid, no systemd) -> inherits the env: exported.
-#   - systemd service -> `systemctl start` does NOT inherit the env:
-#     transient drop-in /run/systemd/system/<unit>.service.d/rand.conf +
-#     daemon-reload.
-[ -n "${RAND:-}" ] && export RAND
-if command -v systemctl >/dev/null 2>&1; then
-    _rand_changed=0
-    for _u in osmo-hlr osmo-msc; do
-        systemctl cat "$_u" >/dev/null 2>&1 || continue
-        _dd="/run/systemd/system/$_u.service.d"
-        [ -f "$_dd/rand.conf" ] && _rand_changed=1
-        if [ -n "${RAND:-}" ]; then
-            mkdir -p "$_dd" 2>/dev/null \
-                && printf '[Service]\nEnvironment=RAND=%s\n' "$RAND" > "$_dd/rand.conf" \
-                && _rand_changed=1
-        else
-            rm -f "$_dd/rand.conf" 2>/dev/null || true
-        fi
-    done
-    [ "$_rand_changed" = 1 ] && systemctl daemon-reload 2>/dev/null || true
-    # bounce only if the forcing changes, and HLR BEFORE MSC so that the MSC
-    # fetches vectors at RAND=0 again; a normal run without RAND touches nothing.
-    if [ -n "${RAND:-}" ] || [ "$_rand_changed" = 1 ]; then
-        for _u in osmo-hlr osmo-msc; do
-            systemctl is-active --quiet "$_u" 2>/dev/null && systemctl restart "$_u" 2>/dev/null || true
-        done
-    fi
-    unset _u _dd _rand_changed
-fi
 # Layer 2 client: the command-line option OVERRIDES everything, and it is
 # EXPORTED - a value set without export does not reach run.sh (same rule as
 # ENCRYPTION, cf. generate_configs.sh).

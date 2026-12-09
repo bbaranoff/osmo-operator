@@ -120,7 +120,7 @@ that cell and its error.
 | 1 | clone osmo-operator, apt dependencies and the `osmocom` account through `install.sh` | yes |
 | 1b | GNU Radio build dependencies | no (gr-gsm chain only) |
 | 2 | capture capabilities for `dumpcap` | yes |
-| 3 | the Osmocom core, same versions and options as the Dockerfile, with the force-rand-toy patches | yes |
+| 3 | the Osmocom core, same versions and options as the Dockerfile | yes |
 | 4 | osmo-gapk, before osmocom-bb | yes |
 | 5 | the SMSC (gsup-smsc-proto, sms-coding-utils) | for SMS |
 | 6 | osmocom-bb host tools: osmocon, mobile, trxcon | yes |

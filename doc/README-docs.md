@@ -132,18 +132,18 @@ Upstream on [gitea.osmocom.org](https://gitea.osmocom.org); sources in `/opt/GSM
 | [libosmo-dsp](https://gitea.osmocom.org/sdr/libosmo-dsp/src/branch/master/README.md) | DSP helpers |  |
 | [libsmpp34](https://gitea.osmocom.org/cellular-infrastructure/libsmpp34/src/branch/master/README.md) | SMPP 3.4 |  |
 | [libgtpnl](https://gitea.osmocom.org/cellular-infrastructure/libgtpnl/src/branch/master/README.md) | kernel GTP-U through netlink |  |
-| [osmo-bts](https://gitea.osmocom.org/cellular-infrastructure/osmo-bts/src/branch/master/README.md) | BTS (`osmo-bts-trx`, `osmo-bts-virtual`) | `osmo-bts-force-rand-toy` |
+| [osmo-bts](https://gitea.osmocom.org/cellular-infrastructure/osmo-bts/src/branch/master/README.md) | BTS (`osmo-bts-trx`, `osmo-bts-virtual`) |  |
 | [osmo-trx](https://gitea.osmocom.org/cellular-infrastructure/osmo-trx/src/branch/master/README.md) | transceiver | `osmo-trx-ipc-ts-frame-align`, `osmo-trx-rach-per-ra-table` |
 | [osmo-bsc](https://gitea.osmocom.org/cellular-infrastructure/osmo-bsc/src/branch/master/README.md) | BSC |  |
-| [osmo-msc](https://gitea.osmocom.org/cellular-infrastructure/osmo-msc/src/branch/master/README.md) | MSC / VLR, SMS-over-GSUP, SGs (CSFB) | `osmo-msc-force-rand-toy` |
-| [osmo-hlr](https://gitea.osmocom.org/cellular-infrastructure/osmo-hlr/src/branch/master/README.md) | HLR, GSUP | `osmo-hlr-force-rand-toy` |
+| [osmo-msc](https://gitea.osmocom.org/cellular-infrastructure/osmo-msc/src/branch/master/README.md) | MSC / VLR, SMS-over-GSUP, SGs (CSFB) |  |
+| [osmo-hlr](https://gitea.osmocom.org/cellular-infrastructure/osmo-hlr/src/branch/master/README.md) | HLR, GSUP |  |
 | [osmo-mgw](https://gitea.osmocom.org/cellular-infrastructure/osmo-mgw/src/branch/master/README.md) | media gateway (MGCP, RTP) |  |
 | [osmo-sip-connector](https://gitea.osmocom.org/cellular-infrastructure/osmo-sip-connector/src/branch/master/README.md) | MNCC ↔ SIP (to Asterisk) |  |
 | [osmo-pcu](https://gitea.osmocom.org/cellular-infrastructure/osmo-pcu/src/branch/master/README.md) | PCU (GPRS/EDGE) |  |
 | [osmo-sgsn](https://gitea.osmocom.org/cellular-infrastructure/osmo-sgsn/src/branch/master/README.md) | SGSN |  |
 | [osmo-ggsn](https://gitea.osmocom.org/cellular-infrastructure/osmo-ggsn) | GGSN (GTPv1-C/U); no top-level README.md upstream |  |
 | [gapk](https://gitea.osmocom.org/osmocom/gapk/src/branch/master/README.md) | GSM audio codecs (FR/HR/EFR), audio bridge to the mobile | `gapk-pq-alsa-output-probe` |
-| [osmocom-bb](https://osmocom.org/projects/baseband/wiki) | phone side: `mobile`, `modem`, `trxcon`, `osmocon`, `layer1` / `rssi` firmware, `fake_trx` (no README in the repo: project wiki) | `osmocom-bb-*`: `clck-gen-frame-tolerance`, `fbsb-timeout-scan-to`, `firmware-gprs` (PDCH in `layer1`), `firmware-map-ld`, `force-rand-toy`, `osmocon-kc-filter`, `plmn-a6-reinsert`, `sim-plmn-from-bcd`, `transceiver-qemu-bench` |
+| [osmocom-bb](https://osmocom.org/projects/baseband/wiki) | phone side: `mobile`, `modem`, `trxcon`, `osmocon`, `layer1` / `rssi` firmware, `fake_trx` (no README in the repo: project wiki) | `osmocom-bb-*`: `clck-gen-frame-tolerance`, `fbsb-timeout-scan-to`, `firmware-gprs` (PDCH in `layer1`), `firmware-map-ld`, `osmocon-kc-filter`, `plmn-a6-reinsert`, `sim-plmn-from-bcd`, `transceiver-qemu-bench` |
 | [gsup-smsc-proto](https://gitea.osmocom.org/themwi/gsup-smsc-proto/src/branch/master/README) | `proto-smsc-daemon` / `proto-smsc-sendmt`, the SMSC |  |
 | [softsim](https://gitea.osmocom.org/sim-card/softsim/src/branch/master/README) | softSIM served over SAP ([wiki/SIM](../wiki/SIM.md)) |  |
 
@@ -152,7 +152,7 @@ Upstream on [gitea.osmocom.org](https://gitea.osmocom.org); sources in `/opt/GSM
 | component | role | patches |
 |---|---|---|
 | [gr-gsm](https://github.com/ptrkrysik/gr-gsm/blob/master/README.md) | GSM receiver for GNU Radio (layer 1 of the `--grgsm` chain) | `grgsm-optional-qtgui-import`, `grgsm-receiver-publish-bsic-fn` |
-| [FreeCalypso Magnetite](https://www.freecalypso.org/) | the original TI firmware for the C139 ([magnetite](magnetite.md)) | `fc-magnetite-banc`, `fc-magnetite-alr-arfcn-forced`, `magnetite-parole-ul-au-go`, `magnetite-sms-msginfo-doublefree` |
+| [FreeCalypso Magnetite](https://www.freecalypso.org/) | the original TI firmware for the C139 ([magnetite](magnetite.md)) | `fc-magnetite-banc`, `magnetite-parole-ul-au-go`, `magnetite-sms-msginfo-doublefree` |
 | [Asterisk](https://github.com/asterisk/asterisk/blob/master/README.md) | PBX: voice, echo test 600, SIP trunks between nodes |  |
 | [open5gs](https://github.com/open5gs/open5gs/blob/main/README.md) | 4G core ([README-lte](README-lte.md)) |  |
 | [srsRAN 4G](https://github.com/srsran/srsRAN_4G/blob/master/README.md) | srsENB / srsUE over ZMQ |  |

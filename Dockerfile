@@ -269,9 +269,8 @@ RUN chmod 755 /usr/local/sbin/osmo-deb && osmo-deb list || true
 # Nothing compiled for what has a package:
 #   - the Osmocom network stack and its libraries: the official Osmocom binary
 #     repository (OBS, osmocom:latest), as osmo-minioperator does, instead of
-#     the osmo-core loop and the four patched builds (osmo-trx +ipc,
-#     osmo-bts/hlr/msc +rand: NOT in the OBS packages, so RAND=... and the
-#     osmo-trx IPC/RACH patches are absent);
+#     the osmo-core loop and the patched osmo-trx build (+ipc: NOT in the
+#     OBS packages, so the osmo-trx IPC/RACH patches are absent);
 #   - qosmo, c54x_exe (without the ROM), grgsm_exe, gnuradio + gr-gsm
 #     (grgsm-venv), the Calypso firmware: our .debs, from the osmo-operator
 #     release that build.sh --fast downloads into the .deb cache (SHA-256
@@ -456,73 +455,45 @@ RUN if [ "$OSMO_FAST" = 1 ]; then echo "--fast : osmo-trx OBS, sans patch"; \
       && ldconfig; \
     fi
 
-# ── osmo-bts RAND patch: pin the authentication challenge (lab only) ─────────
-# In rsl_rx_rll() (src/common/rsl.c), rewrites the RAND of the AUTHENTICATION
-# REQUEST frame when the RAND environment variable is set on the BTS process:
-#     RAND unset   -> nothing touched (normal behaviour);
-#     RAND=0       -> 16-byte zero RAND;
-#     RAND=<hex>   -> up to 16 bytes read as hex, zero-padded.
-# Touches only rsl.c (no Makefile.am), but autoreconf/configure is still run
-# because a re-cloned tree has no ./configure. Same package name (osmo-bts),
-# version 1.10.0+rand: dpkg upgrades. Maintained in patches/.
-COPY patches/osmo-bts-force-rand-toy.patch /tmp/osmo-bts-force-rand-toy.patch
-RUN if [ "$OSMO_FAST" = 1 ]; then echo "--fast : osmo-bts OBS, sans patch"; \
-    elif ! osmo-deb install osmo-bts 1.10.0+rand; then \
+# ── osmo-bts: built unpatched from the 1.10.0 tag
+RUN if [ "$OSMO_FAST" = 1 ]; then echo "--fast : osmo-bts OBS"; \
+    elif ! osmo-deb install osmo-bts 1.10.0; then \
       { [ -d ${ROOT}/osmo-bts ] || { cd ${ROOT} \
           && git clone https://gitea.osmocom.org/cellular-infrastructure/osmo-bts \
           && git -C osmo-bts checkout 1.10.0; }; } \
-      && git -C ${ROOT}/osmo-bts apply /tmp/osmo-bts-force-rand-toy.patch \
       && cd ${ROOT}/osmo-bts \
       && autoreconf -fi \
       && ./configure --enable-virtual --enable-trx \
       && make -j$(nproc) \
-      && osmo-deb pack osmo-bts 1.10.0+rand make install \
+      && osmo-deb pack osmo-bts 1.10.0 make install \
       && ldconfig; \
     fi
 
-# ── osmo-hlr RAND patch: pin the auth-vector RAND (lab only) ─────────────────
-# In auc.c/auc_compute_vectors(): when the RAND environment variable is set on
-# the HLR process, the RAND drawn for each vector is forced to 16 zero bytes
-# before osmo_auth_gen_vec2, so SRES and Kc are computed over RAND=0 (the HLR
-# holds Ki). This keeps the HLR and MSC vectors consistent. RAND unset -> normal
-# network. No Makefile.am touched; autoreconf/configure still run (re-cloned
-# tree has no ./configure). Same package name (osmo-hlr), version 1.9.2+rand:
-# dpkg upgrades. Maintained in patches/.
-COPY patches/osmo-hlr-force-rand-toy.patch /tmp/osmo-hlr-force-rand-toy.patch
-RUN if [ "$OSMO_FAST" = 1 ]; then echo "--fast : osmo-hlr OBS, sans patch"; \
-    elif ! osmo-deb install osmo-hlr 1.9.2+rand; then \
+# ── osmo-hlr: built unpatched from the 1.9.2 tag
+RUN if [ "$OSMO_FAST" = 1 ]; then echo "--fast : osmo-hlr OBS"; \
+    elif ! osmo-deb install osmo-hlr 1.9.2; then \
       { [ -d ${ROOT}/osmo-hlr ] || { cd ${ROOT} \
           && git clone https://gitea.osmocom.org/cellular-infrastructure/osmo-hlr \
           && git -C osmo-hlr checkout 1.9.2; }; } \
-      && git -C ${ROOT}/osmo-hlr apply /tmp/osmo-hlr-force-rand-toy.patch \
       && cd ${ROOT}/osmo-hlr \
       && autoreconf -fi \
       && ./configure \
       && make -j$(nproc) \
-      && osmo-deb pack osmo-hlr 1.9.2+rand make install \
+      && osmo-deb pack osmo-hlr 1.9.2 make install \
       && ldconfig; \
     fi
 
-# ── osmo-msc RAND patch: pin the authentication challenge (lab only) ─────────
-# In gsm48_tx_mm_auth_req() (src/libmsc/gsm_04_08.c): when the RAND environment
-# variable is set on the MSC process, the RAND of the downlink AUTH REQUEST is
-# forced (16 zero bytes here; change the forced_rand[] initialiser for another
-# value). RAND unset -> normal network behaviour. No Makefile.am touched;
-# autoreconf/configure still run (re-cloned tree has no ./configure). Same
-# package name (osmo-msc), version 1.15.0+rand: dpkg upgrades. Maintained in
-# patches/.
-COPY patches/osmo-msc-force-rand-toy.patch /tmp/osmo-msc-force-rand-toy.patch
-RUN if [ "$OSMO_FAST" = 1 ]; then echo "--fast : osmo-msc OBS, sans patch"; \
-    elif ! osmo-deb install osmo-msc 1.15.0+rand; then \
+# ── osmo-msc: built unpatched from the 1.15.0 tag
+RUN if [ "$OSMO_FAST" = 1 ]; then echo "--fast : osmo-msc OBS"; \
+    elif ! osmo-deb install osmo-msc 1.15.0; then \
       { [ -d ${ROOT}/osmo-msc ] || { cd ${ROOT} \
           && git clone https://gitea.osmocom.org/cellular-infrastructure/osmo-msc \
           && git -C osmo-msc checkout 1.15.0; }; } \
-      && git -C ${ROOT}/osmo-msc apply /tmp/osmo-msc-force-rand-toy.patch \
       && cd ${ROOT}/osmo-msc \
       && autoreconf -fi \
       && ./configure --enable-smpp \
       && make -j$(nproc) \
-      && osmo-deb pack osmo-msc 1.15.0+rand make install \
+      && osmo-deb pack osmo-msc 1.15.0 make install \
       && ldconfig; \
     fi
 
@@ -1231,9 +1202,9 @@ RUN set -eux; \
     if [ "$OSMO_FAST" != 1 ]; then \
     dpkg -i --force-overwrite \
         /var/cache/osmo-debs/osmo-build-osmo-trx_1.7.2+ipc~*_"$arch".deb \
-        /var/cache/osmo-debs/osmo-build-osmo-bts_1.10.0+rand~*_"$arch".deb \
-        /var/cache/osmo-debs/osmo-build-osmo-hlr_1.9.2+rand~*_"$arch".deb \
-        /var/cache/osmo-debs/osmo-build-osmo-msc_1.15.0+rand~*_"$arch".deb; \
+        /var/cache/osmo-debs/osmo-build-osmo-bts_1.10.0~*_"$arch".deb \
+        /var/cache/osmo-debs/osmo-build-osmo-hlr_1.9.2~*_"$arch".deb \
+        /var/cache/osmo-debs/osmo-build-osmo-msc_1.15.0~*_"$arch".deb; \
     fi; \
     rm -rf /var/cache/osmo-debs/fast; \
     ldconfig; \

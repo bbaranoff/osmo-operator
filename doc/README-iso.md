@@ -111,7 +111,7 @@ with `sudo ./addition.sh` ([README](../README.md#supplements)).
   osmo-hlr, osmo-sgsn, osmo-ggsn, osmo-pcu, osmo-mgw (MGCP :2427). Two DCS1800
   cells in LAC 1: BTS 0 (Cell ID 6001, BSIC 7) and BTS 1 (Cell ID 6012,
   BSIC 8). GPRS/EDGE, voice through Asterisk (SIP :5060), SMS-over-GSUP with
-  SMPP :2775, A3A8 with a deterministic RAND so that runs are reproducible,
+  SMPP :2775, A3A8 authentication,
   live GSMTAP capture.
 - **The emulated Calypso**: `qemu-system-arm -M calypso -cpu arm946` runs
   `layer1.highram.elf`, loaded by `osmocon` exactly as on a C123. See

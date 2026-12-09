@@ -157,9 +157,6 @@ emulates the C123 screen and keypad. The same tab installs (`addition.sh
 - Compatibility with an osmo-bts-trx **other than 1.10.0** is untested (TRXD
   negotiation: the bridge answers `SETFORMAT` with an echo and only reads
   TRXD v0, `pont/trx.py`).
-- The bench's `osmo-bts/hlr/msc-force-rand-toy` patches (`patches/`) are
-  **not** needed by the phone (they make the RAND reproducible), but the phone
-  has not been tested without them.
 - An osmo-bts-trx **on a different machine** from the phone is not planned
   for: the bridge returns the clock to the source IP of the CTRL command
   (`pont/trx.py`); it might work with `PONT_TRX_BIND=0.0.0.0`.

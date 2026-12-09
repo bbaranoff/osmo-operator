@@ -9,7 +9,7 @@ name: Docker fast (GHCR)
 #
 # --fast (build.sh, Dockerfile ARG OSMO_FAST=1) : rien n'est compile pour ce qui
 # a un paquet. La pile Osmocom vient des paquets OBS FIGES de la release
-# debs-JJMMAAAA (sans les patches osmo-trx +ipc ni bts/hlr/msc +rand), qosmo,
+# debs-JJMMAAAA (sans les patches osmo-trx +ipc), qosmo,
 # c54x_exe, gr-gsm, GNU Radio, le firmware... de nos .deb de la meme release.
 #
 # [2026-12-04] Pourquoi un workflow a part. docker.yml ne publie que l'image

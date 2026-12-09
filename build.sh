@@ -109,7 +109,7 @@ for arg in "$@"; do
             echo "       $0 --gtk             fenetre osmo-iso : construire une ISO ou une image SD arm64"
             echo "  --fast       Build rapide d osmocom-nitb : ce que osmo-minioperator prend en .deb"
             echo "               n est pas compile. Pile Osmocom = paquets officiels Osmocom (OBS"
-            echo "               latest, SANS les patches osmo-trx +ipc et bts/hlr/msc +rand) ;"
+            echo "               latest, SANS les patches osmo-trx +ipc) ;"
             echo "               qosmo, c54x_exe (sans ROM), grgsm_exe, gnuradio + gr-gsm, firmware ="
             echo "               nos .deb de la release osmo-operator debs-2026-11-21 (SHA-256"
             echo "               verifies, mis dans le cache .deb). amd64 seulement."

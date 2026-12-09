@@ -66,8 +66,7 @@ Bench patches (in [`patches/`](../patches/)):
 
 | patch | applies to | purpose |
 |---|---|---|
-| `fc-magnetite-banc.patch` | fc-magnetite | all bench changes in one file (forced ARFCN, automatic registration, SMS, MMI) |
-| `fc-magnetite-alr-arfcn-forced.patch` | fc-magnetite | forced default ARFCN in ALR cell selection (`ARFCN_FORCED`) |
+| `fc-magnetite-banc.patch` | fc-magnetite | all bench changes in one file (automatic registration, SMS, MMI) |
 | `magnetite-sms-msginfo-doublefree.patch` | fc-magnetite | SMS message-info double free in the BMI |
 | `magnetite-parole-ul-au-go.patch` | c54x_exe | uplink speech capture for the TI firmware on the DSP bench |
 

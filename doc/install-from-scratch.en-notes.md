@@ -17,8 +17,7 @@ The Osmocom stack compiled from source, in dependency order and at pinned versio
 libosmo-netif, libosmo-abis, libosmo-sigtran, libsmpp34, libgtpnl, osmo-hlr, osmo-mgw, osmo-ggsn,
 osmo-sgsn, osmo-msc, osmo-bsc, osmo-trx, osmo-bts, osmo-pcu, osmo-sip-connector, libosmo-gprs), then the
 project patches kept in `patches/`: osmo-trx IPC device aligned on the TDMA frame and a per-RA RACH
-modulation table, and the "force RAND" toy patches for osmo-bts, osmo-hlr and osmo-msc (the RAND of the
-authentication challenge is forced only when the `RAND` environment variable is set). The stage ends with
+modulation table; osmo-bts, osmo-hlr and osmo-msc are built unpatched. The stage ends with
 osmo-gapk (voice codecs), the GSUP SMSC protocol library, the SMS coding utilities and libosmo-dsp.
 
 ## bb

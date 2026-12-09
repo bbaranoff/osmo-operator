@@ -215,7 +215,7 @@ gdb-telnet 44444.
   - chaîne de compilation : Wine + TI TMS470 ;
   - sources : `fc-magnetite` et `fc-host-tools`, épinglées par SHA256
     (`tools/freecalypso-fetch.sh`) ;
-  - 4 patches (`fc-magnetite-banc`, `alr-arfcn-forced`,
+  - 3 patches (`fc-magnetite-banc`,
     `sms-msginfo-doublefree`, `parole-ul-au-go`), construit en `DWNLD 0`.
 - **Démarrage** : flash 4 Mio `firmware/magnetite/c139-flash.img`
   (bootloader Compal + `fwimage.bin` à 0x10000, FFS à 0x3C0000). QEMU part en

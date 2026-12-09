@@ -68,7 +68,7 @@ sequenceDiagram
     BTS->>MS: IMMEDIATE ASSIGNMENT (SDCCH)
     MS->>MSC: LOCATION UPDATING REQUEST
     MSC->>HLR: GSUP send auth info
-    HLR-->>MSC: RAND, SRES, Kc (deterministic RAND on the bench)
+    HLR-->>MSC: RAND, SRES, Kc
     MSC->>MS: AUTHENTICATION REQUEST
     MS-->>MSC: AUTHENTICATION RESPONSE
     MSC->>BSC: CIPHER MODE COMMAND (A5/1, Kc)
@@ -78,8 +78,8 @@ sequenceDiagram
     MSC->>MS: LOCATION UPDATING ACCEPT (TMSI)
 ```
 
-The A3A8 patches (`patches/*-force-rand-toy.patch`) make RAND deterministic,
-so a run is reproducible from one boot to the next.
+The RAND is drawn by osmo-hlr as on a real network: the bench carries no
+RAND-forcing patch, and the software SIM computes COMP128v1 on any RAND.
 
 ## SMS
 

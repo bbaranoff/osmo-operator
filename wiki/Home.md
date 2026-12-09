@@ -131,7 +131,7 @@ in Wireshark (GSMTAP, cleartext NAS, SGs, M3UA).
 - GPRS/EDGE: BSSGP/NS to the PCU, PDP contexts through osmo-ggsn.
 - Voice: external MNCC → Asterisk (SIP :5060, FR/HR) via osmo-sip-connector.
 - SMS: SMS-over-GSUP → proto-smsc-daemon, SMPP :2775 with a test ESME, inter-operator relay :7890.
-- A3A8 authentication with deterministic RAND (`*-force-rand-toy` patches): reproducible from one boot to the next.
+- A3A8 authentication (COMP128v1), RAND drawn by the HLR.
 - Live GSMTAP in Wireshark.
 
 **4G / LTE — open5gs + srsRAN**

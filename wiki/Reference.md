@@ -109,7 +109,7 @@ checks/diag-stp-operator.sh                                 # check that everyth
 - GPRS/EDGE: BSSGP/NS to the PCU, PDP contexts through osmo-ggsn.
 - Voice: external MNCC → Asterisk (SIP :5060, FR/HR) via osmo-sip-connector.
 - SMS: SMS-over-GSUP → proto-smsc-daemon, SMPP :2775 with a test ESME, inter-operator relay :7890.
-- A3A8 with deterministic RAND (`*-force-rand-toy` patches): the bench is reproducible from one boot to the next.
+- A3A8 authentication (COMP128v1), RAND drawn by the HLR.
 - Live GSMTAP capture, ready for Wireshark.
 
 **The DSP (the Calypso's TMS320C54x on TI's real mask ROM)**
