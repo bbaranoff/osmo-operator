@@ -318,10 +318,21 @@ _osmo_unites_user_session() {
     # and the log files the daemons declare go to the session account.
     find /etc/osmocom -maxdepth 1 -nouser -exec chown "$u:$grp" {} + 2>/dev/null || true
     local _f
-    for _f in $(awk '$1=="log" && $2=="file" {print $3}' /etc/osmocom/osmo-*.cfg 2>/dev/null | sort -u); do
-        mkdir -p "$(dirname "$_f")" 2>/dev/null || true
-        [ -e "$_f" ] || : > "$_f" 2>/dev/null || true
-        chown "$u:$grp" "$_f" 2>/dev/null || true
+    # ONLY the logs of the units handed to the session account: the other daemons
+    # (osmo-stp, osmo-bsc, osmo-mgw... User=root) keep theirs. The directory behind
+    # is sticky and world-writable, where the kernel (fs.protected_regular) refuses
+    # root a file owned by someone else -> those daemons would die in turn.
+    local _unit _cfg
+    for _unit in /lib/systemd/system/osmo-*.service /etc/systemd/system/osmo-*.service; do
+        [ -f "$_unit" ] || continue
+        grep -qE '^(User|Group)=osmocom$' "$_unit" || continue
+        _cfg="$(sed -nE 's/^ExecStart=.* -c +([^ ]+).*/\1/p' "$_unit" | head -1)"
+        [ -r "$_cfg" ] || continue
+        for _f in $(awk '$1=="log" && $2=="file" {print $3}' "$_cfg" 2>/dev/null | sort -u); do
+            mkdir -p "$(dirname "$_f")" 2>/dev/null || true
+            [ -e "$_f" ] || : > "$_f" 2>/dev/null || true
+            chown "$u:$grp" "$_f" 2>/dev/null || true
+        done
     done
     # break any running crash-loop: restart the units that were running/looping
     # (osmo-hlr too: its package sets User=osmocom as well)

@@ -837,10 +837,21 @@ osmo_unites_user_session() {
     # below does not follow it, and the directory behind is shared with the bench
     # (root). Only the files the daemons declare (`log file <path>`) change owner,
     # otherwise « Unable to create file /var/log/osmocom/osmo-hlr.log », status=234.
-    for _f in $(awk '$1=="log" && $2=="file" {print $3}' /etc/osmocom/osmo-*.cfg 2>/dev/null | sort -u); do
-        mkdir -p "$(dirname "$_f")" 2>/dev/null || true
-        [ -e "$_f" ] || : > "$_f" 2>/dev/null || true
-        chown "$vus:$grp" "$_f" 2>/dev/null || true
+    # ONLY the logs of the units handed to the session account: the other daemons
+    # (osmo-stp, osmo-bsc, osmo-mgw... User=root) keep theirs. The directory behind
+    # is sticky and world-writable, where the kernel (fs.protected_regular) refuses
+    # root a file owned by someone else -> those daemons would die in turn.
+    local _unit _cfg
+    for _unit in /lib/systemd/system/osmo-*.service /etc/systemd/system/osmo-*.service; do
+        [ -f "$_unit" ] || continue
+        grep -qE '^(User|Group)=osmocom$' "$_unit" || continue
+        _cfg="$(sed -nE 's/^ExecStart=.* -c +([^ ]+).*/\1/p' "$_unit" | head -1)"
+        [ -r "$_cfg" ] || continue
+        for _f in $(awk '$1=="log" && $2=="file" {print $3}' "$_cfg" 2>/dev/null | sort -u); do
+            mkdir -p "$(dirname "$_f")" 2>/dev/null || true
+            [ -e "$_f" ] || : > "$_f" 2>/dev/null || true
+            chown "$vus:$grp" "$_f" 2>/dev/null || true
+        done
     done
     # osmocom state/log directories -> session account, otherwise "Unable to
     # create file /var/log/osmocom/*.log" and the .cfg parse fails (status=1).
