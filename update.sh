@@ -30,6 +30,14 @@
 # Usage:
 #   sudo ./update.sh            run the catch-up steps, then play the animation
 #   sudo ./update.sh --quiet    run the catch-up steps only (exit code 0)
+#   sudo ./update.sh --pull     first pull our own repositories under /opt/GSM
+#                               (fast-forward only, never forced), rebuild what
+#                               changed (qosmo, c54x_exe, grgsm_exe), reinstall the
+#                               system libosmo* an early ISO purged, and write the
+#                               commit messages per repository in a numbered folder
+#                               /opt/GSM/update/NNNN-date/ (tools/osmo-git-update.sh);
+#                               then the catch-up steps, from the pulled update.sh.
+#                               The only mode that needs the network and compiles.
 #   ./update.sh -h | --help     print this header
 #
 # On the ISO, /etc/profile.d/99-osmo-sms.sh calls it once per session, after
@@ -45,7 +53,16 @@ set -u
 cd "$(dirname "$(readlink -f "$0")")" || true
 
 case "${1:-}" in
-    -h|--help) sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,48p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    # The pull may replace this very file while bash is reading it: it runs in
+    # its own script, then update.sh is started again, from the new version.
+    --pull)
+        [ "$(id -u)" -eq 0 ] || { echo "update.sh --pull : root requis (sudo)" >&2; exit 1; }
+        echo "── depots, recompilation, journal (tools/osmo-git-update.sh) ──"
+        bash tools/osmo-git-update.sh /opt/GSM; _rc_pull=$?
+        echo "── rattrapage ──"
+        OSMO_RC_PULL="$_rc_pull" exec bash "$(readlink -f "$0")" --apres-pull
+        ;;
 esac
 
 # ── DESKTOP ICONS, RE-INSTALLED AT EVERY SESSION ────────────────────────────
@@ -782,7 +799,7 @@ osmo_docker_groupe_session
 osmo_unites_user_session() {
     [ "$(id -u)" -eq 0 ] || return 0
     command -v systemctl >/dev/null 2>&1 || return 0
-    local u uid bus grp unit base d n=0 vus=""
+    local u uid bus grp unit base d n=0 vus="" touchees="" _f
     for u in "${SUDO_USER:-}" \
              "$([ -n "${PKEXEC_UID:-}" ] && getent passwd "$PKEXEC_UID" | cut -d: -f1)"; do
         [ -n "$u" ] && [ "$u" != root ] && getent passwd "$u" >/dev/null 2>&1 && { vus="$u"; break; }
@@ -803,17 +820,36 @@ osmo_unites_user_session() {
         grep -qE '^(User|Group)=osmocom$' "$unit" || continue
         base="$(basename "$unit")"; d="/etc/systemd/system/$base.d"
         mkdir -p "$d"
-        printf '[Service]\nUser=%s\nGroup=%s\n' "$vus" "$grp" > "$d/00-session-user.conf"
+        # rewritten only when it differs: the units below are restarted on a change only
+        if [ "$(cat "$d/00-session-user.conf" 2>/dev/null)" != "$(printf '[Service]\nUser=%s\nGroup=%s\n' "$vus" "$grp")" ]; then
+            printf '[Service]\nUser=%s\nGroup=%s\n' "$vus" "$grp" > "$d/00-session-user.conf"
+            touchees="$touchees ${base%.service}"
+        fi
         n=$((n+1))
     done
     [ "$n" -gt 0 ] || return 0
     systemctl daemon-reload 2>/dev/null || true
+    # [2026-12-09] the .cfg of the packages belonged to the vanished osmocom account
+    # (mode 660): unreadable for the session account -> « Failed to parse the config
+    # file », status=254, restart for ever. Orphans only, the others keep their owner.
+    find /etc/osmocom -maxdepth 1 -nouser -exec chown "$vus:$grp" {} + 2>/dev/null || true
+    # [2026-12-09] /var/log/osmocom is a symlink on the installed machine: chown -R
+    # below does not follow it, and the directory behind is shared with the bench
+    # (root). Only the files the daemons declare (`log file <path>`) change owner,
+    # otherwise « Unable to create file /var/log/osmocom/osmo-hlr.log », status=234.
+    for _f in $(awk '$1=="log" && $2=="file" {print $3}' /etc/osmocom/osmo-*.cfg 2>/dev/null | sort -u); do
+        mkdir -p "$(dirname "$_f")" 2>/dev/null || true
+        [ -e "$_f" ] || : > "$_f" 2>/dev/null || true
+        chown "$vus:$grp" "$_f" 2>/dev/null || true
+    done
     # osmocom state/log directories -> session account, otherwise "Unable to
     # create file /var/log/osmocom/*.log" and the .cfg parse fails (status=1).
     for _d in /var/log/osmocom /var/lib/osmocom /run/osmocom; do
         [ -e "$_d" ] && chown -R "$vus:$grp" "$_d" 2>/dev/null || true
     done
-    for base in osmo-msc osmo-bsc osmo-bts-trx osmo-bts-virtual; do
+    # every unit whose account just changed (osmo-hlr included: its package sets
+    # User=osmocom too), not a fixed list
+    for base in $touchees; do
         systemctl cat "$base" >/dev/null 2>&1 || continue
         systemctl reset-failed "$base" 2>/dev/null || true
         systemctl try-restart "$base" 2>/dev/null || true
@@ -822,6 +858,44 @@ osmo_unites_user_session() {
     return 0
 }
 osmo_unites_user_session
+
+# ── osmo-* UNITS: THE BINARY OF /usr/local WHEN THE PACKAGED ONE MIXES STACKS ─
+# [2026-12-09] A machine can hold the Osmocom packages (/usr/bin, their units)
+# AND the source builds (/usr/local/bin, /usr/local/lib first in ld.so.conf).
+# The packaged daemon then loads local libraries next to its own: osmo-hlr 1.9.5
+# takes the system libosmoabis.so.17 while the local libosmo-gsup-client pulls
+# libosmoabis.so.15 -> the same FSM registered twice -> « Assert failed
+# osmo_fsm_register(&ipa_keepalive_fsm) », core dump, restart for ever.
+# A drop-in starts the /usr/local build instead, coherent with /usr/local/lib.
+# Only where both exist and the packaged binary really resolves into
+# /usr/local/lib; the packaged .service stays intact. Running units are not
+# restarted: the drop-in applies at their next start.
+osmo_unites_binaires_locaux() {
+    [ "$(id -u)" -eq 0 ] || return 0
+    command -v systemctl >/dev/null 2>&1 || return 0
+    local unit base ex bin loc d new n=0
+    for unit in /lib/systemd/system/osmo-*.service; do
+        [ -f "$unit" ] || continue
+        ex="$(grep -m1 '^ExecStart=' "$unit" 2>/dev/null)" || continue
+        ex="${ex#ExecStart=}"; bin="${ex%% *}"
+        case "$bin" in /usr/bin/osmo-*) ;; *) continue ;; esac
+        loc="/usr/local/bin/${bin##*/}"
+        base="$(basename "$unit")"; d="/etc/systemd/system/$base.d"
+        if [ -x "$loc" ] && ldd "$bin" 2>/dev/null | grep -q '/usr/local/lib/'; then
+            new="$(printf '# update.sh: the source build of /usr/local, coherent with /usr/local/lib\n[Service]\nExecStart=\nExecStart=%s%s\n' "$loc" "${ex#"$bin"}")"
+            [ "$(cat "$d/10-local-bin.conf" 2>/dev/null)" = "$new" ] && continue
+            mkdir -p "$d" && printf '%s\n' "$new" > "$d/10-local-bin.conf" && n=$((n+1))
+        elif [ -f "$d/10-local-bin.conf" ]; then
+            # no local build any more, or a packaged binary that stands alone
+            rm -f "$d/10-local-bin.conf" && n=$((n+1))
+        fi
+    done
+    [ "$n" -gt 0 ] || return 0
+    systemctl daemon-reload 2>/dev/null || true
+    echo "[OK] $n unite(s) osmo-* : binaire de /usr/local (sinon deux piles melangees -> abort)."
+    return 0
+}
+osmo_unites_binaires_locaux
 
 # ── THE 600 ECHO TEST SOUNDS BAD: THE GAPK SUPERVISOR ───────────────────────
 # lib/audio.sh prefers /etc/osmocom/gapk-start.sh, a COPY installed by the
@@ -1039,6 +1113,7 @@ osmo_poser_correctifs
 
 case "${1:-}" in
     --quiet) exit 0 ;;
+    --apres-pull) exit "${OSMO_RC_PULL:-0}" ;;
 esac
 
 # Remove a stale global http.version setting if still present (see Dockerfile).
