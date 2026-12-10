@@ -869,8 +869,8 @@ def _pages_wiki():
         noms = sorted(f for f in os.listdir(WIKI) if f.endswith(".md"))
         noms.sort(key=lambda f: f != "Home.md")
         p += [(f[:-3].replace("-", " "), os.path.join(WIKI, f)) for f in noms]
-    for f in ("README.md", "LAUNCH.md", "MAILBOX.md", "proof_toa_23.md"):
-        p.append(("c54x_exe : " + f[:-3], os.path.join(C54X, f)))
+    for f in ("README.md", "LAUNCH.md", "MAILBOX.md", "preuves/proof_toa_23.md"):
+        p.append(("c54x_exe : " + os.path.basename(f)[:-3], os.path.join(C54X, f)))
     d = os.path.join(C54X, "docs")
     if os.path.isdir(d):
         p += [("c54x_exe : " + f[:-3], os.path.join(d, f)) for f in sorted(os.listdir(d)) if f.endswith(".md")]
@@ -951,7 +951,7 @@ def _tests():
     T = [
         ("DSP et emulation", "Rejeu DSP : acquisition FB/SB deterministe", ["./c54x_exe", "--rejouer", "--trames", "4000"], C54X, False, ""),
         ("DSP et emulation", "ROM du DSP (verif_rom.sh)", ["bash", "verif_rom.sh"], C54X, False, ""),
-        ("DSP et emulation", "TOA 23 : preuve reproduite (repro_toa.sh)", ["bash", "repro_toa.sh"], C54X, False, "long"),
+        ("DSP et emulation", "TOA 23 : preuve reproduite (repro_toa.sh)", ["bash", "preuves/repro_toa.sh"], C54X, False, "long"),
         ("DSP et emulation", "TCH/H du pont contre osmo-bts (pont.tests_tchh)", ["python3", "-m", "pont.tests_tchh"], REPO, False, ""),
     ]
     bm = os.path.join(TESTS_DIR, "banc-max.sh")
