@@ -492,6 +492,26 @@ PY
 }
 osmo_poser_aide
 
+# ── the osmo-gtk repository, at its osmo-operator branch ──
+# [2026-12-10] osmo-gtk (the GTK windows taken out of this repository) is cloned into
+# /opt/GSM/osmo-gtk at its osmo-operator branch, the state that drives THIS repository; its main
+# follows the split bench. A clone already there is left on its branch (osmo-git-update.sh pulls
+# it like the others). This repository keeps its own copy in tools/: what follows is unchanged.
+# OSMO_GTK_REF: another branch.
+osmo_cloner_gtk() {
+    [ "$(id -u)" -eq 0 ] || return 0
+    local d=/opt/GSM/osmo-gtk ref="${OSMO_GTK_REF:-osmo-operator}"
+    [ -d "$d/.git" ] && return 0
+    command -v git >/dev/null 2>&1 || return 0
+    if git clone -q --depth 1 -b "$ref" https://github.com/bbaranoff/osmo-gtk "$d" 2>/dev/null; then
+        echo "  [osmo-gtk] clone $d, branche $ref"
+    else
+        echo "  [osmo-gtk] clone de la branche $ref impossible (reseau ?) : laisse pour la prochaine mise a jour"
+    fi
+    return 0
+}
+osmo_cloner_gtk
+
 # ── osmo-gtk: Constellation, the bench in one GTK window, pinned in the dock ──
 # tools/osmo-ms-pont.py under four names (osmo-gtk, constellation, iq-visual,
 # osmo-ms-pont), its icon, data/desktop/osmo-gtk.desktop, and the dock favorite
