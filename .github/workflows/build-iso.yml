@@ -674,6 +674,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || github.event.inputs.version || 'v0.2-2' }}
-          PRE: ${{ contains(github.ref_name, '-rc') || contains(github.event.inputs.version, '-rc') }}
+          # [2026-12-11] a beta is a prerelease too (v0.3-beta): never shown as the latest release
+          PRE: ${{ contains(github.ref_name, '-rc') || contains(github.event.inputs.version, '-rc') || contains(github.ref_name, 'beta') || contains(github.event.inputs.version, 'beta') }}
         run: |
           gh release edit "$TAG" --draft=false --prerelease="$PRE"
