@@ -496,7 +496,8 @@ osmo_poser_aide
 # [2026-12-10] osmo-gtk (the GTK windows taken out of this repository) is cloned into
 # /opt/GSM/osmo-gtk at its osmo-operator branch, the state that drives THIS repository; its main
 # follows the split bench. A clone already there is left on its branch (osmo-git-update.sh pulls
-# it like the others). This repository keeps its own copy in tools/: what follows is unchanged.
+# it like the others). [2026-12-11] tools/ only keeps relays to it (osmo-ms-pont.py, osmo-c123-gtk.py,
+# IC-gtk.py, osmo-gtk-presentation.py, osmo-gtk-run.py): the paths below are unchanged.
 # OSMO_GTK_REF: another branch.
 osmo_cloner_gtk() {
     [ "$(id -u)" -eq 0 ] || return 0

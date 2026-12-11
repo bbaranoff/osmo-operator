@@ -84,6 +84,19 @@ RUN : "${QEMU_CACHE_BUST:-}" && cd /opt/GSM/osmo-operator \
     && (GIT_TERMINAL_PROMPT=0 git pull --ff-only \
         || echo "[warn] git pull osmo-operator impossible (reseau du build) - on garde l arbre du clone de base")
 
+# [2026-12-11] osmo-gtk (branch osmo-operator): tools/osmo-ms-pont.py, osmo-c123-gtk.py, IC-gtk.py,
+# osmo-gtk-presentation.py and osmo-gtk-run.py of this repository are now relays to it. Cloned
+# here when the base image predates it, else aligned on its branch like the trees below.
+ARG OSMO_GTK_REF=osmo-operator
+RUN : "${QEMU_CACHE_BUST:-}" && \
+    if [ -d /opt/GSM/osmo-gtk/.git ]; then \
+        (cd /opt/GSM/osmo-gtk && GIT_TERMINAL_PROMPT=0 git fetch --depth 1 origin "$OSMO_GTK_REF" \
+            && git reset --hard FETCH_HEAD) \
+        || echo "[warn] mise a jour d osmo-gtk impossible (reseau ?) - on garde l arbre present"; \
+    else \
+        GIT_TERMINAL_PROMPT=0 git clone -q --depth 1 -b "$OSMO_GTK_REF" https://github.com/bbaranoff/osmo-gtk /opt/GSM/osmo-gtk; \
+    fi && test -f /opt/GSM/osmo-gtk/tools/osmo-ms-pont.py
+
 # ── Rebuild qosmo + c54x_exe + grgsm_exe (fetch + rebuild) ───────────────────
 # One QEMU tree (/opt/GSM/qosmo) and two layer-1 implementations outside QEMU,
 # c54x_exe and grgsm_exe, which compile sources from /opt/GSM/qosmo

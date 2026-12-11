@@ -892,7 +892,7 @@ RUN q="$(git -c safe.directory='*' -C /opt/GSM/qosmo rev-parse --short=7 HEAD 2>
 # [2026-12-10] osmo-gtk, the GTK windows taken out of this repository, at its osmo-operator branch:
 # the state that drives THIS repository (start.sh, launch.sh, tools/, kconfig/). Its main follows
 # the split bench (osmocom, interface, pbx, dspcon, operator-full). Cloned next to the others in
-# /opt/GSM; this repository keeps its own copy in tools/, unchanged. OSMO_GTK_REF: another branch.
+# /opt/GSM. [2026-12-11] tools/ only keeps relays to it (one source). OSMO_GTK_REF: another branch.
 ARG OSMO_GTK_REF=osmo-operator
 RUN git clone -q --depth 1 -b "$OSMO_GTK_REF" https://github.com/bbaranoff/osmo-gtk /opt/GSM/osmo-gtk \
     && test -f /opt/GSM/osmo-gtk/tools/osmo-ms-pont.py
