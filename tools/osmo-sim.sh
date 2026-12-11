@@ -141,7 +141,9 @@ adm1_trouver() {  # $1 = ICCID de la carte
 }
 
 vty() {  # vty cmd... -> sortie du VTY HLR
-    local c; { echo enable; for c in "$@"; do echo "$c"; done; echo exit; } \
+    # [2026-12-11] one line at a time, then wait: sent all at once, stdin ends at once and socat
+    # leaves 0.5 s later, before the HLR has answered (empty output: « creation echouee »)
+    local c; { echo enable; sleep 0.2; for c in "$@"; do echo "$c"; sleep 0.3; done; echo exit; sleep 0.5; } \
         | timeout 10 socat -T 5 - "TCP:127.0.0.1:$HLR_VTY_PORT,crlf" 2>/dev/null
 }
 hlr_connait() {  # $1 = IMSI
