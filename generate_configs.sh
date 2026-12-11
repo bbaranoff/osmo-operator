@@ -70,11 +70,13 @@ _GC_FILE="$_GC_HERE/globals.conf"
 # is "#SECTION|<title>". A plain "#" line there becomes a malformed entry, so
 # explanations go HERE, above the function.
 #
-# Known limitation: the mobile emulated under QEMU does not decipher A5/1 yet
-# (the cipher path of hw/arm/calypso/l1ctl_sock.c is not exercised), so with
-# the default ENCRYPTION="a5 1" its Location Update stops after CIPHERING
-# MODE COMPLETE (T3210). The osmocom-bb side-car handles A5/1 fine.
-# Work-around: ENCRYPTION="a5 0" on the command line.
+# The default is ENCRYPTION="a5 1": the osmocom-bb mobile authenticates (COMP128v1) and ciphers
+# (A5/1) end to end. This needs osmocom-bb-host >= 0.2.0+git202612111927: before it, COMP128v1 was
+# dropped at the static link (auth_comp128v1.o, constructor-registered, unreferenced), the test SIM
+# never answered the AUTHENTICATION REQUEST, and the Location Update ended in a REJECT after 12 s.
+# Magnetite (the TI firmware) does not decipher A5/1: osmo-firmware-seul.sh lowers the bench to
+# "a5 0" while a Magnetite phone runs and restores it on stop. For a lone call outside that path,
+# ENCRYPTION="a5 0" on the command line.
 _gc_table() {
 cat <<'TABLE'
 #SECTION|Identite du reseau

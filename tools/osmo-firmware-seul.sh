@@ -198,6 +198,12 @@ run_sh() {   # run_sh VAR=value... -- run.sh arguments
 arreter() {
     [ -r "$RUN_SH" ] || rater "run.sh absent : $RUN_SH"
     rm -f "$RUNDIR_I/firmware-seul"
+    # restore the ciphering Magnetite had us lower (see demarrer)
+    if [ -r "$RUNDIR_I/a5-avant-magnetite" ] && [ -x "$HERE/osmo-chiffrement.sh" ]; then
+        _a5_avant="$(cat "$RUNDIR_I/a5-avant-magnetite")"; rm -f "$RUNDIR_I/a5-avant-magnetite"
+        dire "retour au chiffrement du banc : « ${_a5_avant:-a5 1} »"
+        bash "$HERE/osmo-chiffrement.sh" ${_a5_avant:-a5 1} 2>&1 | sed 's/^/    /'
+    fi
     run_sh -- --stop
 }
 
@@ -210,6 +216,16 @@ demarrer() {
     [ -f "$chemin" ] || rater "firmware absent : $chemin"
     [ -r "$RUN_SH" ] || rater "run.sh absent : $RUN_SH"
     if [ "$modele" = magnetite ]; then MODE=flash APP=magnetite NOTE=""; else classer "$modele" "$fichier"; fi
+    # Magnetite (the TI firmware) does not decipher A5/1: a call only goes through with ciphering off.
+    # The bench default is A5/1 (a5 1); here we lower it to a5 0 and remember to restore it on stop.
+    if [ "$modele" = magnetite ] && [ -x "$HERE/osmo-chiffrement.sh" ]; then
+        _a5_avant="$(bash "$HERE/osmo-chiffrement.sh" 2>/dev/null)"
+        if [ "$_a5_avant" != "a5 0" ]; then
+            mkdir -p "$RUNDIR_I"; printf '%s\n' "$_a5_avant" > "$RUNDIR_I/a5-avant-magnetite"
+            dire "Magnetite ne dechiffre pas l A5/1 : chiffrement du banc mis a « a5 0 » (etait « $_a5_avant »)"
+            bash "$HERE/osmo-chiffrement.sh" a5 0 2>&1 | sed 's/^/    /'
+        fi
+    fi
     [ "$MODE" = non ] && { printf '[firmware seul] NON LANCABLE : %s %s : %s\n' "$modele" "$fichier" "$NOTE" >&2; exit 3; }
     if en_marche; then
         dire "un firmware tourne deja dans l instance $INST : arret d abord"
