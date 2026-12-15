@@ -592,6 +592,14 @@ exten => _${rind}${r}00${j}XX,1,NoOp(=== WAN OUT node${r} op${j}: \${EXTEN} → 
  same => n,Hangup()
 EOF
             done
+            # The web clients of that node (osmo-web sign-up): <node>9<rank>, operator 1.
+            cat <<EOF
+exten => _${rind}${r}9XXXX,1,NoOp(=== WAN OUT node${r} client web: \${EXTEN} → ${WAN_IP[$r]} ===)
+ same => n,Dial(PJSIP/\${EXTEN:${off}}@wan_n${r}_op1,,rT)
+ same => n,NoOp(WAN \${DIALSTATUS})
+ same => n,Congestion()
+ same => n,Hangup()
+EOF
             # The operator targeted on the peer, bounded to what it really
             # carries: using the LOCAL operator index toward a node with a
             # single operator would call wan_n<r>_op2 - an endpoint that is not
@@ -645,6 +653,16 @@ exten => _${WAN_NODE_ID}00${j}XX,1,NoOp(=== WAN IN → GSM Op${j}: \${EXTEN} ===
  same => n,Hangup()
 EOF
         done
+        # Our web clients (osmo-web sign-up): <WAN_NODE_ID>9<rank>, in the HLR of operator 1.
+        cat <<EOF
+exten => _${WAN_NODE_ID}9XXXX,1,NoOp(=== WAN IN → client web (GSM Op1): \${EXTEN} ===)
+ same => n,Set(CALLERID(all)=<\${CALLERID(num)}>)
+ same => n,Gosub(sub-annuaire,\${CALLERID(num)},1)
+ same => n,Gosub(sub-record,s,1(\${EXTEN}))
+ same => n,Dial(PJSIP/\${EXTEN}@gsm_msc,,rTb(wan-hdr^s^1))
+ same => n,Congestion()
+ same => n,Hangup()
+EOF
         for sp in $softphones; do
             sp_num="${sp%%:*}"; sp_ep="${sp#*:}"
             cat <<EOF
@@ -684,7 +702,12 @@ EOF
         for r in "${REMOTES[@]}"; do
             printf 'exten => _%s.,1,NoOp(=== indicatif %s → node %s ===)\n' "${WAN_IND[$r]}" "${WAN_IND[$r]}" "$r"
             printf ' same => n,Goto(wan_out,${EXTEN},1)\n'
+            # a web client of that node, dialed bare: its code is implied
+            printf 'exten => _%s9XXXX,1,NoOp(=== ${EXTEN} : client web du node %s, indicatif %s implicite ===)\n' "$r" "$r" "${WAN_IND[$r]}"
+            printf ' same => n,Goto(wan_out,%s${EXTEN},1)\n' "${WAN_IND[$r]}"
         done
+        printf 'exten => _%s9XXXX,1,NoOp(=== ${EXTEN} : client web de ce node ===)\n' "$WAN_NODE_ID"
+        printf ' same => n,Goto(wan_in,${EXTEN},1)\n'
         # Our OWN code dialed in full: it must land here, not fall into the
         # void. wan_out strips it and hands back to the local routing.
         printf 'exten => _%s.,1,NoOp(=== indicatif local %s ===)\n' "$LOCAL_IND" "$LOCAL_IND"
