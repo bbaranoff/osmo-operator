@@ -754,6 +754,14 @@ for i in "${OP_IDS[@]}"; do
                 printf '%s%s00%s = w%s%s strip=%s\n' "${WAN_IND[$r]}" "$r" "$j" "$r" "$j" "${#WAN_IND[$r]}"
             done
         done
+        # The web clients (osmo-web sign-up, c54x.org/web): <node>9<rank>, in the HLR of operator 1 of
+        # their node. Dialed bare from anywhere: to the relay of that node, or kept here for ours.
+        # Without these routes the relay said "No route for destination 19xxxx" and dropped the SMS.
+        echo "# web clients: <node>9<rank> (operator 1 of the node), bare number"
+        for r in "${REMOTES[@]}"; do
+            printf '%s9 = w%s1 strip=0\n' "$r" "$r"
+        done
+        [ "$i" = 1 ] && printf '%s9 = 1\n' "$WAN_NODE_ID"
         echo "$SMS_END"
     } >> "$conf"
     ast_push "$i" /etc/osmocom/sms-routing.conf < "$conf"
