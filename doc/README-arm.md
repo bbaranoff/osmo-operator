@@ -97,3 +97,21 @@ installs the runtime packages, `dpkg -i` the build `.deb`s, copies
 an x86 host cannot (toast, the qosmo launcher, `c54x_exe`/`grgsm_exe`, the
 bench `.deb`s), sets the accounts (root/osmo, osmocom/osmo) and skips Armbian's
 first-login wizard.
+
+## postmarketOS instead of Armbian (Raspberry Pi 4, Orange Pi 5 Max)
+
+The Armbian images above are the full Ubuntu bench. A lighter path, built on postmarketOS (Phosh,
+a Huawei E3372h stick, the c54x.org phone) and carrying its own GSM node (the `operator-dsp` bench
+ported to Alpine packages, `c54x-noeud-pi`, A5/1 only), lives in
+[bbaranoff/pmos](https://github.com/bbaranoff/pmos):
+
+```bash
+osmo-pmos-rpi          # Raspberry Pi 4  -> dist/rpi4-phosh.img.xz
+osmo-pmos-opi5max      # Orange Pi 5 Max -> dist/opi5max-phosh.img.xz
+```
+
+Both boards share one kernel apk (linux-postmarketos-stable, clang) and the same node packages. The
+Orange Pi 5 Max (RK3588, 4x A76 + 4x A55) boots mainline U-Boot from the SD card; its four A76 cores
+take the four heavy processes of the bench that saturate a Pi 4. Its built-in WiFi (AP6611s) has no
+mainline support: Ethernet or a USB dongle. Details, and what still needs the board:
+[pmos README](https://github.com/bbaranoff/pmos#the-orange-pi-5-max-osmo-pmos-opi5max).
