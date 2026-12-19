@@ -41,8 +41,25 @@ _ast_wan_rejoue() {
     fi
 }
 
+# [2026-12-19] THE NODES JOINED BY CODE (wireguard module: osmo-agreger on a node, osmo-agregation on the hub)
+# live in their own files, included at the end of extensions.conf / pjsip.conf. The templates above rewrite
+# those two files: the include lines are put back when their file is there.
+_ast_agregation() {
+    local d="${AST_ETC:-/etc/asterisk}" f princ
+    for f in extensions_relais.conf extensions_agregation.conf pjsip_agregation.conf; do
+        [ -r "$d/$f" ] || continue
+        case "$f" in pjsip_*) princ="$d/pjsip.conf" ;; *) princ="$d/extensions.conf" ;; esac
+        [ -w "$princ" ] || continue
+        grep -q "#include \"$f\"" "$princ" && continue
+        printf '\n; WAN : noeuds agreges par code (module wireguard)\n#include "%s"\n' "$f" >> "$princ"
+        mod_say "WAN : $f inclus dans $(basename "$princ")"
+    done
+    return 0
+}
+
 mod_asterisk_start() {
     _ast_wan_rejoue
+    _ast_agregation
     if _ast_ready; then mod_say "déjà actif — on ne relance pas"; mod_ok; return 0; fi
 
     local bin pf log
