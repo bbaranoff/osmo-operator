@@ -376,7 +376,7 @@ class Banc:
     def state(self):
         if time.time() - self._t < 1.0:
             return self._v
-        v = {"up": False, "mcc": "001", "mnc": "01", "name": "Osmocom",
+        v = {"up": False, "ms": False, "mcc": "001", "mnc": "01", "name": "Osmocom",
              "arfcn": "", "lac": 0, "cid": 0}
         txt = BSC.cmd("show network")
         if txt:
@@ -401,6 +401,12 @@ class Banc:
             m = re.search(r'(?:Cell ID|CI)\s+(\d+)', txt)
             if m:
                 v["cid"] = int(m.group(1))
+        # "up" = the network answers; "ms" = the bench's MOBILE (the SIM this
+        # modem stands for) is actually registered on it. Until then the modem
+        # says "searching" (+CREG: 2) and no signal: Phosh showed the bars
+        # while the emulated phone was still stuck at boot (2026-12-19).
+        if v["up"]:
+            v["ms"] = "service is normal" in (MOB.cmd("show ms %s" % MS) or "")
         self._v, self._t = v, time.time()
         return v
 
@@ -1563,10 +1569,10 @@ class AtHandler(socketserver.StreamRequestHandler):
         if self.rat() == "lte":
             # Combined attach (EPS + IMSI attach via SGs): CS is registered
             # if the 2G is there, and everything is said with TAC/ECI, AcT 7.
-            stat_cs = 1 if st["up"] else (2 if lte["ok"] else 0)
+            stat_cs = 1 if st["ms"] else (2 if (lte["ok"] or st["up"]) else 0)
             stat = stat_cs if tag == "+CREG" else 1
             return stat, lte["tac"], lte["eci"], 7
-        reg = 1 if st["up"] else 0
+        reg = 1 if st["ms"] else (2 if st["up"] else 0)
         if tag == "+CEREG":
             # On 2G, EPS is suspended (CSFB) or absent: no position.
             return (2 if lte["ok"] else 0), 0, 0, None
@@ -1587,12 +1593,18 @@ class AtHandler(socketserver.StreamRequestHandler):
         if self.role == "data":
             return                            # URCs go to the command port
         rat = self.rat()
+        # the registration too, not only the technology: the mobile of the
+        # bench registers (or loses the cell) without the RAT changing
+        reg = self._reg("+CREG")[0]
         prev, self._rat_annonce = self._rat_annonce, rat
-        if prev == rat:
+        prev_reg, self._reg_annonce = getattr(self, "_reg_annonce", None), reg
+        if prev == rat and prev_reg == reg:
             return
-        if prev is not None:
+        if prev is not None and prev != rat:
             log("technologie : %s -> %s" % ("4G" if prev == "lte" else "2G",
                                              "4G" if rat == "lte" else "2G"))
+        if prev_reg is not None and prev_reg != reg:
+            log("inscription : %s" % {0: "aucun reseau", 1: "inscrit", 2: "en recherche"}.get(reg, reg))
         ordre = ("+CEREG", "+CGREG", "+CREG") if rat == "gsm" else ("+CREG", "+CGREG", "+CEREG")
         modes = {"+CREG": self.creg_mode, "+CGREG": self.cgreg_mode, "+CEREG": self.cereg_mode}
         for tag in ordre:
@@ -2038,7 +2050,7 @@ class AtHandler(socketserver.StreamRequestHandler):
             # Bench running = strong signal; bench stopped = no signal.
             # The virtual 4G is "stronger" than the 2G: it shows.
             rat = self.rat()
-            self.out("+CSQ: %d,99" % (28 if rat == "lte" else 24 if st["up"] else 99))
+            self.out("+CSQ: %d,99" % (28 if rat == "lte" else 24 if st["ms"] else 99))
             self.ok(); return
 
         if ub.startswith("+CESQ"):
@@ -2051,7 +2063,7 @@ class AtHandler(socketserver.StreamRequestHandler):
             if self.rat() == "lte":
                 self.out("+CESQ: 99,99,255,255,20,70")
             else:
-                self.out("+CESQ: %d,99,255,255,255,255" % (24 if st["up"] else 99))
+                self.out("+CESQ: %d,99,255,255,255,255" % (24 if st["ms"] else 99))
             self.ok(); return
 
         if ub.startswith("+GTRNDIS"):
