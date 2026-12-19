@@ -115,6 +115,19 @@ _td_kill_ports() {
 mod_teardown_start() {
     # its own tmux session only, never kill-server (the user's sessions, the other runs')
     tmux kill-session -t "${TMUX_SESSION:-calypso}" 2>/dev/null
+    # [2026-12-19] the units of the packages (enabled at install, Restart=always) run at boot: a
+    # pkill -9 of their osmo-bts-trx made systemd bring it back 2 s later, and osmo-pcu with it (it
+    # exits when the BTS socket goes) - in the middle of the start, a BTS that is not this run's and
+    # a PCU counted as « restarting in a loop »: GPRS worked only after « osmo-all stop ».
+    # systemctl stop, as --stop does; the PCU first, or it restarts as soon as its BTS goes.
+    # 18-pcu and 60-bts start them again.
+    local u
+    if command -v systemctl >/dev/null 2>&1; then
+        for u in osmo-pcu osmo-bts-trx; do
+            systemctl is-active --quiet "$u" 2>/dev/null || continue
+            systemctl stop "$u" 2>/dev/null && mod_say "unité systemd $u arrêtée (relancée par ce run)"
+        done
+    fi
     _td_kill_all
     local p
     while IFS= read -r p; do rm -f "$p" 2>/dev/null; done < <(_td_sockets)
