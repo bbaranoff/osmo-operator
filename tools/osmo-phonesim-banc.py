@@ -253,6 +253,32 @@ def atlog(sens, texte):
 
 
 # ── THE BENCH, READ THROUGH ITS VTY ─────────────────────────────────────────
+
+# [2026-12-20] USSD as ModemManager writes it: GSM 7-bit default alphabet, packed, in hex (ASCII letters, digits and
+# the usual signs are the same characters in that alphabet).
+def gsm7_hex(texte):
+    bits, n, out = 0, 0, bytearray()
+    for ch in texte:
+        bits |= (ord(ch) & 0x7F) << n
+        n += 7
+        while n >= 8:
+            out.append(bits & 0xFF); bits >>= 8; n -= 8
+    if n:
+        out.append(bits & 0xFF)
+    return out.hex().upper()
+
+
+def gsm7_texte(hexa):
+    data = bytes.fromhex(hexa)
+    bits, n, out = 0, 0, []
+    for b in data:
+        bits |= b << n
+        n += 8
+        while n >= 7:
+            out.append(chr(bits & 0x7F)); bits >>= 7; n -= 7
+    t = "".join(out)
+    return t[:-1] if len(data) * 8 % 7 == 0 and t.endswith("\r") else t.rstrip("\x00")
+
 class Vty:
     """A VTY connection kept open (same mechanics as tools/osmo-ts-probe.py:
     read up to the prompt, never sleep)."""
@@ -2324,6 +2350,13 @@ class AtHandler(socketserver.StreamRequestHandler):
             num = re.sub(r"[^0-9+*#]", "", body.split(";")[0][1:])
             if not num:
                 self.err(); return
+            if num.replace("*", "").replace("#", "") == "100" and num.startswith("*#*#"):
+                # [2026-12-20] *#*#100#*#* (the Android way) typed in the dialler: GNOME Calls dials it as a call;
+                # the answer comes as a network USSD notification (shown by Calls), the call is refused.
+                log("ATD%s : numero du banc en notification USSD" % num)
+                self.err(3)
+                self.out('+CUSD: 0,"%s",15' % gsm7_hex("Votre numero : %s" % MSISDN))
+                return
             if not num.startswith("*99") and ("*" in num or "#" in num):
                 # A USSD CODE IS NOT A CALL. Phosh's dialler sends "*#100#"
                 # as ATD: refused (27.007: operation not allowed); USSD goes
@@ -2430,15 +2463,28 @@ class AtHandler(socketserver.StreamRequestHandler):
             self.csfb_fin_apres()       # nothing left in CS: back to 4G
             self.ok(); return
 
+        # [2026-12-20] ModemManager probes USSD at start (AT+CUSD=?): without an answer it says « no 3GPP USSD
+        # capabilities » and GNOME Calls cannot send *#100#.
+        if ub == "+CUSD=?":
+            self.out("+CUSD: (0-2)"); self.ok(); return
+        if ub == "+CUSD?":
+            self.out("+CUSD: 1"); self.ok(); return
+        if ub in ("+CUSD=0", "+CUSD=1", "+CUSD=2"):
+            self.ok(); return
         if ub.startswith("+CUSD=1,"):
             # USSD, a minimum: *#100# returns the subscriber's number (as on
             # the osmocom-bb mobile); any other code is "released by the
             # network" (+CUSD: 2), without error nor drop to 2G.
+            # ModemManager sends the code as GSM 7-bit packed, in hex, and reads the answer the same way.
             m = re.search(r'"([^"]*)"', body)
             code = m.group(1) if m else ""
+            hexa = bool(re.fullmatch(r"(?:[0-9A-Fa-f]{2})+", code)) and "*" not in code and "#" not in code
+            if hexa:
+                code = gsm7_texte(code)
             self.ok()
             if code.replace("*", "").replace("#", "") == "100":
-                self.out('+CUSD: 0,"Votre numero : %s",15' % MSISDN)
+                rep = "Votre numero : %s" % MSISDN
+                self.out('+CUSD: 0,"%s",15' % (gsm7_hex(rep) if hexa else rep))
             else:
                 log("USSD %s : pas de service, on libere" % code)
                 self.out("+CUSD: 2")
