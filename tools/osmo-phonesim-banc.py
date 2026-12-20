@@ -915,8 +915,12 @@ class AmiEcoute(threading.Thread):
         if modem is None:
             return
         ev = e.get("Event")
-        if ev == "DialBegin" and e.get("Context") in IN_CTX \
-                and e.get("DestExten") == MSISDN:
+        # [2026-12-20] DestExten is the exten of the called leg: « s » when the Dial has a pre-dial handler
+        # (b(wan-hdr^s^1), the calls of the WAN and of the app's phones). The dial string names us too:
+        # « 200101@gsm_msc ».
+        vers_nous = e.get("DestExten") == MSISDN or \
+            (e.get("DialString") or "").split("@")[0].split("/")[-1] == MSISDN
+        if ev == "DialBegin" and e.get("Context") in IN_CTX and vers_nous:
             # The second leg of our own calls dials OUR number: without this
             # test, the phone rings for the call it has just placed.
             if modem.est_notre_jambe(e.get("Channel") or ""):
