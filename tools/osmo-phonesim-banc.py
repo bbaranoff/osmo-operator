@@ -162,14 +162,19 @@ CTX = os.environ.get("OSMO_CALL_CONTEXT", "internal")
 #   internal    a Linphone;
 #   trunk_in    the SIP trunk ([trunk_sip], pjsip_trunk.conf), a call from
 #               the outside world via the SIP operator;
-#   dongle_in   a Huawei dongle on a public operator (chan_dongle).
+#   dongle_in   a Huawei dongle on a public operator (chan_dongle);
+#   wan_in      a call to this node's number from the WAN or from a phone of the app;
+#   inscrits    a phone enrolled on the node (osmo-inscription).
 # Without the right context entrant() is never called and NO RING goes to
 # oFono/ModemManager: the osmocom-bb mobile is paged by the MSC but the
 # handset stays silent and the MSC eventually releases (MNCC cause DEST_OOO).
 # The filter that matters remains DestExten == our MSISDN: the second leg of
 # our own outgoing calls dials the REMOTE number, never ours.
 IN_CTX = {c.strip() for c in os.environ.get(
-    "OSMO_CALL_IN_CONTEXT", "gsm_in,interop_in,internal,trunk_in,dongle_in").split(",") if c.strip()}
+    "OSMO_CALL_IN_CONTEXT", "gsm_in,interop_in,internal,trunk_in,dongle_in,wan_in,inscrits").split(",") if c.strip()}
+# [2026-12-20] wan_in: a call to this node's own numbers (N001XX) is sent there by « internal » (extensions.conf,
+# « numero de ce node ») and by the other nodes of the WAN - a phone of the app (3004) calling 200101 rang the
+# mobile, never the Pi. inscrits: the phones enrolled on the node.
 # THE CALL GOES THROUGH THE AMI, NOT THE CLI. "channel originate" comes from
 # the res_clioriginate module, absent from this installation (modules.conf is
 # autoload = no). The AMI is active in manager.conf; its account is installed
