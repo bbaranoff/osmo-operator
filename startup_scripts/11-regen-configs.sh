@@ -73,6 +73,10 @@ regen_configs_natif() {
         # treats those values as the caller's choice.
         : "${ENCRYPTION:=a5 1}"
         HOST_IP="$core_ip"
+        # The cell of the bench: ARFCN 1 (GSM900), as in operateur/environnement/bench.env. Without it
+        # the formula of generate_configs.sh gives 514 for operator 1 while the mobiles stay on
+        # "stick 1": the gr-gsm layer 1 of QEMU never finds the cell. globals.conf still wins.
+        if [ "$op" = 1 ] && ! grep -qE '^ARFCN="?[0-9]' "$HERE/globals.conf" 2>/dev/null; then : "${ARFCN:=1}"; fi
         # The routing context and the ASP source address: the two overrides
         # build-iso.sh sets for a WAN node. 0.0.0.0 because the node address
         # comes from DHCP and is not necessarily up when osmo-stp starts -
